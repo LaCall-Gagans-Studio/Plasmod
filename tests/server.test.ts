@@ -156,6 +156,18 @@ describe("判断の実行", () => {
     expect(source.log).toEqual(["attach t_8f2a 分析.xlsx 4", "comment t_8f2a 📎 分析.xlsx", "attach t_8f2a a.png 1", "comment t_8f2a 見てください\n\n📎 a.png"]);
   });
 
+  test("完了したカードへの追加指示: 同じ担当への新しいカードを起こし、元のカードに番号を残す（#99）", async () => {
+    const { hub, source } = await setup();
+    const id = await hub.followUpTask("t_a004", "ログも残して", [{ name: "log.txt", data: new Uint8Array(2) }]);
+    expect(source.log).toEqual([`create ${id} dev 追加指示: 文字起こし再試行の修正`, `attach ${id} log.txt 2`, `comment t_a004 オーナーさん（Plasmod）: 追加指示 → ${id}`]);
+    const d = await hub.task(id);
+    expect(d.task.body).toContain("ログも残して");
+    expect(d.task.body).toContain("元のカード: t_a004（文字起こし再試行の修正）");
+    // まだ終わっていないカード・空の指示は断る（コメントで届く）
+    await expect(hub.followUpTask("t_a001", "x")).rejects.toThrow("まだ終わっていない");
+    await expect(hub.followUpTask("t_a004", "  ")).rejects.toThrow("空");
+  });
+
   test("「あとで」でも、書いたコメントと添付は捨てずにカードへ届ける", async () => {
     const { hub, source } = await setup();
     await hub.act("task:t_8f2a", "later", "明日見る", "app", [{ name: "memo.png", data: new Uint8Array(3) }]);

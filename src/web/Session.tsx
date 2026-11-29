@@ -153,6 +153,18 @@ function NewWithHero({ p, name, compact = false }: { p?: AgentProfile; name: str
 }
 
 /** 一覧の行の「誰のセッションか」（全員の一覧で使う） */
+/** ここからは送れないセッション（カンバンのカードなど）。送信欄の代わりに理由を出す（#99） */
+function SendBlocked({ reason, onNew }: { reason: string; onNew: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel px-3 py-2.5 text-[12.5px] leading-6 text-ink-2" role="status">
+      <span>{reason}</span>
+      <button onClick={onNew} className="min-h-9 self-start rounded-full border border-line-2 px-3 text-[12px] text-ink">
+        新しいセッションで話す
+      </button>
+    </div>
+  );
+}
+
 function Who({ p, size = 14 }: { p?: AgentProfile; size?: number }) {
   if (!p) return null;
   return (
@@ -471,7 +483,9 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
             />}
           {!latest && !fresh && outgoing.length === 0 && <div className="flex-1" />}
           <div className="p-2.5" style={fresh && !latest && who ? { boxShadow: `inset 0 3px 0 0 ${who.color}` } : undefined}>
-            {target && (
+            {target && latest && view?.kind === "chat" && view.sendBlocked ? (
+              <SendBlocked reason={view.sendBlocked} onNew={() => setFresh(true)} />
+            ) : target && (
               <Composer
                 placeholder={`${NAME(snap, target)}に頼む…`}
                 draftKey={`${target}:${latest?.id ?? "new"}`}
@@ -646,7 +660,9 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
         )}
 
         <div className="border-t border-line p-3 pb-[max(env(safe-area-inset-bottom),18px)]" style={!current && who ? { boxShadow: `inset 0 3px 0 0 ${who.color}` } : undefined}>
-          <Composer
+          {current && view?.kind === "chat" && view.sendBlocked ? (
+            <SendBlocked reason={view.sendBlocked} onNew={() => go(agent, "new")} />
+          ) : <Composer
             placeholder={`${NAME(snap, agent)}に頼む…`}
             busy={view?.kind === "chat" && view.working}
             draftKey={`${agent}:${current ?? "new"}`}
@@ -656,7 +672,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
                 setBump((x) => x + 1);
               });
             }}
-          />
+          />}
         </div>
       </div>
     </div>

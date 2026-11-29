@@ -128,27 +128,32 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
     };
   }, [id, eventId]);
 
-  const send = async (text: string, files: File[]) => {
+  /** 完了したカードで、送ると同じ担当への新しいカードにするか（完了したカードには指示が届かない #99）。外すとコメントだけ残す */
+  const [followUp, setFollowUp] = useState(true);
+  const send = async (text: string, files: File[], asFollowUp: boolean) => {
     setSending(true);
     setSendError(null);
+    const path = asFollowUp ? "followup" : "comment";
     try {
-      let b: { ok?: boolean; error?: string; detail?: TaskDetail };
+      let b: { ok?: boolean; error?: string; detail?: TaskDetail; id?: string };
       let status: number;
       if (files.length) {
         const fd = new FormData();
         fd.append("text", text);
         for (const f of files) fd.append("files", f);
         setUploading({ files, ratio: 0 });
-        const u = await upload(`/api/tasks/${encodeURIComponent(id)}/comment`, fd, (ratio) => setUploading({ files, ratio }));
+        const u = await upload(`/api/tasks/${encodeURIComponent(id)}/${path}`, fd, (ratio) => setUploading({ files, ratio }));
         b = u.json;
         status = u.status;
       } else {
-        const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/comment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+        const r = await fetch(`/api/tasks/${encodeURIComponent(id)}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
         b = await r.json().catch(() => ({}));
         status = r.status;
       }
       if (!b.ok) throw new Error(b.error ?? `HTTP ${status}`);
       if (b.detail) setD(b.detail);
+      // 新しいカードを開く（戻ると元のカード）
+      if (asFollowUp && b.id) location.hash = `#/task/${encodeURIComponent(b.id)}`;
     } catch (e) {
       setSendError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -161,6 +166,9 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
   const who = (a: string | null | undefined) => (snap ? profileOf(snap.agents, a === "owner" ? "me" : (a ?? "unassigned")) : null);
   const assignee = t && who(t.assignee);
   const card = snap?.cards.find((c) => c.taskId === id);
+  // 完了したカードで、担当がエージェントのとき（オーナー宛て・未割り当てなら新しいカードは起こせない）
+  const canFollowUp = !!t && (t.status === "done" || t.status === "archived") && !!t.assignee && !["owner", "me", "unassigned"].includes(t.assignee);
+  const asFollowUp = canFollowUp && followUp;
   const [owner, setOwner] = useState<{ id: number; ref: string | null } | null>(null);
   useEffect(() => {
     setOwner(null);
@@ -307,7 +315,22 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
         <div className="border-t border-line p-2.5 pb-[max(env(safe-area-inset-bottom),10px)]">
           {sendError && <div className="mb-2 rounded-xl bg-orange/10 px-3 py-2 text-xs text-orange-ink" role="alert">送れなかった: {sendError}</div>}
           {uploading && <div className="mb-2 px-1"><UploadBar ratio={uploading.ratio} files={uploading.files} /></div>}
-          <Composer placeholder={sending ? "送っている…" : "コメントを書く…"} busy={sending} draftKey={`task:${id}`} onSend={(text, f) => void send(text, f)} />
+          {canFollowUp && (
+            <label className="mb-2 flex min-h-9 items-start gap-2 px-1 text-[12px] leading-5 text-ink-2">
+              <input type="checkbox" checked={followUp} onChange={(e) => setFollowUp(e.target.checked)} className="mt-0.5 size-4 flex-none" />
+              <span>
+                {followUp
+                  ? `追加の指示として、${assignee?.name ?? t.assignee}への新しいカードにする（完了したカードには、コメントしても届かない）`
+                  : "コメントだけ残す（担当には届かない）"}
+              </span>
+            </label>
+          )}
+          <Composer
+            placeholder={sending ? "送っている…" : asFollowUp ? "追加の指示を書く…" : "コメントを書く…"}
+            busy={sending}
+            draftKey={`task:${id}`}
+            onSend={(text, f) => void send(text, f, asFollowUp)}
+          />
         </div>
       )}
     </div>
