@@ -900,21 +900,26 @@ else:
 """
 DISPLAY_NAME_MAX = 64
 
-# プロファイルの説明（役割）。Hermes の説明を書く関数を使う。推測で profile.yaml を直接書かない:
-# 関数が無い（版が違う）ときは何も書かずに unsupported を返す
+# プロファイルの説明（役割）。Hermes の説明を書く関数を使う。推測で profile.yaml を直接書かない。
+# 0.23 には set_profile_description が無く、Hermes 自身の設定画面（PUT /api/profiles/{name}/description）は
+# write_profile_meta(dir, description=..., description_auto=False) で書く（手書き扱いにして自動の説明生成に上書きさせない）。
+# どちらも無い（版が違う）ときは何も書かずに unsupported を返す
 SET_DESCRIPTION_CODE = r"""
 import json
 import os
 from pathlib import Path
 import hermes_cli.profiles as P
 name = os.environ["PLASMOD_PROFILE"]
+home = Path(os.environ["PLASMOD_PROFILE_HOME"])
 want = os.environ["PLASMOD_DESCRIPTION"]
 expect = os.environ.get("PLASMOD_EXPECT")
 setter = getattr(P, "set_profile_description", None)
+if setter is None and hasattr(P, "write_profile_meta"):
+    setter = lambda _name, desc: P.write_profile_meta(home, description=desc, description_auto=False)
 if setter is None:
     print(json.dumps({"ok": False, "unsupported": True}, ensure_ascii=False))
 else:
-    cur = P.read_profile_meta(Path(os.environ["PLASMOD_PROFILE_HOME"])).get("description") or ""
+    cur = P.read_profile_meta(home).get("description") or ""
     if expect is not None and cur != expect and cur != want:
         print(json.dumps({"ok": False, "conflict": True, "current": cur}, ensure_ascii=False))
     else:
