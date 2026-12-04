@@ -6,7 +6,7 @@ try {
   document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 try {
-  document.documentElement.dataset.look = localStorage.getItem("gh-look") === "old" ? "old" : "new";
+  document.documentElement.dataset.look = localStorage.getItem("gh-look") === "new" ? "new" : "old";
 } catch (e) {
-  document.documentElement.dataset.look = "new";
+  document.documentElement.dataset.look = "old";
 }

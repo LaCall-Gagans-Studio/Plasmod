@@ -46,20 +46,20 @@ export function useTheme(): [ThemePref, (p: ThemePref) => void] {
 }
 
 // 見た目の版。新版＝Hermes Desktop 風（白×青・角ばった形）、旧版＝これまでの生成り×ライム。
-// 最初の描画の前に theme-init.js が同じ決め方で data-look を付ける。既定は新版
+// 最初の描画の前に theme-init.js が同じ決め方で data-look を付ける。既定は旧版（Moss）
 export type LookPref = "new" | "old";
 const LOOK_KEY = "gh-look";
 
 export function lookPref(): LookPref {
   try {
-    return localStorage.getItem(LOOK_KEY) === "old" ? "old" : "new";
+    return localStorage.getItem(LOOK_KEY) === "new" ? "new" : "old";
   } catch {
-    return "new";
+    return "old";
   }
 }
 
 /** いま新版か（描き分けが要る部品用。data-look を見る） */
-export const isNewLook = () => typeof document === "undefined" || document.documentElement.dataset.look !== "old";
+export const isNewLook = () => typeof document !== "undefined" && document.documentElement.dataset.look === "new";
 
 export function applyLook(pref = lookPref()) {
   document.documentElement.dataset.look = pref;
