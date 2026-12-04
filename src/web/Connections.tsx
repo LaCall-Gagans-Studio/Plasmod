@@ -256,7 +256,7 @@ export function Connections() {
   return (
     <div className="flex flex-col gap-3 px-4 pb-6 pt-2.5">
       <div className="flex items-center gap-3.5 rounded-2xl bg-[#07080A] px-4 py-3.5 text-[#E8E8E2]">
-        <span className={`size-3.5 flex-none rounded-full ${bad ? "gh-pulse" : ""}`} style={{ background: bad ? "#FF8A3D" : "#C8F25A", boxShadow: `0 0 16px ${bad ? "#FF8A3D" : "#C8F25A"}` }} aria-hidden="true" />
+        <span className={`size-3.5 flex-none rounded-full ${bad ? "gh-pulse" : ""}`} style={{ background: bad ? "var(--color-ring-orange)" : "var(--color-ring-lime)", boxShadow: `0 0 16px ${bad ? "var(--color-ring-orange)" : "var(--color-ring-lime)"}` }} aria-hidden="true" />
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="text-[17px] font-bold leading-snug">{bad ? `確認したい接続が ${bad} 件` : "すべて正常です"}</span>
           <span className="font-mono text-[11px] opacity-60">{total} 接続 · 確認 {ago(view.at)}</span>

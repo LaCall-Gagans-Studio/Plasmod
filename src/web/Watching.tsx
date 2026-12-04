@@ -4,7 +4,7 @@ import { TaskBadges, refsIn } from "./badges";
 import { Avatar, Page, ago, profileOf } from "./ui";
 
 const COLUMNS: { name: string; dot: string; statuses: TaskStatus[] }[] = [
-  { name: "RUNNING", dot: "#C8F25A", statuses: ["running"] },
+  { name: "RUNNING", dot: "var(--color-ring-lime)", statuses: ["running"] },
   { name: "BLOCKED", dot: "#FF8A3D", statuses: ["blocked"] },
   { name: "REVIEW", dot: "#F2C98A", statuses: ["review"] },
   { name: "READY", dot: "#8FB8FF", statuses: ["ready", "todo", "triage", "scheduled"] },

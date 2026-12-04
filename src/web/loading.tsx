@@ -308,6 +308,8 @@ export function Seeking({ since, label = "窓口を探しています" }: { sinc
   const pupil = useRef<SVGCircleElement>(null);
   const port = useRef<SVGCircleElement>(null);
   const [now, setNow] = useState(() => Date.now());
+  // 新版（Cobalt）は線で描いた青いアメーバ
+  const line = isNewLook();
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -326,10 +328,10 @@ export function Seeking({ since, label = "窓口を探しています" }: { sinc
       const x1 = bx + 18 + len;
       const y1 = cy + wob;
       arm.current?.setAttribute("d", `M${bx + 12} ${cy} Q${bx + 18 + len * 0.5} ${cy - 7 * Math.sin(t * 3.1)} ${x1.toFixed(1)} ${y1.toFixed(1)}`);
-      arm.current?.setAttribute("stroke-width", (9 - reach * 4).toFixed(1));
+      if (!line) arm.current?.setAttribute("stroke-width", (9 - reach * 4).toFixed(1));
       tip.current?.setAttribute("cx", x1.toFixed(1));
       tip.current?.setAttribute("cy", y1.toFixed(1));
-      tip.current?.setAttribute("r", (4 + reach * 1.5).toFixed(1));
+      tip.current?.setAttribute("r", ((line ? 2.6 : 4) + reach * 1.5).toFixed(1));
       // 目は触手の先を追う
       pupil.current?.setAttribute("cx", (bx + 1 + reach * 4).toFixed(1));
       // 窓口はゆっくり脈打つ（触手が近いと少し明るく）
@@ -338,7 +340,7 @@ export function Seeking({ since, label = "窓口を探しています" }: { sinc
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [line]);
   const waited = Math.max(0, Math.round((now - since) / 1000));
   const text = waited < 6 ? label : waited < 20 ? "サーバーが起きるのを待っています" : "まだ待っています（デプロイや再起動の途中かもしれません）";
   return (
@@ -352,13 +354,25 @@ export function Seeking({ since, label = "窓口を探しています" }: { sinc
         </defs>
         <circle ref={port} cx={W - 14} cy={cy} r={5} fill="none" stroke="var(--color-mute)" strokeWidth={1.6} opacity={0.5} />
         <circle cx={W - 14} cy={cy} r={1.8} fill="var(--color-mute)" />
-        <g filter="url(#gh-seek-goo)">
-          <path ref={arm} d={`M${bx + 12} ${cy} L${bx + 26} ${cy}`} fill="none" stroke={BODY} strokeWidth={9} strokeLinecap="round" />
-          <circle ref={tip} cx={bx + 26} cy={cy} r={4} fill={BODY} />
-          <circle cx={bx} cy={cy} r={17} fill={BODY} />
-        </g>
-        <circle cx={bx} cy={cy} r={8.5} fill={SCLERA} />
-        <circle ref={pupil} cx={bx + 1} cy={cy} r={4.6} fill={PUPIL} />
+        {line ? (
+          <>
+            <path ref={arm} d={`M${bx + 12} ${cy} L${bx + 26} ${cy}`} fill="none" stroke={LINE} strokeWidth={LINE_W} strokeLinecap="round" />
+            <circle ref={tip} cx={bx + 26} cy={cy} r={2.6} fill="var(--color-ground)" stroke={LINE} strokeWidth={1.6} />
+            <circle cx={bx} cy={cy} r={15} fill="var(--color-ground)" stroke={LINE} strokeWidth={LINE_W} />
+            <circle cx={bx} cy={cy} r={8} fill="none" stroke={LINE} strokeWidth={1.4} />
+            <circle ref={pupil} cx={bx + 1} cy={cy} r={3.6} fill={LINE} />
+          </>
+        ) : (
+          <>
+            <g filter="url(#gh-seek-goo)">
+              <path ref={arm} d={`M${bx + 12} ${cy} L${bx + 26} ${cy}`} fill="none" stroke={BODY} strokeWidth={9} strokeLinecap="round" />
+              <circle ref={tip} cx={bx + 26} cy={cy} r={4} fill={BODY} />
+              <circle cx={bx} cy={cy} r={17} fill={BODY} />
+            </g>
+            <circle cx={bx} cy={cy} r={8.5} fill={SCLERA} />
+            <circle ref={pupil} cx={bx + 1} cy={cy} r={4.6} fill={PUPIL} />
+          </>
+        )}
       </svg>
       <div className="text-[12.5px] text-mute">
         {text}
@@ -384,6 +398,8 @@ export function Beckon({ children }: { children: ReactNode }) {
   const pupil = useRef<SVGCircleElement>(null);
   const lid = useRef<SVGEllipseElement>(null);
   const body = useRef<SVGEllipseElement>(null);
+  // 新版（Cobalt）は線で描いた青いアメーバ
+  const line = isNewLook();
   useEffect(() => {
     if (reduced()) return;
     let raf = 0;
@@ -411,7 +427,7 @@ export function Beckon({ children }: { children: ReactNode }) {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, []);
+  }, [line]);
   return (
     <div className="flex flex-1 flex-col items-center justify-end gap-1 px-4 pb-2 pt-6 text-center">
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
@@ -421,14 +437,27 @@ export function Beckon({ children }: { children: ReactNode }) {
             <feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -8" />
           </filter>
         </defs>
-        <g filter="url(#gh-beckon-goo)">
-          <path ref={arm} d={`M${cx} ${cy + 10} L${cx} ${cy + 58}`} fill="none" stroke={BODY} strokeWidth={6} strokeLinecap="round" />
-          <circle ref={tip} cx={cx} cy={cy + 58} r={4.5} fill={BODY} />
-          <ellipse ref={body} cx={cx} cy={cy} rx={19} ry={17} fill={BODY} />
-        </g>
-        <circle cx={cx} cy={cy - 1} r={9} fill={SCLERA} />
-        <circle ref={pupil} cx={cx} cy={cy + 3} r={4.8} fill={PUPIL} />
-        <ellipse ref={lid} cx={cx} cy={cy - 1} rx={9.6} ry={0} fill={BODY} />
+        {line ? (
+          <>
+            <path ref={arm} d={`M${cx} ${cy + 10} L${cx} ${cy + 58}`} fill="none" stroke={LINE} strokeWidth={LINE_W} strokeLinecap="round" />
+            <circle ref={tip} cx={cx} cy={cy + 58} r={3} fill="var(--color-ground)" stroke={LINE} strokeWidth={1.6} />
+            <ellipse ref={body} cx={cx} cy={cy} rx={19} ry={17} fill="var(--color-ground)" stroke={LINE} strokeWidth={LINE_W} />
+            <circle cx={cx} cy={cy - 1} r={8.5} fill="none" stroke={LINE} strokeWidth={1.4} />
+            <circle ref={pupil} cx={cx} cy={cy + 3} r={3.8} fill={LINE} />
+            <ellipse ref={lid} cx={cx} cy={cy - 1} rx={9.6} ry={0} fill="var(--color-ground)" />
+          </>
+        ) : (
+          <>
+            <g filter="url(#gh-beckon-goo)">
+              <path ref={arm} d={`M${cx} ${cy + 10} L${cx} ${cy + 58}`} fill="none" stroke={BODY} strokeWidth={6} strokeLinecap="round" />
+              <circle ref={tip} cx={cx} cy={cy + 58} r={4.5} fill={BODY} />
+              <ellipse ref={body} cx={cx} cy={cy} rx={19} ry={17} fill={BODY} />
+            </g>
+            <circle cx={cx} cy={cy - 1} r={9} fill={SCLERA} />
+            <circle ref={pupil} cx={cx} cy={cy + 3} r={4.8} fill={PUPIL} />
+            <ellipse ref={lid} cx={cx} cy={cy - 1} rx={9.6} ry={0} fill={BODY} />
+          </>
+        )}
       </svg>
       <div className="max-w-[18rem] text-[12.5px] leading-relaxed text-mute">{children}</div>
     </div>
