@@ -150,6 +150,9 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const [menu, setMenu] = useState(false);
   const [versions, setVersions] = useState<MemoEvent[] | null>(null);
   const [known, setKnown] = useState<MemoList | null>(null);
+  // プロジェクトの選択肢はすべてのプロジェクト（タスクの画面と同じ）。メモ一覧の projects は
+  // アーカイブ以外のメモがあるものだけなので、それだけだとメモの無いプロジェクトを選べない
+  const [allProjects, setAllProjects] = useState<string[]>([]);
   const archived = !!memo?.archivedAt;
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [children, setChildren] = useState<MemoSummary[]>([]);
@@ -201,6 +204,10 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
 
   useEffect(() => {
     memoList(new URLSearchParams()).then(setKnown).catch(() => {});
+    fetch("/api/projects-settings")
+      .then((r) => json<{ projects: { name: string }[] }>(r))
+      .then((x) => setAllProjects(x.projects.map((p) => p.name)))
+      .catch(() => {});
   }, []);
 
   // このメモに触れているメモ（本文に [[MEMO-9]] があるもの。自分は除く）。番号が付くまでは無い
@@ -545,7 +552,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
               <div className="mt-3 flex flex-col gap-0.5 border-b border-line pb-3 text-[13px]">
                 <div className="flex items-center gap-3 rounded-md">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
-                  <ProjectField value={draft.project} options={known?.projects.map((p) => p.name) ?? []} onChange={(project) => change({ project })} readOnly={archived} />
+                  <ProjectField value={draft.project} options={[...(known?.projects.map((p) => p.name) ?? []), ...allProjects]} onChange={(project) => change({ project })} readOnly={archived} />
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><Icon name="memo" size={14} />ヘッダー画像</span>
