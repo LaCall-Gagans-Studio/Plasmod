@@ -20,7 +20,7 @@ function CronToggle({ className = "" }: { className?: string }) {
   const [hide, setHide] = useHideCron();
   return (
     <button role="switch" aria-checked={hide} onClick={() => setHide(!hide)} className={`flex items-center gap-1.5 text-[10.5px] text-mute ${className}`}>
-      <span className={`relative h-3.5 w-6 flex-none rounded-full transition-colors ${hide ? "bg-ink" : "bg-line-2"}`}>
+      <span className={`relative h-3.5 w-6 flex-none rounded-pill transition-colors ${hide ? "bg-ink" : "bg-line-2"}`}>
         <span className={`absolute top-0.5 size-2.5 rounded-full bg-paper transition-all ${hide ? "left-3" : "left-0.5"}`} />
       </span>
       cron の回を省く
@@ -158,7 +158,7 @@ function SendBlocked({ reason, onNew }: { reason: string; onNew: () => void }) {
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel px-3 py-2.5 text-[12.5px] leading-6 text-ink-2" role="status">
       <span>{reason}</span>
-      <button onClick={onNew} className="min-h-9 self-start rounded-full border border-line-2 px-3 text-[12px] text-ink">
+      <button onClick={onNew} className="min-h-9 self-start rounded-pill border border-line-2 px-3 text-[12px] text-ink">
         新しいセッションで話す
       </button>
     </div>
@@ -460,7 +460,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
           {agents.length === 0 && list.state === "error" && (
             <div className="flex flex-col items-center gap-2 p-6 text-center text-[12.5px] text-mute">
               <span>セッションの窓口に届かない（{list.error}）</span>
-              <button onClick={list.retry} className="min-h-9 rounded-full border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
+              <button onClick={list.retry} className="min-h-9 rounded-pill border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
             </div>
           )}
           {agents.length === 0 && list.state === "ok" && (
@@ -527,7 +527,7 @@ export function OpenLastSession() {
   return (
     <div className="flex flex-col items-center gap-2 p-8 text-center text-[13px] text-mute">
       <span>{list.state === "error" ? `セッションの窓口に届かない（${list.error}）` : "話せるエージェントがいない"}</span>
-      <button onClick={list.retry} className="min-h-9 rounded-full border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
+      <button onClick={list.retry} className="min-h-9 rounded-pill border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
     </div>
   );
 }

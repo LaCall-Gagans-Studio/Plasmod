@@ -7,12 +7,15 @@ import { HabitRow } from "./Habits";
 import { Skeleton } from "./loading";
 import { ownerName } from "./identity";
 import { useHoldSwipe } from "./touch";
+import { isNewLook } from "./theme";
 
 /** 1枚を見せる時間。上のバーがこの時間で 100% になったら次へ。中身が多いタスクの枚は長め */
 const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : s.kind === "digest" || s.kind === "watch" || s.kind === "routine" ? 9000 : 5000);
 /** 中身を押して使う枚。左右の押す場所は置かない（下の ‹ › でも動ける）。自動で進むのは、触っていない間だけ */
 const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits";
 const BG = ["#C8F25A", "#FF8A3D", "#8FB8FF", "#F3F1EC"];
+/** 新版: 白×青の淡い地（文字は濃紺のまま読める） */
+const BG_NEW = ["#DCE7FF", "#FFFFFF", "#C7D8FF", "#EEF3FB"];
 
 /** スライドの頭のアイコン（角丸の四角に線画。Material の tonal なチップに寄せる） */
 function Badge({ name }: { name: Parameters<typeof Icon>[0]["name"] }) {
@@ -56,7 +59,7 @@ function TaskRow({ t, k, done, sub }: { t: TaskSummaryItem; k: number; done?: bo
         <span className="block truncate text-[14px] font-bold">{t.title}</span>
         <span className="block text-[11.5px] opacity-70">{sub ?? `${t.id} · ${t.state}`}</span>
       </span>
-      {t.due && <span className={`flex-none rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${t.overdue ? "bg-[#17171a] text-[#FFB27A]" : "bg-on/10"}`}>{t.overdue ? "期限切れ " : ""}{md(t.due)}</span>}
+      {t.due && <span className={`flex-none rounded-pill px-2 py-0.5 text-[11px] font-bold tabular-nums ${t.overdue ? "bg-[#17171a] text-[#FFB27A]" : "bg-on/10"}`}>{t.overdue ? "期限切れ " : ""}{md(t.due)}</span>}
     </a>
   );
 }
@@ -287,7 +290,8 @@ export function Report({ snap }: { snap: Snapshot | null }) {
     } else setError(`保存できなかった: HTTP ${res.status}`);
   };
 
-  const bg = BG[i % BG.length];
+  const bgs = isNewLook() ? BG_NEW : BG;
+  const bg = bgs[i % bgs.length];
   return (
     <div className="mx-auto flex h-full max-w-[520px] flex-col text-on md:max-w-[640px] transition-colors duration-500" style={{ background: bg }}>
       <div className="flex gap-1 px-3.5 pt-[max(env(safe-area-inset-top),14px)]">
@@ -339,7 +343,7 @@ export function Report({ snap }: { snap: Snapshot | null }) {
       <div className="flex flex-col gap-2.5 p-4 pb-[max(env(safe-area-inset-bottom),24px)]">
         {saved && !noting && <div className="text-center text-sm font-bold">{saved}</div>}
         {!noting && (report?.slides[i]?.kind === "watch" || report?.slides[i]?.kind === "routine") && (
-          <a href="#/watch" className="flex min-h-11 items-center justify-center rounded-full border border-on/40 text-sm font-bold text-on no-underline">
+          <a href="#/watch" className="flex min-h-11 items-center justify-center rounded-pill border border-on/40 text-sm font-bold text-on no-underline">
             {report.slides[i].kind === "watch" ? "報告を全文で読む" : "定期報告を全文で読む"}
           </a>
         )}
@@ -351,15 +355,15 @@ export function Report({ snap }: { snap: Snapshot | null }) {
               <MicButton onText={(t) => setNote((x) => x + t)} size={40} />
             </label>
             <div className="flex gap-2">
-              <button onClick={save} className="min-h-12 flex-[2] rounded-full bg-[#17171a] text-sm font-bold text-white">カードにする</button>
-              <button onClick={() => setNoting(false)} className="min-h-12 flex-1 rounded-full border border-on/40 text-sm font-bold">やめる</button>
+              <button onClick={save} className="min-h-12 flex-[2] rounded-pill bg-[#17171a] text-sm font-bold text-white">カードにする</button>
+              <button onClick={() => setNoting(false)} className="min-h-12 flex-1 rounded-pill border border-on/40 text-sm font-bold">やめる</button>
             </div>
           </>
         ) : (
           <div className="flex gap-2">
-            <button onClick={() => go(-1)} aria-label="前のスライド" className="min-h-12 w-12 rounded-full border border-on/30 text-lg font-bold">‹</button>
-            <button disabled={!report} onClick={() => { setSaved(null); setNoting(true); }} className="min-h-12 flex-1 rounded-full bg-[#17171a] text-sm font-bold text-white disabled:opacity-50">＋ 注釈をつけてカードにする</button>
-            <button onClick={() => go(1)} aria-label="次のスライド" className="min-h-12 w-12 rounded-full border border-on/30 text-lg font-bold">›</button>
+            <button onClick={() => go(-1)} aria-label="前のスライド" className="min-h-12 w-12 rounded-pill border border-on/30 text-lg font-bold">‹</button>
+            <button disabled={!report} onClick={() => { setSaved(null); setNoting(true); }} className="min-h-12 flex-1 rounded-pill bg-[#17171a] text-sm font-bold text-white disabled:opacity-50">＋ 注釈をつけてカードにする</button>
+            <button onClick={() => go(1)} aria-label="次のスライド" className="min-h-12 w-12 rounded-pill border border-on/30 text-lg font-bold">›</button>
           </div>
         )}
       </div>

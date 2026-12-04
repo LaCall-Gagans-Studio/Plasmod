@@ -113,7 +113,7 @@ export function TagField({ tags, onChange, suggestions }: { tags: string[]; onCh
   return (
     <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1">
       {tags.map((t) => (
-        <span key={t} className="flex items-center rounded-full bg-blue-soft py-0.5 pl-2 pr-0.5 text-[12.5px] text-blue">
+        <span key={t} className="flex items-center rounded-pill bg-blue-soft py-0.5 pl-2 pr-0.5 text-[12.5px] text-blue">
           #{t}
           <button onClick={() => onChange(tags.filter((x) => x !== t))} aria-label={`タグ ${t} を外す`} className="flex size-5 items-center justify-center rounded-full opacity-60 hover:opacity-100">
             ×

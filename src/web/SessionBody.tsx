@@ -5,7 +5,7 @@ import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, 
 import type { AgentProfile, ApprovalPrompt, ChatMessage, HermesMessage, NousCredits, SessionView } from "../shared/types";
 import { act } from "./api";
 import { Avatar } from "./ui";
-import { discard, imageUrl, isDelivered, type Outgoing, retry } from "./outbox";
+import { awaitingReply, discard, imageUrl, isDelivered, type Outgoing, retry } from "./outbox";
 import { MediaList } from "./Media";
 import { ChoiceContext, Linkify, RichText } from "./markdown";
 import { parseTerminal, type TermBlock } from "./terminal";
@@ -257,8 +257,8 @@ function ApprovalBar({ a }: { a: ApprovalPrompt }) {
         <div className="text-mute" role="status">{sent}。続きを待っています<Dots /></div>
       ) : (
         <div className="flex gap-2">
-          <button disabled={!!busy} onClick={() => void answer("allow")} className="min-h-11 flex-[2] rounded-full bg-lime text-sm font-bold text-on disabled:opacity-40">{busy === "allow" ? "送っています…" : "許可"}</button>
-          <button disabled={!!busy} onClick={() => void answer("deny")} className="min-h-11 flex-1 rounded-full border border-line-2 text-sm font-semibold text-ink disabled:opacity-40">{busy === "deny" ? "送っています…" : "拒否"}</button>
+          <button disabled={!!busy} onClick={() => void answer("allow")} className="min-h-11 flex-[2] rounded-pill bg-lime text-sm font-bold text-on-lime disabled:opacity-40">{busy === "allow" ? "送っています…" : "許可"}</button>
+          <button disabled={!!busy} onClick={() => void answer("deny")} className="min-h-11 flex-1 rounded-pill border border-line-2 text-sm font-semibold text-ink disabled:opacity-40">{busy === "deny" ? "送っています…" : "拒否"}</button>
         </div>
       )}
       {error && <div className="text-orange-ink" role="alert">⚠ {error}</div>}
@@ -334,8 +334,11 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
   const sending = outgoing.filter((o) => !isDelivered(o, view)).map((o) => <OutgoingBubble key={o.key} o={o} />);
   // 送信中・作業中は選択肢を押せない
   const choose = sending.length === 0 && !(view && "working" in view && view.working) ? onChoose : undefined;
+  // 送り終えてから返事・作業中が届くまでの間も「考えています…」を出す（画面が止まって見えないように）
+  const awaiting = awaitingReply(outgoing, view);
+  const thinking = <div className="text-mute"><MiniAmoeba />考えています<Dots /></div>;
   if (!view && sending.length === 0) return <Skeleton />;
-  if (!view) return box("flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto p-3.5 font-sans", sending);
+  if (!view) return box("flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto p-3.5 font-sans", <>{sending}{awaiting && <div className="font-mono text-[12.5px]">{thinking}</div>}</>);
   if (view.kind === "terminal") {
     // 会話の記録が無い（古い）セッションで止まっていれば、案内だけ
     if (!view.alive && !view.messages?.length)
@@ -366,7 +369,8 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
           {view.approval && <ApprovalBar a={view.approval} />}
           {activity.length > 0 && <div className="flex flex-col gap-1.5 font-sans">{activity.map((b, i) => <TermBlockView key={`a${i}`} b={b} compact />)}</div>}
           {view.alive && view.working && activity.length === 0 && <div className="text-mute"><MiniAmoeba />作業中<Dots /></div>}
-          {!view.alive && <div className="text-[11.5px] text-mute">（このセッションは止まっている。送ると再開する）</div>}
+          {!(view.alive && view.working) && !view.approval && awaiting && thinking}
+          {!view.alive && !awaiting && <div className="text-[11.5px] text-mute">（このセッションは止まっている。送ると再開する）</div>}
         </>,
       );
     }
@@ -397,7 +401,7 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
         ),
       )}
       {sending.length > 0 && <div className="flex flex-col gap-2.5 font-sans">{sending}</div>}
-      {view.approval ? <ApprovalBar a={view.approval} /> : view.working && <div className="text-mute"><MiniAmoeba />考えています<Dots /></div>}
+      {view.approval ? <ApprovalBar a={view.approval} /> : (view.working || awaiting) && thinking}
       {view.error && <div className="text-orange-ink">⚠ {view.error}</div>}
     </>,
   );

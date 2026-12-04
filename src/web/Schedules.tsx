@@ -79,7 +79,7 @@ const STATE: Record<string, { label: string; cls: string }> = {
 
 function Badge({ state }: { state: string }) {
   const s = STATE[state] ?? { label: state, cls: "bg-line text-mute" };
-  return <span className={`flex-none rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${s.cls}`}>{s.label}</span>;
+  return <span className={`flex-none rounded-pill px-2 py-0.5 text-[10.5px] font-semibold ${s.cls}`}>{s.label}</span>;
 }
 
 function CronRow({ j, snap }: { j: CronJob; snap: Snapshot | null }) {

@@ -1,11 +1,15 @@
 // 読み込み中の見せ方。最初は目玉のあるアメーバ、一覧はスケルトン。文字の「読み込み中…」を出さない。
 // 読み込みが終わると、アメーバから新しい触手が次々に伸びて枝分かれし、画面を埋めて次の画面へ切り替わる（burst）。
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { isNewLook } from "./theme";
 
 /** 体と触手の色（起動画面 index.html と同じ） */
 const BODY = "#a3c93a";
 const SCLERA = "#F3F1EC";
 const PUPIL = "#0D0D0F";
+/** 新版: 線で描いた青いアメーバ（プロフィールカードの生き物のような、節のある細い触手） */
+const LINE = "#0153FE";
+const LINE_W = 2.2;
 const SIZE = 200;
 const C = SIZE / 2;
 const CORE = 30;
@@ -128,9 +132,10 @@ export function burst() {
     });
   }
 
+  const line = isNewLook();
   const limbs = document.createElementNS(NS, "g");
   limbs.setAttribute("fill", "none");
-  limbs.setAttribute("stroke", BODY);
+  limbs.setAttribute("stroke", line ? LINE : BODY);
   limbs.setAttribute("stroke-linecap", "round");
   limbs.setAttribute("stroke-linejoin", "round");
   const paths = sprouts.map(() => {
@@ -138,18 +143,33 @@ export function burst() {
     limbs.appendChild(el);
     return el;
   });
+  if (line) {
+    // 節（触手の折れ目）に小さな点を打つ
+    const defs = document.createElementNS(NS, "defs");
+    defs.innerHTML = `<marker id="gh-burst-joint" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse"><circle cx="3" cy="3" r="2" fill="${LINE}"/></marker>`;
+    svg.appendChild(defs);
+    limbs.setAttribute("marker-mid", "url(#gh-burst-joint)");
+  }
   const core = document.createElementNS(NS, "circle");
   core.setAttribute("cx", String(cx));
   core.setAttribute("cy", String(cy));
-  core.setAttribute("fill", BODY);
+  core.setAttribute("fill", line ? "none" : BODY);
+  if (line) {
+    core.setAttribute("stroke", LINE);
+    core.setAttribute("stroke-width", String(LINE_W));
+  }
   const white = document.createElementNS(NS, "circle");
   white.setAttribute("cx", String(cx));
   white.setAttribute("cy", String(cy));
-  white.setAttribute("fill", SCLERA);
+  white.setAttribute("fill", line ? "none" : SCLERA);
+  if (line) {
+    white.setAttribute("stroke", LINE);
+    white.setAttribute("stroke-width", "1.6");
+  }
   const pupil = document.createElementNS(NS, "circle");
   pupil.setAttribute("cx", String(cx));
   pupil.setAttribute("cy", String(cy));
-  pupil.setAttribute("fill", PUPIL);
+  pupil.setAttribute("fill", line ? LINE : PUPIL);
   svg.append(limbs, core, white, pupil);
   document.body.appendChild(svg);
 
@@ -172,10 +192,11 @@ export function burst() {
       spines[i] = pts;
       paths[i].setAttribute("d", smooth(pts));
       // 後半は太っていき、触手どうしがつながって隙間を埋める
-      paths[i].setAttribute("stroke-width", (s.w * g * (1 + 16 * k ** 3)).toFixed(1));
+      // 新版は線のまま広がる（太らせて埋めない）
+      paths[i].setAttribute("stroke-width", line ? (LINE_W * (0.6 + 0.4 * g)).toFixed(2) : (s.w * g * (1 + 16 * k ** 3)).toFixed(1));
     });
     // 最後は体も広がって、残りの隅まで確実に埋める
-    core.setAttribute("r", (CORE + (R * 1.1 - CORE) * clamp01((k - 0.6) / 0.4) ** 2).toFixed(1));
+    core.setAttribute("r", (line ? CORE : CORE + (R * 1.1 - CORE) * clamp01((k - 0.6) / 0.4) ** 2).toFixed(1));
     const e = EYE * (1 + 1.2 * k);
     white.setAttribute("r", e.toFixed(1));
     pupil.setAttribute("r", (e * 0.56).toFixed(1));
@@ -212,6 +233,31 @@ export function AmoebaLoader() {
       if (performance.now() - shown.current >= MIN_VISIBLE_MS) burst();
     };
   }, []);
+  if (isNewLook())
+    return (
+      <div className="flex h-full items-center justify-center" role="status" aria-label="読み込み中">
+        <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true">
+          <defs>
+            <marker id="gh-loader-joint" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse">
+              <circle cx="3" cy="3" r="2" fill={LINE} />
+            </marker>
+            <marker id="gh-loader-tip" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse">
+              <circle cx="4" cy="4" r="2.6" fill="none" stroke={LINE} strokeWidth="1.3" />
+            </marker>
+          </defs>
+          <g fill="none" stroke={LINE} strokeWidth={LINE_W} strokeLinecap="round" strokeLinejoin="round" markerMid="url(#gh-loader-joint)" markerEnd="url(#gh-loader-tip)">
+            {ARMS.map((a, i) => (
+              <path key={a.deg} ref={(el) => void (arms.current[i] = el)} d={smooth(armPts(a, 0))} />
+            ))}
+          </g>
+          <circle cx={C} cy={C} r={CORE - 6} fill="var(--color-ground)" stroke={LINE} strokeWidth={LINE_W} />
+          <circle cx={C} cy={C} r={EYE - 4} fill="none" stroke={LINE} strokeWidth="1.4" />
+          <g ref={pupil}>
+            <circle cx={C} cy={C} r={EYE * 0.4} fill={LINE} />
+          </g>
+        </svg>
+      </div>
+    );
   return (
     <div className="flex h-full items-center justify-center" role="status" aria-label="読み込み中">
       <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true">

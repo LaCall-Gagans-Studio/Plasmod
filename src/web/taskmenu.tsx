@@ -117,9 +117,9 @@ export function TaskMenu() {
             </Tiles>
             <div className="flex items-center gap-2 px-3.5 pb-3.5 pt-0.5">
               <span className="flex flex-none items-center text-mute" title="期日"><Glyph name="calendar" size={18} /><span className="sr-only">期日</span></span>
-              <div className="flex min-w-0 flex-1 rounded-full bg-chip/70 p-0.5" role="group" aria-label="期日">
+              <div className="flex min-w-0 flex-1 rounded-pill bg-chip/70 p-0.5" role="group" aria-label="期日">
                 {DUES.map(([label, due]) => (
-                  <button key={label} aria-pressed={t.due === due} disabled={busy} onClick={() => void patch({ due })} className={`h-8 min-w-0 flex-1 rounded-full text-[12.5px] ${t.due === due ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`}>
+                  <button key={label} aria-pressed={t.due === due} disabled={busy} onClick={() => void patch({ due })} className={`h-8 min-w-0 flex-1 rounded-pill text-[12.5px] ${t.due === due ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`}>
                     {label}
                   </button>
                 ))}

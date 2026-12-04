@@ -53,10 +53,10 @@ function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins" | "models";
       </p>
       <div className="flex gap-2">
         <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="パスワード" placeholder="パスワード" className={`${field} min-h-10 flex-1`} />
-        <button type="button" onClick={onReset} className="min-h-10 rounded-full border border-line-2 px-3.5 text-[12.5px] text-mute">
+        <button type="button" onClick={onReset} className="min-h-10 rounded-pill border border-line-2 px-3.5 text-[12.5px] text-mute">
           戻す
         </button>
-        <button type="submit" disabled={busy || !secret} className="min-h-10 rounded-full bg-ink px-4 text-[12.5px] font-semibold text-ground disabled:opacity-40">
+        <button type="submit" disabled={busy || !secret} className="min-h-10 rounded-pill bg-ink px-4 text-[12.5px] font-semibold text-ground disabled:opacity-40">
           {busy ? ing("保存しています…") : "保存"}
         </button>
       </div>
@@ -104,7 +104,7 @@ function Logins({ initial, me }: { initial: string[]; me: string }) {
         }}
       >
         <input value={add} onChange={(e) => setAdd(e.target.value)} placeholder="name@github" autoCapitalize="off" autoCorrect="off" spellCheck={false} aria-label="加えるログイン" className={`${field} flex-1 font-mono`} />
-        <button type="submit" disabled={!add.trim()} className="min-h-9 rounded-full border border-line-2 px-3.5 text-[12.5px] disabled:opacity-40">
+        <button type="submit" disabled={!add.trim()} className="min-h-9 rounded-pill border border-line-2 px-3.5 text-[12.5px] disabled:opacity-40">
           加える
         </button>
       </form>
@@ -167,11 +167,11 @@ function CandidateRows({ profile, initial, current: cur }: { profile: string; in
         </div>
       ))}
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" onClick={() => setRows([...rows, { provider: "", model: "" }])} className="min-h-8 rounded-full border border-line-2 px-3 text-[12px]">
+        <button type="button" onClick={() => setRows([...rows, { provider: "", model: "" }])} className="min-h-8 rounded-pill border border-line-2 px-3 text-[12px]">
           ＋ 候補を足す
         </button>
         {cur?.model && cur.provider && !has && (
-          <button type="button" onClick={() => setRows([...rows, { provider: cur.provider!, model: cur.model! }])} className="min-h-8 rounded-full border border-line-2 px-3 text-[12px] text-mute">
+          <button type="button" onClick={() => setRows([...rows, { provider: cur.provider!, model: cur.model! }])} className="min-h-8 rounded-pill border border-line-2 px-3 text-[12px] text-mute">
             ＋ いまのモデルを加える
           </button>
         )}

@@ -190,7 +190,7 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline gap-2">
-        <span className="text-[11px] font-semibold tracking-wide text-mute">{label}</span>
+        <span className="text-[11px] font-semibold tracking-wide pl-label">{label}</span>
         {hint && <span className="text-[10.5px] text-mute/80">{hint}</span>}
       </div>
       {children}
@@ -244,7 +244,7 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
                   role="radio"
                   aria-checked={on}
                   onClick={() => !on && void patch(a.id, { team: t.id })}
-                  className={`flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-[12.5px] font-semibold transition-colors ${on ? "border-ink bg-ink text-paper" : "border-line-2 bg-panel text-ink-2 hover:bg-chip"}`}
+                  className={`flex min-h-9 items-center gap-1.5 rounded-pill border px-3 text-[12.5px] font-semibold transition-colors ${on ? "border-ink bg-ink text-paper" : "border-line-2 bg-panel text-ink-2 hover:bg-chip"}`}
                 >
                   <span className="size-2.5 flex-none rounded-full" style={{ background: t.color }} />
                   {t.name}
@@ -281,12 +281,12 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
           <span className="text-[13px] text-ink">ベンチに下げる</span>
           <span className="text-[11px] text-mute">チャットやタブから隠す。あとで戻せる</span>
         </span>
-        <span className={`relative h-6 w-10 flex-none rounded-full transition-colors ${a.hidden ? "bg-ink" : "bg-line-2"}`}>
+        <span className={`relative h-6 w-10 flex-none rounded-pill transition-colors ${a.hidden ? "bg-ink" : "bg-line-2"}`}>
           <span className={`absolute top-0.5 size-5 rounded-full bg-paper shadow-sm transition-transform ${a.hidden ? "translate-x-[18px]" : "translate-x-0.5"}`} />
         </span>
       </button>
       {save && save.state !== "idle" && (
-        <span role="status" className={`pointer-events-none sticky bottom-3 z-10 self-center rounded-full px-3.5 py-1.5 text-[12px] font-semibold shadow-md ${save.state === "error" ? "bg-red-soft text-red-ink" : save.state === "saved" ? "bg-ink text-paper" : "bg-chip text-ink-2"}`}>
+        <span role="status" className={`pointer-events-none sticky bottom-3 z-10 self-center rounded-pill px-3.5 py-1.5 text-[12px] font-semibold shadow-md ${save.state === "error" ? "bg-red-soft text-red-ink" : save.state === "saved" ? "bg-ink text-paper" : "bg-chip text-ink-2"}`}>
           {save.state === "saving" ? "保存中…" : save.state === "saved" ? "✓ 保存した" : `保存できなかった: ${save.text ?? ""}`}
         </span>
       )}
@@ -301,7 +301,7 @@ function Toggle({ on, label, note, onChange }: { on: boolean; label: string; not
         <span className="text-[13px] text-ink">{label}</span>
         <span className="text-[11.5px] text-mute">{note}</span>
       </span>
-      <span className={`relative h-6 w-10 flex-none rounded-full transition-colors ${on ? "bg-ink" : "bg-line-2"}`}>
+      <span className={`relative h-6 w-10 flex-none rounded-pill transition-colors ${on ? "bg-ink" : "bg-line-2"}`}>
         <span className={`absolute top-0.5 size-5 rounded-full bg-paper shadow-sm transition-transform ${on ? "translate-x-[18px]" : "translate-x-0.5"}`} />
       </span>
     </button>

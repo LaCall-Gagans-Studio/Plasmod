@@ -48,11 +48,11 @@ export function UploadBar({ ratio, files, children }: { ratio: number; files?: F
         </span>
         <span className="flex-none font-mono">{waiting ? ing("受け取り中…") : `${pct}%`}</span>
       </div>
-      <div className="h-1.5 overflow-hidden rounded-full bg-line">
+      <div className="h-1.5 overflow-hidden rounded-pill bg-line">
         {waiting ? (
-          <div className="gh-stripes h-full w-full rounded-full" />
+          <div className="gh-stripes h-full w-full rounded-pill" />
         ) : (
-          <div className="h-full rounded-full bg-ink transition-[width] duration-200 ease-out" style={{ width: `${Math.max(3, pct)}%` }} />
+          <div className="h-full rounded-pill bg-ink transition-[width] duration-200 ease-out" style={{ width: `${Math.max(3, pct)}%` }} />
         )}
       </div>
     </div>

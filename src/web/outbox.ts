@@ -122,6 +122,23 @@ export function isDelivered(o: Outgoing, view: SessionView | null, now = Date.no
   return view.messages.some((m) => m.role === "user" && !m.notice && m.text.trim().startsWith(t));
 }
 
+/**
+ * 送り終えたのに、まだ返事も「作業中」も来ていない間か。
+ * サーバーが working を立てるまでの数秒、画面が止まって見えるのを埋めるために「考えています…」を先に出す。
+ * 猶予（SENT_GRACE_MS）を過ぎたら出さない（返事が来ないまま出しっぱなしにしない）。
+ */
+export function awaitingReply(outgoing: Outgoing[], view: SessionView | null, now = Date.now()): boolean {
+  const recent = outgoing.filter((o) => o.status === "sent" && now - o.at < SENT_GRACE_MS);
+  if (!recent.length) return false;
+  if (!view) return true;
+  if (view.approval || ("error" in view && view.error)) return false;
+  // まだ履歴に載っていない発言があれば待っている
+  if (recent.some((o) => !isDelivered(o, view, now))) return true;
+  // 載っていれば、最後が自分の発言のままなら返事待ち
+  if (view.kind === "terminal") return view.messages?.at(-1)?.author === "owner";
+  return view.messages.findLast((m) => !m.notice)?.role === "user";
+}
+
 // ---- 共有メニューから取り込んだ添付（チャットの入力欄が受け取る） ----
 let shared: { files: File[]; text: string; version: number } = { files: [], text: "", version: 0 };
 const sharedListeners = new Set<() => void>();

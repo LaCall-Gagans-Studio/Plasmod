@@ -174,7 +174,7 @@ export function MonthScroller({ anchor, today, sel, byDay, who, onSel, onRange, 
                   onClick={() => onSel(d)}
                   className={`flex min-w-0 flex-col items-stretch gap-1 overflow-hidden border-b border-r border-line/70 p-1 text-left transition-colors ${k === 6 ? "border-r-0" : ""} ${d === sel ? "bg-lime-soft/40 ring-2 ring-inset ring-ink" : odd ? "bg-chip/30 hover:bg-chip/60" : "hover:bg-chip/50"}`}
                 >
-                  <span className={`flex h-6 flex-none items-center gap-1 self-start rounded-full text-[12px] tabular-nums ${d === today ? "bg-ink px-2 font-bold text-paper" : k === 6 ? "text-red-ink" : k === 5 ? "text-ink-2" : "text-ink"} ${first && d !== today ? "font-bold" : ""}`}>
+                  <span className={`flex h-6 flex-none items-center gap-1 self-start rounded-pill text-[12px] tabular-nums ${d === today ? "bg-ink px-2 font-bold text-paper" : k === 6 ? "text-red-ink" : k === 5 ? "text-ink-2" : "text-ink"} ${first && d !== today ? "font-bold" : ""}`}>
                     {first ? `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}` : Number(d.slice(8, 10))}
                   </span>
                   <span className="flex flex-wrap justify-center gap-[3px] sm:hidden" aria-hidden="true">
@@ -385,7 +385,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
     setMode(m);
   };
   const title = `${titleDay.slice(0, 4)}年${Number(titleDay.slice(5, 7))}月`;
-  const seg = (on: boolean) => `min-h-8 rounded-full px-3.5 text-[12.5px] transition-colors ${on ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`;
+  const seg = (on: boolean) => `min-h-8 rounded-pill px-3.5 text-[12.5px] transition-colors ${on ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`;
   const navBtn = "flex size-9 flex-none items-center justify-center rounded-full bg-chip text-[18px] leading-none text-ink-2 transition-colors hover:bg-line/60";
   const selItems = byDay.get(sel) ?? [];
   const props = { anchor, today, sel, byDay, who, onSel: setSel, onRange, onTitle: setTitleDay, api };
@@ -399,11 +399,11 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
         <div className="flex h-[70dvh] min-w-0 flex-col gap-3 lg:h-[calc(100dvh-132px)]">
           <div className="flex flex-none flex-wrap items-center gap-2">
             <h2 className="m-0 mr-auto min-w-0 truncate text-[20px] font-bold tracking-tight md:text-[24px]">{title}</h2>
-            <div role="tablist" aria-label="表示" className="flex rounded-full bg-chip p-0.5">
+            <div role="tablist" aria-label="表示" className="flex rounded-pill bg-chip p-0.5">
               <button role="tab" aria-selected={mode === "month"} onClick={() => switchMode("month")} className={seg(mode === "month")}>月</button>
               <button role="tab" aria-selected={mode === "week"} onClick={() => switchMode("week")} className={seg(mode === "week")}>週</button>
             </div>
-            <button onClick={() => { setSel(today); api.current?.goto(today, true); }} className="min-h-9 rounded-full bg-chip px-3.5 text-[12.5px] text-ink-2 transition-colors hover:bg-line/60">今日</button>
+            <button onClick={() => { setSel(today); api.current?.goto(today, true); }} className="min-h-9 rounded-pill bg-chip px-3.5 text-[12.5px] text-ink-2 transition-colors hover:bg-line/60">今日</button>
             <button onClick={() => api.current?.shift(-1)} aria-label="前へ" className={navBtn}>‹</button>
             <button onClick={() => api.current?.shift(1)} aria-label="次へ" className={navBtn}>›</button>
           </div>
@@ -413,7 +413,7 @@ export function Calendar({ snap }: { snap?: Snapshot | null }) {
                 const p = profileOf(snap?.agents ?? [], id);
                 const on = !off.has(id);
                 return (
-                  <button key={id} aria-pressed={on} onClick={() => toggle(id)} title={`${p.name}${on ? "を隠す" : "を出す"}`} className={`flex min-h-8 items-center gap-1.5 rounded-full py-0.5 pl-1 pr-2.5 text-[12px] transition-opacity ${on ? "bg-chip text-ink" : "bg-chip/40 text-mute opacity-60"}`}>
+                  <button key={id} aria-pressed={on} onClick={() => toggle(id)} title={`${p.name}${on ? "を隠す" : "を出す"}`} className={`flex min-h-8 items-center gap-1.5 rounded-pill py-0.5 pl-1 pr-2.5 text-[12px] transition-opacity ${on ? "bg-chip text-ink" : "bg-chip/40 text-mute opacity-60"}`}>
                     <Avatar p={p} size={22} />
                     {p.name}
                   </button>

@@ -37,7 +37,7 @@ export function Share({ id }: { id: string }) {
       {error ? (
         <>
           <p className="rounded-xl bg-orange/10 px-3 py-2 text-sm text-orange-ink" role="alert">{error}</p>
-          <a href="#/" className="rounded-full border border-line-2 px-5 py-3 text-sm">チャットへ</a>
+          <a href="#/" className="rounded-pill border border-line-2 px-5 py-3 text-sm">チャットへ</a>
         </>
       ) : (
         <p className="text-sm text-mute">チャットに取り込んでいます<Dots /></p>

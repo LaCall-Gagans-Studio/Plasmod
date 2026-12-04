@@ -31,10 +31,10 @@ export function PjTabs({ current, onPlus, plusLabel }: { current: PjTab; onPlus:
   }, [idx]);
   return (
     <div className="flex items-center gap-1.5 px-3 pb-2 pt-[max(env(safe-area-inset-top),12px)]">
-      <div role="tablist" aria-label="見方" className="relative grid min-w-0 flex-1 grid-cols-3 rounded-full bg-chip p-0.5 text-[12.5px]">
+      <div role="tablist" aria-label="見方" className="relative grid min-w-0 flex-1 grid-cols-3 rounded-pill bg-chip p-0.5 text-[12.5px]">
         <span
           aria-hidden="true"
-          className="absolute bottom-0.5 left-0.5 top-0.5 rounded-full bg-panel shadow-sm transition-transform duration-300 ease-[cubic-bezier(.2,.8,.2,1)]"
+          className="absolute bottom-0.5 left-0.5 top-0.5 rounded-pill bg-panel shadow-sm transition-transform duration-300 ease-[cubic-bezier(.2,.8,.2,1)]"
           style={{ width: "calc((100% - 4px) / 3)", transform: `translateX(${pos * 100}%)` }}
         />
         {TABS.map((t, i) => (
@@ -44,7 +44,7 @@ export function PjTabs({ current, onPlus, plusLabel }: { current: PjTab; onPlus:
             aria-selected={i === idx}
             href={t.href}
             onClick={() => setPos(i)}
-            className={`relative z-10 truncate rounded-full py-1.5 text-center no-underline transition-colors duration-300 ${i === idx ? "font-semibold text-ink" : "text-ink-2"}`}
+            className={`relative z-10 truncate rounded-pill py-1.5 text-center no-underline transition-colors duration-300 ${i === idx ? "font-semibold text-ink" : "text-ink-2"}`}
           >
             {tr(t.label)}
           </a>

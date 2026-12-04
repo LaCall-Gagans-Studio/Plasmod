@@ -60,7 +60,7 @@ function UpdateBar() {
   return (
     <button
       onClick={() => location.reload()}
-      className="fixed left-1/2 top-[max(env(safe-area-inset-top),8px)] z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-[12.5px] font-semibold text-paper shadow-lg"
+      className="fixed left-1/2 top-[max(env(safe-area-inset-top),8px)] z-50 -translate-x-1/2 rounded-pill bg-ink px-4 py-2 text-[12.5px] font-semibold text-paper shadow-lg"
     >
       新しい版があります — 押して更新
     </button>

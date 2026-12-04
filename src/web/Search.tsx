@@ -68,7 +68,7 @@ export function Search({ snap }: { snap: Snapshot | null }) {
   return (
     <Page title="検索" current="#/search">
       <div className="flex items-center gap-2 px-4 pt-2">
-        <label className="flex min-h-12 min-w-0 flex-1 items-center rounded-full border border-line-2 px-4">
+        <label className="flex min-h-12 min-w-0 flex-1 items-center rounded-pill border border-line-2 px-4">
           <span className="sr-only">検索する言葉</span>
           <input
             autoFocus
@@ -82,15 +82,15 @@ export function Search({ snap }: { snap: Snapshot | null }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-[12px]">
         {PERIODS.map((p) => (
-          <button key={p.days} onClick={() => setDays(p.days)} aria-pressed={days === p.days} className={`min-h-8 rounded-full border px-3 ${days === p.days ? "border-ink bg-ink text-ground" : "border-line-2 text-ink-2"}`}>
+          <button key={p.days} onClick={() => setDays(p.days)} aria-pressed={days === p.days} className={`min-h-8 rounded-pill border px-3 ${days === p.days ? "border-ink bg-ink text-ground" : "border-line-2 text-ink-2"}`}>
             {p.label}
           </button>
         ))}
-        <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="エージェントで絞る" className="min-h-8 rounded-full border border-line-2 bg-transparent px-2 text-ink-2">
+        <select value={agent} onChange={(e) => setAgent(e.target.value)} aria-label="エージェントで絞る" className="min-h-8 rounded-pill border border-line-2 bg-transparent px-2 text-ink-2">
           <option value="">全員</option>
           {(snap?.agents ?? []).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
         </select>
-        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="プロジェクトで絞る" className="min-h-8 max-w-40 rounded-full border border-line-2 bg-transparent px-2 text-ink-2">
+        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label="プロジェクトで絞る" className="min-h-8 max-w-40 rounded-pill border border-line-2 bg-transparent px-2 text-ink-2">
           <option value="">全プロジェクト</option>
           {projects.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
