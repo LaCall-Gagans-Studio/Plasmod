@@ -5,7 +5,7 @@ import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { memoLinkText, memoRef } from "../shared/memo-ref";
 import type { Memo, MemoEvent, MemoList, MemoSummary } from "../shared/types";
-import { insertAtCursor, insertCodeBlock, setAuthorship } from "./live-preview";
+import { insertAtCursor, insertMarkdown, setAuthorship, type MdKind } from "./live-preview";
 import { attribute } from "./memo-authorship";
 import { MicButton } from "./speech";
 import { Icon, ago } from "./ui";
@@ -14,7 +14,7 @@ import { TagField, ProjectField, BodyEditor } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
 import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
-import { CopyRef, toast } from "./touch";
+import { CopyRef, toast, useLongPress } from "./touch";
 import { lookupIssue } from "./badges";
 import { claudeName, ownerName } from "./identity";
 import { CLAUDE_AGENT } from "../shared/types";
@@ -665,11 +665,11 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           )}
         </div>
 
-        {/* 音声入力（カーソルの位置に入れる） */}
+        {/* Markdown の差し込み（押す＝リスト、長押し＝ほかの形）と音声入力。どちらもカーソルの位置に入れる */}
         {draft && !archived && (
           <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
             <div className="pointer-events-auto flex items-center gap-2">
-              <button onClick={() => viewRef.current && insertCodeBlock(viewRef.current)} aria-label="コードブロックを入れる" title="コードブロックを入れる" className="flex size-[52px] items-center justify-center rounded-full bg-panel font-mono text-[15px] font-semibold text-ink-2 shadow-lg">&lt;/&gt;</button>
+              <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} />
               <div className="rounded-full bg-panel shadow-lg"><MicButton onText={(t) => (viewRef.current ? insertAtCursor(viewRef.current, t) : change({ body: `${draft.body}${t}` }))} size={52} /></div>
             </div>
           </div>
@@ -706,6 +706,64 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 長押しのメニューに並べる形（上から） */
+const MD_KINDS: { kind: MdKind; mark: string; label: string }[] = [
+  { kind: "list", mark: "•", label: "リスト" },
+  { kind: "ol", mark: "1.", label: "番号リスト" },
+  { kind: "check", mark: "☐", label: "チェックボックス" },
+  { kind: "heading", mark: "H", label: "見出し" },
+  { kind: "quote", mark: "❝", label: "引用" },
+  { kind: "code", mark: "</>", label: "コードブロック" },
+  { kind: "hr", mark: "—", label: "区切り線" },
+  { kind: "table", mark: "▦", label: "表" },
+];
+
+/** メモの右下のボタン。押すとリスト、長押しで形を選ぶメニュー */
+function MdInsertButton({ onPick }: { onPick: (k: MdKind) => void }) {
+  const [open, setOpen] = useState(false);
+  const press = useLongPress(() => setOpen(true));
+  // ボタンを押しても本文のカーソル（キーボード）を外さない
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+  return (
+    <div className="relative">
+      {open && (
+        <>
+          <div className="fixed inset-0" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div role="menu" aria-label="Markdown を入れる" className="absolute bottom-[60px] right-0 flex w-[190px] flex-col overflow-hidden rounded-2xl bg-panel py-1 shadow-[0_12px_40px_rgba(0,0,0,0.18)]">
+            {MD_KINDS.map((m) => (
+              <button
+                key={m.kind}
+                role="menuitem"
+                onMouseDown={keepFocus}
+                onClick={() => {
+                  setOpen(false);
+                  onPick(m.kind);
+                }}
+                className="flex min-h-11 items-center gap-3 px-3.5 text-left text-[14px] text-ink active:bg-chip/70"
+              >
+                <span className="w-6 flex-none text-center font-mono text-[13px] font-semibold text-ink-2">{m.mark}</span>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <button
+        {...press}
+        onMouseDown={keepFocus}
+        onClick={() => onPick("list")}
+        aria-label="リストを入れる（長押しでほかの形）"
+        title="リストを入れる（長押し・右クリックでほかの形）"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex size-[52px] select-none items-center justify-center rounded-full bg-panel text-ink-2 shadow-lg [-webkit-touch-callout:none]"
+      >
+        <Glyph name="list" size={22} />
+      </button>
     </div>
   );
 }
