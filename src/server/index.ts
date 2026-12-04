@@ -1,3 +1,4 @@
+import { findHeldDeploy } from "./deploy-held";
 import { join, relative } from "node:path";
 import { createApp } from "./app";
 import { tailscaleEnv } from "./auth";
@@ -146,7 +147,7 @@ new TokenTotal(new AppSettings(store.db)).start(() => system.usage());
 new UsageAlert(store.db, () => system.credits(), (n) => feed.add({ kind: "system", key: n.key, title: n.title, message: n.message, priority: 4, path: "#/system", actions: [] })).start();
 const connections = new ConnectionWatch(store.db, () => system.connectionsRaw(), (n) => feed.add({ kind: "system", key: n.key, title: n.title, message: n.message, priority: 4, path: "#/settings?tab=connections", actions: [] }));
 connections.start();
-const app = createApp(config, hub, store, webRoot, { registry, names, roles, sessions, dev, merge, shares, system, media, rootd, watch, memos, tasks, habits, teams, webPush, taskSync, projects, feed, connections });
+const app = createApp(config, hub, store, webRoot, { registry, names, roles, sessions, dev, merge, shares, system, media, rootd, watch, memos, tasks, habits, teams, webPush, taskSync, projects, feed, connections, deployHeld: () => findHeldDeploy() });
 
 export default {
   hostname: config.host,

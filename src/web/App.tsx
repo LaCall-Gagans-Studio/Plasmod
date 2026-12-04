@@ -5,6 +5,7 @@ import { TaskMenu } from "./taskmenu";
 import { MemoMenu, ProjectMenu } from "./pjmenus";
 import { Drawer } from "./ui";
 import { useStale } from "./version";
+import { HeldBar } from "./HeldBar";
 import { Home } from "./Home";
 import { OpenLastSession, SessionPage } from "./Session";
 import { Toaster } from "./touch";
@@ -58,12 +59,19 @@ function UpdateBar() {
   const stale = useStale();
   if (!stale) return null;
   return (
-    <button
-      onClick={() => location.reload()}
-      className="fixed left-1/2 top-[max(env(safe-area-inset-top),8px)] z-50 -translate-x-1/2 rounded-pill bg-ink px-4 py-2 text-[12.5px] font-semibold text-paper shadow-lg"
-    >
+    <button onClick={() => location.reload()} className="rounded-pill bg-ink px-4 py-2 text-[12.5px] font-semibold text-paper shadow-lg">
       新しい版があります — 押して更新
     </button>
+  );
+}
+
+/** 上に出す帯（新しい版・root での反映待ち）。重なったら縦に並べる */
+function TopBars() {
+  return (
+    <div className="pointer-events-none fixed left-1/2 top-[max(env(safe-area-inset-top),8px)] z-50 flex -translate-x-1/2 flex-col items-center gap-1.5 [&>*]:pointer-events-auto">
+      <UpdateBar />
+      <HeldBar />
+    </div>
   );
 }
 
@@ -86,7 +94,7 @@ export function App() {
   }, []);
   return (
     <>
-      <UpdateBar />
+      <TopBars />
       <Toaster />
       <Suspense fallback={loading}>
         <Routes />

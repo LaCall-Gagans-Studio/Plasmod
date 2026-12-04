@@ -23,6 +23,7 @@ import type { WatchService } from "../watch";
 
 /** アプリにつなぐ部品。無いものは、その機能だけ使えない */
 import type { HermesNameSync } from "../hermes-names";
+import type { HeldDeploy } from "../deploy-held";
 
 export interface AppServices {
   /** Plasmod の名前を Hermes の表示名に写す（#36）。Hermes につながっていなければ無い */
@@ -46,6 +47,8 @@ export interface AppServices {
   webPush?: WebPush;
   feed?: NotifyFeed;
   connections?: ConnectionWatch;
+  /** 自動デプロイが root の手作業待ちで止めている変更（無ければ null）。自動デプロイの無い環境では無い */
+  deployHeld?: () => Promise<HeldDeploy | null>;
 }
 
 export interface RouteContext extends AppServices {

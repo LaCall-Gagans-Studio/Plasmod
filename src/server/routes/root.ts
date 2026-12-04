@@ -3,9 +3,10 @@ import { type Context } from "hono";
 import { requireRootLogin } from "../auth";
 import { AllowlistError, cleanLogins, cleanModels, loginsScript, modelsScript } from "../allowlists";
 import { validRootId } from "../root";
+import { applyHeldCommand } from "../deploy-held";
 import type { RouteContext } from "./context";
 
-export function rootRoutes({ app, cfg, store, rootd, system }: RouteContext) {
+export function rootRoutes({ app, cfg, store, rootd, system, deployHeld }: RouteContext) {
   // ---- root 作業の承認（plasmod-rootd）----
   // Tailscale の入口から来た VPS の外の本人が必須。パスワードは plasmod-rootd（root）が照合する。ここでは保存もログもしない。
   app.use("/api/root/*", requireRootLogin(cfg));
@@ -119,6 +120,30 @@ export function rootRoutes({ app, cfg, store, rootd, system }: RouteContext) {
     if (typeof body.password !== "string" || !body.password) return c.json({ ok: false, error: "パスワードが要る" }, 400);
     try {
       const r = await rootd.call({ op: "run", command: body.command, password: body.password, by: String(c.get("loginName" as never) ?? "") });
+      return c.json(r, r.ok ? 200 : rootStatus(r));
+    } catch (e) {
+      return rootFail(c, e);
+    }
+  });
+  // 自動デプロイが root の手作業待ちで止めている変更。あれば画面の上に帯を出し、パスワードでその場で反映する
+  app.get("/api/root/deploy-held", async (c) => {
+    if (!rootd || !deployHeld) return c.json({ ok: true, held: null });
+    try {
+      return c.json({ ok: true, held: await deployHeld() });
+    } catch (e) {
+      return rootFail(c, e);
+    }
+  });
+  app.post("/api/root/deploy-held", async (c) => {
+    if (!rootd || !deployHeld) return c.json({ ok: false, error: "plasmod-rootd は使えない" }, 404);
+    const body = await c.req.json<{ commit?: unknown; password?: unknown }>().catch(() => ({}) as { commit?: unknown; password?: unknown });
+    if (typeof body.password !== "string" || !body.password) return c.json({ ok: false, error: "パスワードが要る" }, 400);
+    try {
+      const held = await deployHeld();
+      if (!held) return c.json({ ok: false, error: "反映待ちの変更は無い" }, 409);
+      // 画面で見た内容と今の main が違えば入れない（見ていない変更まで入れない）
+      if (typeof body.commit === "string" && body.commit !== held.commit) return c.json({ ok: false, code: "changed", error: "main が進んだ。内容を見直してから入れる", held }, 409);
+      const r = await rootd.call({ op: "run", command: applyHeldCommand(held), password: body.password, by: String(c.get("loginName" as never) ?? "") });
       return c.json(r, r.ok ? 200 : rootStatus(r));
     } catch (e) {
       return rootFail(c, e);
