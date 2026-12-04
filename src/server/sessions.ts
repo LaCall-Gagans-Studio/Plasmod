@@ -172,7 +172,6 @@ export function sendBlockedReason(source: string | undefined): string | null {
   return `${source} から始まったセッションなので、ここからは指示を送れない（Hermes が受け付けない）`;
 }
 
-/** ストリームの error イベントの中身を、読める1行に */
 /**
  * 承認の返事の本文。canonical モードの Hermes は request_id・execution_generation・choice の3つちょうどを求める（#101）。
  * 旧モードは知らないキーを無視するので、届いたものは常に付ける
@@ -185,6 +184,7 @@ export function approvalBody(choice: "once" | "deny", requestId?: string, execut
   };
 }
 
+/** ストリームの error イベントの中身を、読める1行に */
 function streamError(data: Record<string, unknown>): string {
   const e = data.error;
   const raw =
