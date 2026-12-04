@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionView } from "../src/shared/types";
-import { isDelivered, type Outgoing, SENT_GRACE_MS } from "../src/web/outbox";
+import { awaitingReply, isDelivered, type Outgoing, SENT_GRACE_MS } from "../src/web/outbox";
 
 const out = (p: Partial<Outgoing> = {}): Outgoing => ({ key: "k", agent: "dev", sid: "42", text: "進めて", files: [], at: 1_000_000, status: "sent", ...p });
 const terminal = (content: string, at: number): SessionView => ({
@@ -38,5 +38,35 @@ describe("送信中の吹き出し（二重表示の判定）", () => {
 
   test("いつまでも載らなくても、猶予を過ぎたら出さない（出しっぱなしを防ぐ）", () => {
     expect(isDelivered(out(), null, 1_000_000 + SENT_GRACE_MS + 1)).toBe(true);
+  });
+});
+
+describe("送ってから返事が来るまでの「考えています…」", () => {
+  const now = 1_003_000;
+  const chat = (messages: { role: "user" | "assistant"; text: string; notice?: boolean }[], p: object = {}): SessionView => ({ kind: "chat", alive: true, working: false, messages, ...p });
+
+  test("送信中・失敗・送っていないときは出さない（送信中は吹き出しの「送っています…」が出ている）", () => {
+    expect(awaitingReply([], null, now)).toBe(false);
+    expect(awaitingReply([out({ status: "sending" })], null, now)).toBe(false);
+    expect(awaitingReply([out({ status: "failed" })], null, now)).toBe(false);
+  });
+
+  test("送り終えて、まだ履歴に載っていない・最後が自分の発言なら出す", () => {
+    const o = out({ agent: "default" });
+    expect(awaitingReply([o], null, now)).toBe(true);
+    expect(awaitingReply([o], chat([{ role: "assistant", text: "前の返事" }]), now)).toBe(true);
+    expect(awaitingReply([o], chat([{ role: "user", text: "進めて" }]), now)).toBe(true);
+    expect(awaitingReply([o], chat([{ role: "user", text: "進めて" }, { role: "assistant", text: "通知", notice: true }]), now)).toBe(true);
+    expect(awaitingReply([out()], terminal("進めて", 1_000_500), now)).toBe(true);
+  });
+
+  test("返事が来た・承認待ち・エラー・猶予切れなら出さない", () => {
+    const o = out({ agent: "default" });
+    expect(awaitingReply([o], chat([{ role: "user", text: "進めて" }, { role: "assistant", text: "了解" }]), now)).toBe(false);
+    expect(awaitingReply([o], chat([{ role: "user", text: "進めて" }], { error: "落ちた" }), now)).toBe(false);
+    expect(awaitingReply([o], chat([{ role: "user", text: "進めて" }], { approval: { key: "a", title: "t", body: "" } }), now)).toBe(false);
+    expect(awaitingReply([o], null, 1_000_000 + SENT_GRACE_MS + 1)).toBe(false);
+    const replied: SessionView = { kind: "terminal", text: "", alive: true, working: false, messages: [{ id: "1", author: "owner", content: "進めて", attachments: [], at: 1_000_500 }, { id: "2", author: "dev", content: "了解", attachments: [], at: 1_001_000 }] };
+    expect(awaitingReply([out()], replied, now)).toBe(false);
   });
 });
