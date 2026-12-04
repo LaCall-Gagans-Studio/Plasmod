@@ -5,7 +5,8 @@ import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, AppTaskStatus, MemoSummary, Snapshot } from "../shared/types";
 import { FolderIcon, json } from "./memo-light";
-import { BodyEditor, ProjectField, TagField } from "./memo-fields";
+import { BodyEditor, MdInsertButton, ProjectField, TagField } from "./memo-fields";
+import { insertMarkdown } from "./live-preview";
 import { Icon, ago, profileOf } from "./ui";
 import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, UNDONE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
 import { AddField } from "./AddField";
@@ -252,6 +253,10 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const [saving, setSaving] = useState<"idle" | "dirty" | "saving" | "saved" | "error">("idle");
   const [comment, setComment] = useState("");
   const viewRef = useRef<EditorView | null>(null);
+  // 本文を書いている間（とメニューを開いている間）だけ、右下に Markdown の差し込みボタンを出す
+  const [bodyFocused, setBodyFocused] = useState(false);
+  const [mdMenu, setMdMenu] = useState(false);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [offlineView, setOfflineView] = useState(false);
   const base = useRef<number | undefined>(undefined);
   const pending = useRef<{ title?: string; body?: string; project?: string | null; due?: string | null; tags?: string[] }>({});
@@ -448,9 +453,27 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
 
               {links && <LinksSection id={id} task={task} links={links} snap={snap} onChanged={(l, ev) => { setLinks(l); if (ev) setEvents(ev); onChanged(); }} />}
 
-              <div className="pt-4">
+              <div
+                className="pt-4"
+                onFocus={() => {
+                  if (blurTimer.current) clearTimeout(blurTimer.current);
+                  setBodyFocused(true);
+                }}
+                onBlur={() => {
+                  // ボタンを押した瞬間の blur で消えないよう、少し待つ（差し込むと本文にフォーカスが戻る）
+                  if (blurTimer.current) clearTimeout(blurTimer.current);
+                  blurTimer.current = setTimeout(() => setBodyFocused(false), 250);
+                }}
+              >
                 <BodyEditor initial={task.body} onChange={(body) => edit({ body })} viewRef={viewRef} autoFocus={false} readOnly={false} minClass="min-h-[96px] [&_.cm-content]:!pb-6" hint="メモ・手順（Markdown）" />
               </div>
+              {(bodyFocused || mdMenu) && (
+                <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
+                  <div className="pointer-events-auto">
+                    <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} onOpenChange={setMdMenu} />
+                  </div>
+                </div>
+              )}
 
               {/* このタスクに触れているメモ（本文に [[番号]] があるもの） */}
               <section className="mt-6 border-t border-line pt-4" aria-label="関連するメモ">
