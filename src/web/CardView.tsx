@@ -14,7 +14,7 @@ import { AmoebaLoader } from "./loading";
 import { ownerName } from "./identity";
 
 const TONE: Record<CardOption["tone"], string> = {
-  primary: "bg-lime text-on border-transparent",
+  primary: "bg-lime text-on-lime border-transparent",
   default: "border-line-2 text-ink",
   quiet: "border-line text-mute",
   danger: "border-red-line text-red-ink",
@@ -71,9 +71,9 @@ function Remaining({ cards, current }: { cards: Card[]; current: string }) {
 function NextOrHome({ snap }: { snap: Snapshot }) {
   const first = snap.cards[0];
   return first ? (
-    <a href={`#/card/${encodeURIComponent(first.key)}`} className="rounded-full bg-ink px-5 py-3 text-sm font-bold text-paper no-underline">次のカードへ（残り {snap.cards.length} 枚）</a>
+    <a href={`#/card/${encodeURIComponent(first.key)}`} className="rounded-pill bg-ink px-5 py-3 text-sm font-bold text-paper no-underline">次のカードへ（残り {snap.cards.length} 枚）</a>
   ) : (
-    <a href="#/" className="rounded-full border border-line-2 px-5 py-3 text-sm">チャットへ</a>
+    <a href="#/" className="rounded-pill border border-line-2 px-5 py-3 text-sm">チャットへ</a>
   );
 }
 
@@ -141,7 +141,7 @@ function TalkOption({ snap, card, note, disabled }: { snap: Snapshot; card: Card
       <button
         onClick={start}
         disabled={disabled || busy}
-        className="flex min-w-0 flex-1 flex-col items-center justify-center rounded-full border border-line-2 py-1.5 text-[15px] font-bold text-ink disabled:opacity-50"
+        className="flex min-w-0 flex-1 flex-col items-center justify-center rounded-pill border border-line-2 py-1.5 text-[15px] font-bold text-ink disabled:opacity-50"
       >
         {busy ? ing("始めています…") : `${p.name}と話す`}
         <span className="text-[11px] font-normal opacity-70">相談・任せたいときはここから（カードは残る）</span>
@@ -391,13 +391,13 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
 
       <div onClick={tapSide} className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-[22px] pt-4 [overflow-wrap:anywhere] lg:pb-8">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`rounded-full px-3 py-1 text-xs font-bold ${BADGE[card.kind]}`}>{card.statusLabel}</span>
+          <span className={`rounded-pill px-3 py-1 text-xs font-bold ${BADGE[card.kind]}`}>{card.statusLabel}</span>
           <span className="flex flex-wrap items-center gap-1.5"><TaskBadges ids={refsIn(card.title, card.body, card.ref ?? "")} /></span>
           {(card.appTaskId ?? card.recordTaskId) && (
             <a
               href={`#/todo/${card.appTaskId ?? card.recordTaskId}`}
               title="タスクを開く（期日・プロジェクト・親子・記録）"
-              className="ml-auto flex items-center gap-1 rounded-full border border-line-2 px-3 py-1 font-mono text-xs text-ink-2 no-underline hover:border-ink"
+              className="ml-auto flex items-center gap-1 rounded-pill border border-line-2 px-3 py-1 font-mono text-xs text-ink-2 no-underline hover:border-ink"
             >
               {card.recordRef ? <CopyRef text={card.recordRef} /> : `#${card.appTaskId ?? card.recordTaskId}`}
               <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
@@ -415,8 +415,8 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
         <h1 className="m-0 text-[26px] font-bold leading-snug">{card.title}</h1>
         {(card.ref || card.url || card.source) && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
-            {card.source && <span className="rounded-full bg-chip px-2.5 py-1 font-mono">{SOURCE[card.source] ?? card.source}</span>}
-            {card.ref && <span className="rounded-full border border-line px-2.5 py-1 font-mono">{card.ref}</span>}
+            {card.source && <span className="rounded-pill bg-chip px-2.5 py-1 font-mono">{SOURCE[card.source] ?? card.source}</span>}
+            {card.ref && <span className="rounded-pill border border-line px-2.5 py-1 font-mono">{card.ref}</span>}
             {card.url && <IconButton name="external" label="元を開く" href={card.url} external tone="chip" size={16} className="text-blue" />}
           </div>
         )}
@@ -443,7 +443,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
             {files.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {files.map((f, i) => (
-                  <span key={`${f.name}${i}`} className="flex max-w-full items-center gap-1 rounded-full border border-line-2 py-1 pl-2.5 pr-1 text-xs">
+                  <span key={`${f.name}${i}`} className="flex max-w-full items-center gap-1 rounded-pill border border-line-2 py-1 pl-2.5 pr-1 text-xs">
                     <span className="truncate">{f.name}</span>
                     <button onClick={() => setFiles((x) => x.filter((_, j) => j !== i))} aria-label={`${f.name} を外す`} className="flex size-6 items-center justify-center rounded-full text-mute">×</button>
                   </span>
@@ -495,7 +495,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
           </div>
         )}
         {done ? (
-          <div className="flex min-h-[52px] items-center justify-center rounded-full bg-lime-soft text-[15px] font-bold text-lime-ink">
+          <div className="flex min-h-[52px] items-center justify-center rounded-pill bg-lime-soft text-[15px] font-bold text-lime-ink">
             「{done}」で{p.name}に返しました
           </div>
         ) : (
@@ -505,7 +505,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                 key={o.id}
                 disabled={busy}
                 onClick={() => choose(o)}
-                className={`flex min-h-[52px] flex-col items-center justify-center rounded-full border py-1.5 text-[15px] font-bold disabled:opacity-50 ${TONE[o.tone]}`}
+                className={`flex min-h-[52px] flex-col items-center justify-center rounded-pill border py-1.5 text-[15px] font-bold disabled:opacity-50 ${TONE[o.tone]}`}
               >
                 {o.label}
                 {o.hint && <span className="text-[11px] font-normal opacity-70">{o.hint}</span>}
@@ -514,7 +514,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
             <TalkOption snap={snap!} card={card} note={text} disabled={busy} />
             {/* 控えめな選択肢（あとで・不要）は、つなげて1本のボタンにする */}
             {quiet.length > 0 && (
-              <div className="flex min-h-[52px] overflow-hidden rounded-full border border-line">
+              <div className="flex min-h-[52px] overflow-hidden rounded-pill border border-line">
                 {quiet.map((o, i) => (
                   <QuietOption key={o.id} o={o} first={i === 0} busy={busy} onChoose={() => choose(o)} onLong={o.id === "later" ? () => setLaterOpen(true) : undefined} />
                 ))}
@@ -530,7 +530,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                       setLaterOpen(false);
                       void choose(laterOption(card)!, z.id);
                     }}
-                    className="min-h-11 flex-1 rounded-full border border-line-2 text-[13.5px] font-semibold text-ink-2 disabled:opacity-50"
+                    className="min-h-11 flex-1 rounded-pill border border-line-2 text-[13.5px] font-semibold text-ink-2 disabled:opacity-50"
                   >
                     {z.label}
                   </button>

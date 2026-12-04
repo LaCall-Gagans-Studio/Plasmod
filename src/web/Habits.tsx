@@ -122,7 +122,7 @@ export function HabitRow({ h, onChange, light }: { h: Habit; onChange: (next: Ha
       onClick={() => void toggle()}
       className={`flex min-h-[52px] w-full items-center gap-3 rounded-2xl px-3.5 py-2 text-left disabled:opacity-60 ${light ? "bg-on/10 text-on" : "border border-line bg-panel text-ink"}`}
     >
-      <span className={`flex size-7 flex-none items-center justify-center rounded-full border-2 ${h.doneToday ? (light ? "border-[#17171a] bg-[#17171a] text-white" : "border-lime bg-lime text-on") : light ? "border-on/40" : "border-line-2"}`}>
+      <span className={`flex size-7 flex-none items-center justify-center rounded-full border-2 ${h.doneToday ? (light ? "border-[#17171a] bg-[#17171a] text-white" : "border-lime bg-lime text-on-lime") : light ? "border-on/40" : "border-line-2"}`}>
         {h.doneToday && (
           <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3} aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
         )}
@@ -442,7 +442,7 @@ function Kpi({ label, mark, value, bar = [], sub, className = "" }: { label: str
         {label}
       </div>
       <div className="mt-1 font-mono text-[21px] font-medium tracking-tight tabular-nums text-ink [&_small]:text-[12.5px] [&_small]:font-normal [&_small]:text-mute">{value}</div>
-      <div className={`mt-2 flex h-1 overflow-hidden rounded-full ${bar.length ? "bg-chip" : ""}`}>{bar.map(([w, c], i) => <i key={i} className={`block h-full ${c}`} style={{ width: `${Math.max(0, Math.min(100, w))}%` }} />)}</div>
+      <div className={`mt-2 flex h-1 overflow-hidden rounded-pill ${bar.length ? "bg-chip" : ""}`}>{bar.map(([w, c], i) => <i key={i} className={`block h-full ${c}`} style={{ width: `${Math.max(0, Math.min(100, w))}%` }} />)}</div>
       <div className="mt-1.5 truncate text-[11px] text-mute">{sub}</div>
     </div>
   );

@@ -142,7 +142,7 @@ export function VoiceMemo() {
             <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
           </svg>
         </button>
-        <button onClick={() => void finish()} disabled={!body} className="min-h-11 rounded-full border border-line-2 px-6 text-[14px] font-semibold text-ink-2 disabled:opacity-40">
+        <button onClick={() => void finish()} disabled={!body} className="min-h-11 rounded-pill border border-line-2 px-6 text-[14px] font-semibold text-ink-2 disabled:opacity-40">
           終えてメモを開く
         </button>
       </div>

@@ -47,7 +47,7 @@ function HomeAside({ snap }: { snap: Snapshot }) {
   return (
     <aside className="hidden w-[340px] flex-none flex-col gap-5 overflow-y-auto pr-4 xl:flex 2xl:w-[400px]" aria-label="BackLog と最近のメモ">
       <section className="flex flex-col gap-1.5">
-        <div className="flex items-baseline px-1 text-[12px] font-semibold text-mute">
+        <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
           BackLog<span className="ml-auto tabular-nums">{snap.cards.length}</span>
         </div>
         {snap.cards.length === 0 && <div className="px-1 text-[12.5px] text-mute">ありません</div>}
@@ -66,7 +66,7 @@ function HomeAside({ snap }: { snap: Snapshot }) {
         })}
       </section>
       <section className="flex flex-col gap-1">
-        <div className="flex items-baseline px-1 text-[12px] font-semibold text-mute">
+        <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
           今日・期限切れのタスク<a href="#/todos" className="ml-auto text-[11.5px] font-normal text-mute">すべて ›</a>
         </div>
         {due.length === 0 && <div className="px-1 text-[12.5px] text-mute">ありません</div>}
@@ -78,7 +78,7 @@ function HomeAside({ snap }: { snap: Snapshot }) {
         ))}
       </section>
       <section className="flex flex-col gap-1">
-        <div className="flex items-baseline px-1 text-[12px] font-semibold text-mute">
+        <div className="flex items-baseline px-1 text-[12px] font-semibold pl-label">
           最近のメモ<a href="#/memos" className="ml-auto text-[11.5px] font-normal text-mute">すべて ›</a>
         </div>
         {memos.length === 0 && <div className="px-1 text-[12.5px] text-mute">まだありません</div>}

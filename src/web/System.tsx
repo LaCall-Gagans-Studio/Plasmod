@@ -9,7 +9,7 @@ import { Connections } from "./Connections";
 import { RichText } from "./markdown";
 import { Schedules } from "./Schedules";
 import { creditsUsed } from "./session-data";
-import { type ThemePref, useTheme } from "./theme";
+import { type LookPref, type ThemePref, useLook, useTheme } from "./theme";
 import { Avatar, COL, Page, ago, profileOf } from "./ui";
 import { claudeName, getAbout } from "./identity";
 import { DEFAULT_TEAMS, RUNTIME_CAPS, teamOfProfile } from "../shared/types";
@@ -282,7 +282,7 @@ function Agents({ snap }: { snap: Snapshot | null }) {
         <button
           onClick={() => void settings.rediscover().then((ok) => ok && reload())}
           disabled={settings.scan.state === "busy"}
-          className="min-h-10 self-start rounded-full border border-line-2 px-4 text-[12.5px] font-semibold text-ink-2 hover:bg-chip disabled:opacity-50"
+          className="min-h-10 self-start rounded-pill border border-line-2 px-4 text-[12.5px] font-semibold text-ink-2 hover:bg-chip disabled:opacity-50"
         >
           {settings.scan.state === "busy" ? ing("探している…") : "エージェント一覧を再検出"}
         </button>
@@ -309,7 +309,7 @@ function Agents({ snap }: { snap: Snapshot | null }) {
                   <div className="flex items-center gap-2">
                     <h3 className="m-0 text-[12px] font-semibold text-ink-2">モデル</h3>
                     {a.kind !== "claude-code" && (
-                      <button onClick={() => setEditing(editing === a.id ? null : a.id)} aria-expanded={editing === a.id} className="ml-auto min-h-8 rounded-full px-2.5 text-[11.5px] text-blue">
+                      <button onClick={() => setEditing(editing === a.id ? null : a.id)} aria-expanded={editing === a.id} className="ml-auto min-h-8 rounded-pill px-2.5 text-[11.5px] text-blue">
                         {editing === a.id ? "候補の編集をとじる" : "候補を編集"}
                       </button>
                     )}
@@ -586,7 +586,7 @@ function LangPicker() {
       <span>{t("言語")}</span>
       <div className="ml-auto flex gap-1" role="radiogroup" aria-label={t("言語")}>
         {(["ja", "en"] as const).map((l) => (
-          <button key={l} role="radio" aria-checked={lang === l} onClick={() => lang !== l && setLang(l)} className={`min-h-8 rounded-full px-3 text-[12px] ${lang === l ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
+          <button key={l} role="radio" aria-checked={lang === l} onClick={() => lang !== l && setLang(l)} className={`min-h-8 rounded-pill px-3 text-[12px] ${lang === l ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
             {l === "ja" ? "日本語" : "English"}
           </button>
         ))}
@@ -603,8 +603,31 @@ function ThemePicker() {
       <span className="text-[11px] text-mute">{pref === "auto" ? t("スマホの設定に合わせる") : ""}</span>
       <div className="ml-auto flex gap-1" role="radiogroup" aria-label="表示の色">
         {THEMES.map((t) => (
-          <button key={t.id} role="radio" aria-checked={pref === t.id} onClick={() => setPref(t.id)} className={`min-h-8 rounded-full px-3 text-xs ${pref === t.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
+          <button key={t.id} role="radio" aria-checked={pref === t.id} onClick={() => setPref(t.id)} className={`min-h-8 rounded-pill px-3 text-xs ${pref === t.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
             {tr(t.label)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+const LOOKS: { id: LookPref; label: string }[] = [
+  { id: "new", label: "新版" },
+  { id: "old", label: "旧版" },
+];
+
+/** 見た目の版: 新版（白×青・角ばった形）と旧版（生成り×ライム）を切り替える */
+function LookPicker() {
+  const [pref, setPref] = useLook();
+  return (
+    <div className="mx-4 mb-3 flex min-h-11 items-center gap-2 rounded-xl border border-line bg-panel px-3.5 text-[13px]">
+      <span>{t("見た目")}</span>
+      <span className="text-[11px] text-mute">{pref === "new" ? t("白×青・角ばった形") : t("生成り×ライム")}</span>
+      <div className="ml-auto flex gap-1" role="radiogroup" aria-label={t("見た目")}>
+        {LOOKS.map((l) => (
+          <button key={l.id} role="radio" aria-checked={pref === l.id} onClick={() => setPref(l.id)} className={`min-h-8 rounded-pill px-3 text-xs ${pref === l.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
+            {tr(l.label)}
           </button>
         ))}
       </div>
@@ -684,6 +707,7 @@ function General() {
   return (
     <div className="flex flex-col gap-3 pb-6 pt-2.5">
       <ProfileCard />
+      <LookPicker />
       <ThemePicker />
       <LangPicker />
       <PushSection />
@@ -737,7 +761,7 @@ export function System({ snap }: { snap: Snapshot | null }) {
     <Page title={t("設定")} current="#/settings">
       <div className="flex gap-1.5 overflow-x-auto px-4 pt-2.5 [scrollbar-width:none]" role="tablist">
         {SETTINGS_TABS.map((t) => (
-          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)} className={`min-h-9 flex-none rounded-full px-3.5 text-xs ${tab === t.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
+          <button key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)} className={`min-h-9 flex-none rounded-pill px-3.5 text-xs ${tab === t.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
             {tr(t.label)}
           </button>
         ))}

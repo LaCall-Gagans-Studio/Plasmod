@@ -28,7 +28,7 @@ const STATUS: Record<ProjectStatus, { label: string; cls: string; dot: string }>
 /** 状態の小さな札（点＋名前） */
 function StatusPill({ s }: { s: ProjectStatus }) {
   return (
-    <span className={`inline-flex flex-none items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${STATUS[s].cls}`}>
+    <span className={`inline-flex flex-none items-center gap-1 rounded-pill px-2 py-0.5 text-[10.5px] font-semibold ${STATUS[s].cls}`}>
       <span aria-hidden="true" className={`size-1.5 rounded-full ${STATUS[s].dot}`} />
       {STATUS[s].label}
     </span>
@@ -306,7 +306,7 @@ export function PjScreen({ snap }: { snap: Snapshot | null }) {
               aria-label="新しいプロジェクトの名前"
               className="min-h-12 min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-mute"
             />
-            <button onClick={() => setNewName(null)} className="min-h-8 rounded-full px-2.5 text-[12px] text-mute hover:bg-chip">やめる</button>
+            <button onClick={() => setNewName(null)} className="min-h-8 rounded-pill px-2.5 text-[12px] text-mute hover:bg-chip">やめる</button>
           </div>
         )}
 
@@ -415,7 +415,7 @@ export function ProjectPage({ snap, id }: { snap: Snapshot | null; id: number })
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="状態">
                 {(Object.keys(STATUS) as ProjectStatus[]).map((s) => (
-                  <button key={s} role="radio" aria-checked={p.status === s} onClick={() => edit({ status: s }, true)} className={`rounded-full px-3 py-1 text-[12.5px] ${p.status === s ? `${STATUS[s].cls} font-semibold` : "text-ink-2 hover:bg-chip"}`}>
+                  <button key={s} role="radio" aria-checked={p.status === s} onClick={() => edit({ status: s }, true)} className={`rounded-pill px-3 py-1 text-[12.5px] ${p.status === s ? `${STATUS[s].cls} font-semibold` : "text-ink-2 hover:bg-chip"}`}>
                     {STATUS[s].label}
                   </button>
                 ))}
@@ -654,7 +654,7 @@ function SettingsHead({ title, note, count }: { title: string; note: string; cou
         <h2 className="m-0 text-[15px] font-bold tracking-tight text-ink">{title}</h2>
         <p className="m-0 mt-0.5 text-[12px] text-mute">{note}</p>
       </div>
-      {count !== undefined && <span className="flex-none rounded-full bg-chip px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink-2">{count}</span>}
+      {count !== undefined && <span className="flex-none rounded-pill bg-chip px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ink-2">{count}</span>}
     </header>
   );
 }

@@ -45,7 +45,7 @@ function Ref({ r, snap }: { r: TaskRef; snap: Snapshot }) {
     <a href={`#/task/${encodeURIComponent(r.id)}`} className="flex min-h-10 items-center gap-2 rounded-lg border border-line bg-panel px-2.5 text-[13px] text-ink no-underline">
       {r.assignee && <Avatar p={profileOf(snap.agents, r.assignee)} size={20} />}
       <span className="min-w-0 flex-1 truncate">{r.title}</span>
-      {r.status && <span className={`rounded-full px-2 py-0.5 text-[10.5px] ${KANBAN_STATUS[r.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[r.status]?.label ?? r.status}</span>}
+      {r.status && <span className={`rounded-pill px-2 py-0.5 text-[10.5px] ${KANBAN_STATUS[r.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[r.status]?.label ?? r.status}</span>}
     </a>
   );
 }
@@ -83,7 +83,7 @@ function Triage({ id, snap, current, onDone }: { id: string; snap: Snapshot; cur
               key={a.id}
               disabled={busy !== null}
               onClick={() => void post(a.id, "specify", { assignee: a.id })}
-              className={`flex min-h-11 items-center gap-2 rounded-full border px-3 text-[13px] disabled:opacity-50 ${a.id === current ? "border-ink" : "border-line-2"}`}
+              className={`flex min-h-11 items-center gap-2 rounded-pill border px-3 text-[13px] disabled:opacity-50 ${a.id === current ? "border-ink" : "border-line-2"}`}
             >
               <Avatar p={a} size={22} />
               {busy === a.id ? ing("任せています…") : `${a.name}に任せる`}
@@ -93,7 +93,7 @@ function Triage({ id, snap, current, onDone }: { id: string; snap: Snapshot; cur
         <button
           disabled={busy !== null}
           onClick={() => void post("archive", "archive")}
-          className="min-h-11 self-start rounded-full border border-line-2 px-4 text-[13px] text-mute disabled:opacity-50"
+          className="min-h-11 self-start rounded-pill border border-line-2 px-4 text-[13px] text-mute disabled:opacity-50"
         >
           {busy === "archive" ? ing("片付けています…") : "不要"}
         </button>
@@ -206,10 +206,10 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
           <div className="flex min-w-0 flex-col gap-5">
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={`rounded-full px-3 py-1 text-xs font-bold ${KANBAN_STATUS[t.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[t.status]?.label ?? t.status}</span>
-                {t.priority > 0 && <span className="rounded-full border border-line-2 px-2.5 py-0.5 text-[11px]">優先 {t.priority}</span>}
-                {(t.skills ?? []).map((s) => <span key={s} className="rounded-full border border-line px-2.5 py-0.5 font-mono text-[11px] text-ink-2">{s}</span>)}
-                {card && <a href={`#/card/${encodeURIComponent(card.key)}`} className="ml-auto rounded-full bg-ink px-3 py-1 text-xs font-bold text-paper no-underline">判断する</a>}
+                <span className={`rounded-pill px-3 py-1 text-xs font-bold ${KANBAN_STATUS[t.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[t.status]?.label ?? t.status}</span>
+                {t.priority > 0 && <span className="rounded-pill border border-line-2 px-2.5 py-0.5 text-[11px]">優先 {t.priority}</span>}
+                {(t.skills ?? []).map((s) => <span key={s} className="rounded-pill border border-line px-2.5 py-0.5 font-mono text-[11px] text-ink-2">{s}</span>)}
+                {card && <a href={`#/card/${encodeURIComponent(card.key)}`} className="ml-auto rounded-pill bg-ink px-3 py-1 text-xs font-bold text-paper no-underline">判断する</a>}
               </div>
               <h1 className="m-0 text-[22px] font-bold leading-snug">{t.title}</h1>
               <div className="text-[11px] text-mute">
@@ -242,7 +242,7 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
               title={`コメント ${d!.comments.length}`}
               right={
                 d!.events.length > 0 && (
-                  <button onClick={() => setShowEvents((x) => !x)} className="ml-auto rounded-full border border-line-2 px-2.5 py-0.5 text-[11px]">
+                  <button onClick={() => setShowEvents((x) => !x)} className="ml-auto rounded-pill border border-line-2 px-2.5 py-0.5 text-[11px]">
                     履歴 {d!.events.length} 件を{showEvents ? "隠す" : "見る"}
                   </button>
                 )

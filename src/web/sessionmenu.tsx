@@ -107,7 +107,7 @@ export function SessionMenu() {
               {who && <span className="font-semibold text-ink-2">{who.name}</span>}
               <span className="flex items-center gap-1"><span className={`size-1.5 rounded-full ${state.dot}`} />{state.label}</span>
               <span>{ago(s.last)}</span>
-              {s.pinnedAt && <span className="rounded-full bg-lime-soft px-1.5 text-lime-ink">ピン留め</span>}
+              {s.pinnedAt && <span className="rounded-pill bg-lime-soft px-1.5 text-lime-ink">ピン留め</span>}
             </div>
             {s.originalTitle && <div className="truncate text-[11px] text-mute">元の題名: {s.originalTitle}</div>}
           </div>

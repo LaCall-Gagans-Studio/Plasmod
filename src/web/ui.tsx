@@ -200,7 +200,7 @@ const badgeOf = (b: NavBadges, href: string) => (href === "#/" ? b.home : 0);
 function Badge({ n }: { n: number }) {
   if (n <= 0) return null;
   return (
-    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-orange px-1 text-[10px] font-bold leading-none text-white tabular-nums">
+    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-pill bg-orange px-1 text-[10px] font-bold leading-none text-white tabular-nums">
       {n > 99 ? "99+" : n}
     </span>
   );
@@ -382,7 +382,7 @@ export function Drawer() {
                     {m.sub.map((x) => (
                       <a key={x.href} href={x.href} tabIndex={open ? 0 : -1} className={`flex min-h-9 items-center rounded-lg px-2 text-[13px] no-underline ${hash === x.href || (x.match && hash.startsWith(x.match)) || (x.href === "#/settings" && hash === "#/system") ? "font-semibold text-ink" : "text-mute hover:text-ink"}`}>
                         <span className={HALO}>{tr(x.label)}</span>
-                        {x.badge && b[x.badge] > 0 && <span className="ml-auto rounded-full bg-orange px-1.5 text-[11px] font-bold leading-[18px] text-paper">{b[x.badge]}</span>}
+                        {x.badge && b[x.badge] > 0 && <span className="ml-auto rounded-pill bg-orange px-1.5 text-[11px] font-bold leading-[18px] text-paper">{b[x.badge]}</span>}
                       </a>
                     ))}
                   </div>
