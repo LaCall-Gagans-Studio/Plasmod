@@ -613,11 +613,11 @@ function ThemePicker() {
 }
 
 const LOOKS: { id: LookPref; label: string }[] = [
-  { id: "new", label: "新版" },
-  { id: "old", label: "旧版" },
+  { id: "new", label: "Cobalt" },
+  { id: "old", label: "Moss" },
 ];
 
-/** 見た目の版: 新版（白×青・角ばった形）と旧版（生成り×ライム）を切り替える */
+/** 見た目: Cobalt（白×青・角ばった形）と Moss（これまでの生成り×ライム）を切り替える */
 function LookPicker() {
   const [pref, setPref] = useLook();
   return (

@@ -23,8 +23,6 @@ export const EN: Record<string, string> = {
   言語: "Language",
   スマホの設定に合わせる: "Follow device",
   見た目: "Look",
-  新版: "New",
-  旧版: "Classic",
   "白×青・角ばった形": "White & blue, square",
   "生成り×ライム": "Cream & lime",
   "Plasmod へようこそ": "Welcome to Plasmod",
