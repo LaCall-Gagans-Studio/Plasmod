@@ -67,6 +67,10 @@ beforeAll(() => {
           `event: assistant.delta\ndata: ${JSON.stringify({ delta: "調べます" })}\n\n`,
           `event: run.completed\ndata: {}\n\n`,
         ];
+        if (input.includes("断られる")) {
+          // Hermes と同じ: API で始まっていないセッションには 200 で返したうえで error イベントを流す（#99）
+          return new Response(`event: error\ndata: ${JSON.stringify({ error: "permission_denied" })}\n\n`, { headers: { "Content-Type": "text/event-stream" } });
+        }
         if (input.includes("道具")) {
           // 道具を使っている途中（記録にはまだ載っていない）
           messages[m[1]].push({ role: "user", content: input });
@@ -305,6 +309,45 @@ describe("Hermes の API サーバー", () => {
     // 添付だけでも送れる
     const only = await svc.send("acct1", null, "", [{ name: "b.png", data: new Uint8Array([1]) }]);
     expect(only).toMatch(/^s\d+$/);
+  });
+
+  test("Hermes が error イベントで断ったら、送信の失敗として返す。送信中のまま残らず、発言も出さない（#99）", async () => {
+    const svc = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const got: string[] = [];
+    svc.onReply((_a, _i, text) => got.push(text));
+    const sid = await svc.send("acct1", null, "はじめ");
+    for (let i = 0; i < 50; i++) {
+      const v = await svc.view("acct1", sid);
+      if (v.kind === "chat" && !v.working) break;
+      await Bun.sleep(10);
+    }
+    got.length = 0;
+    await expect(svc.send("acct1", sid, "断られるはず")).rejects.toThrow("permission_denied");
+    const v = await svc.view("acct1", sid);
+    expect(v.kind === "chat" && v.working).toBe(false);
+    expect(v.kind === "chat" && v.messages.map((m) => m.text)).toEqual(["はじめ", "了解、調べます"]);
+    expect(got).toEqual([]);
+    // 断られたあとも、次は送れる（前のターンが走ったままになっていない）
+    await expect(svc.send("acct1", sid, "もう一度")).resolves.toBe(sid);
+  });
+
+  test("カンバンなど API 以外で始まったセッションは、送信欄を止める理由を返し、送らずに断る（#99）", async () => {
+    sessions.push({ id: "kb1", title: "メール返信", updated_at: 1_700_000_200, source: "kanban" });
+    messages.kb1 = [{ role: "user", content: "カードの指示" }];
+    const svc = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const list = await svc.list("acct1");
+    expect(list.find((s) => s.id === "kb1")?.source).toBe("kanban");
+    const v = await svc.view("acct1", "kb1");
+    expect(v.kind === "chat" && v.sendBlocked).toContain("カンバンのカード");
+    await expect(svc.send("acct1", "kb1", "追加の指示")).rejects.toThrow("カンバンのカード");
+    expect(messages.kb1.length).toBe(1);
+    // 一覧をまだ取っていなくても、view で始まりを調べる
+    const fresh = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const v2 = await fresh.view("acct1", "kb1");
+    expect(v2.kind === "chat" && v2.sendBlocked).toBeTruthy();
+    // API で始まったものは止めない
+    const v3 = await fresh.view("acct1", "s1");
+    expect(v3.kind === "chat" && v3.sendBlocked).toBeFalsy();
   });
 
   test("設定の読み込み: url と key がそろったものだけ", () => {

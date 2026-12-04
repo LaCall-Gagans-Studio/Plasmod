@@ -158,6 +158,30 @@ export class Hub {
   }
 
   /**
+   * 完了したカンバンのカードへの追加指示。完了したカードのセッションには Hermes が API から送らせないので（#99）、
+   * 同じ担当への新しいカードを起こし、元のカードの題・結果と番号を本文に残す。元のカードにはその番号をコメントする
+   */
+  async followUpTask(taskId: string, text: string, files: { name: string; data: Uint8Array }[] = []): Promise<string> {
+    const note = text.trim();
+    if (!note && !files.length) throw new ActError("追加の指示が空", 400);
+    const { task: t, latest_summary } = await this.source.task(taskId);
+    if (t.status !== "done" && t.status !== "archived") throw new ActError("まだ終わっていないカード。追加の指示はコメントで送る", 400);
+    const to = t.assignee ?? "";
+    if (!to || INBOX_ASSIGNEES.includes(to.toLowerCase())) throw new ActError("このカードには任せる先（担当のエージェント）が無い", 400);
+    const result = (t.result || latest_summary || "").trim();
+    const body = [
+      note,
+      `元のカード: ${taskId}（${t.title}）`,
+      result ? `元のカードの結果:\n${result.length > 2000 ? `${result.slice(0, 2000)}…` : result}` : "",
+      `（${config.ownerName}が Plasmod で、完了したカードへの追加指示として起こした）`,
+    ].filter(Boolean).join("\n\n");
+    const created = await this.createCard(`追加指示: ${t.title}`.slice(0, 200), body, to, files);
+    await this.source.comment(taskId, `${sign()}: 追加指示 → ${created}`);
+    await this.refresh();
+    return created;
+  }
+
+  /**
    * カード（BackLog・承認依頼・カードのメモ・カンバンの受信箱）から、オーナーのタスク（やる）を作る。
    * 元のカードの本文・元・カンバンの番号を本文に残す。タスクのカードなら、そのタスクを「やる」にするだけ
    */

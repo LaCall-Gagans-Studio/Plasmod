@@ -620,6 +620,8 @@ export interface SessionInfo {
   waiting?: boolean;
   /** Hermes の cron が動いた回（source=cron）。一覧のトグルで省ける */
   cron?: boolean;
+  /** Hermes のセッションの始まり（api_server / kanban / cron / telegram など）。返ってこない版では無い */
+  source?: string;
   /** ピン留めした時刻。ピンのものは一覧の一番上 */
   pinnedAt?: number;
   /** 題名を付け替えたとき、元の題名（title が付け替えた方） */
@@ -668,7 +670,17 @@ export interface ApprovalPrompt {
 
 export type SessionView =
   | { kind: "terminal"; text: string; alive: boolean; working: boolean; approval?: ApprovalPrompt; messages?: ChatMessage[]; chatError?: string; cursor?: HistoryCursor }
-  | { kind: "chat"; messages: HermesMessage[]; alive: boolean; working: boolean; error?: string; cursor?: HistoryCursor; approval?: ApprovalPrompt };
+  | {
+      kind: "chat";
+      messages: HermesMessage[];
+      alive: boolean;
+      working: boolean;
+      error?: string;
+      cursor?: HistoryCursor;
+      approval?: ApprovalPrompt;
+      /** ここからは送れないセッション（カンバンなど API 以外で始まったもの。Hermes が受け付けない）。理由の文 */
+      sendBlocked?: string;
+    };
 
 export type OlderPage = { messages: ChatMessage[] | HermesMessage[]; cursor: HistoryCursor };
 

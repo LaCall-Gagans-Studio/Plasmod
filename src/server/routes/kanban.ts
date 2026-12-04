@@ -1,4 +1,5 @@
 // カンバンのカードの詳細と操作
+import { ActError } from "../hub";
 import { type ShareFile, checkFiles } from "../share";
 import type { RouteContext } from "./context";
 import { readForm } from "./form";
@@ -32,6 +33,27 @@ export function kanbanRoutes({ app, hub, tasks }: RouteContext) {
       return c.json({ ok: true, detail: await hub.task(c.req.param("id")) });
     } catch (e) {
       return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 500);
+    }
+  });
+
+  // 完了したカードへの追加指示: 同じ担当への新しいカードを起こす（#99）
+  app.post("/api/tasks/:id/followup", async (c) => {
+    if (!TASK_RE.test(c.req.param("id"))) return c.json({ ok: false, error: "不正なカードID" }, 400);
+    try {
+      let text = "";
+      let files: ShareFile[] = [];
+      if ((c.req.header("content-type") ?? "").startsWith("multipart/form-data")) {
+        const parsed = await readForm(await c.req.formData());
+        files = parsed.files;
+        text = parsed.meta.text;
+        checkFiles(files);
+      } else {
+        text = (await c.req.json<{ text?: string }>().catch(() => ({}) as { text?: string })).text ?? "";
+      }
+      const id = await hub.followUpTask(c.req.param("id"), text, files);
+      return c.json({ ok: true, id });
+    } catch (e) {
+      return c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, e instanceof ActError ? e.status : 500);
     }
   });
 
