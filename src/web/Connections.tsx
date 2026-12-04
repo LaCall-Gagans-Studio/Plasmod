@@ -102,7 +102,7 @@ function Manage({ c, onChanged }: { c: Connection; onChanged: () => void }) {
       setBusy(false);
     }
   };
-  const button = "min-h-9 rounded-full bg-chip/70 px-3.5 text-[12.5px] font-medium text-ink disabled:opacity-50";
+  const button = "min-h-9 rounded-pill bg-chip/70 px-3.5 text-[12.5px] font-medium text-ink disabled:opacity-50";
   if (login) {
     return (
       <div className="mt-2 rounded-xl bg-chip/70 px-3 py-2 text-[12px]">
@@ -155,7 +155,7 @@ function Manage({ c, onChanged }: { c: Connection; onChanged: () => void }) {
         placeholder="root のパスワード"
         value={secret}
         onChange={(e) => setSecret(e.target.value)}
-        className="min-h-9 min-w-0 flex-1 rounded-full bg-chip/70 px-3.5 text-[14px] outline-none focus:bg-chip"
+        className="min-h-9 min-w-0 flex-1 rounded-pill bg-chip/70 px-3.5 text-[14px] outline-none focus:bg-chip"
       />
       <button type="submit" disabled={busy || !secret} className={button}>
         {busy ? ing("実行中…") : mode === "reconnect" ? "つなぎ直す" : off ? "有効にする" : "無効にする"}
@@ -261,7 +261,7 @@ export function Connections() {
           <span className="text-[17px] font-bold leading-snug">{bad ? `確認したい接続が ${bad} 件` : "すべて正常です"}</span>
           <span className="font-mono text-[11px] opacity-60">{total} 接続 · 確認 {ago(view.at)}</span>
         </div>
-        <button type="button" disabled={busy} onClick={() => void load(true)} aria-label="今すぐ確認" className="min-h-9 flex-none rounded-full border border-white/25 px-3 text-[12px] disabled:opacity-50">
+        <button type="button" disabled={busy} onClick={() => void load(true)} aria-label="今すぐ確認" className="min-h-9 flex-none rounded-pill border border-white/25 px-3 text-[12px] disabled:opacity-50">
           {busy ? ing("確認中…") : "今すぐ確認"}
         </button>
       </div>

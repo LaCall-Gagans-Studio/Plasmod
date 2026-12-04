@@ -7,6 +7,7 @@ import { t } from "./i18n";
 import { loadAbout, saveOwner, useAbout } from "./identity";
 import { DangerButton, Glyph, Sheet, SheetCard, TileButton, Tiles } from "./sheet";
 import { type Organ as OrganT, cardSvg, fmtTokens, H, makeCreature, segAngle, step, W, wirePath, wirePoints } from "./specimen";
+import { isNewLook, useLook } from "./theme";
 import { toast, useLongPress } from "./touch";
 
 const fmtDay = (ms: number) => {
@@ -15,7 +16,11 @@ const fmtDay = (ms: number) => {
 };
 
 /** 枠の中を動く生き物 */
+/** 節・触手の先の明るい色（旧版はライム、新版は淡い青） */
+const hiOf = () => (isNewLook() ? { hi: "#BFD3FF", hi2: "#DCE7FF" } : { hi: "#E9FF6B", hi2: "#F4FF9A" });
+
 function Specimen({ seed, tokens, color, avatar, svgRef }: { seed: string; tokens: number; color: string; avatar?: string; svgRef: React.RefObject<SVGSVGElement | null> }) {
+  const { hi, hi2 } = hiOf();
   const c = useMemo(() => makeCreature(seed, tokens), [seed, tokens]);
   const clip = useMemo(() => `pl-av-${Math.random().toString(36).slice(2, 8)}`, []);
   useEffect(() => {
@@ -78,7 +83,7 @@ function Specimen({ seed, tokens, color, avatar, svgRef }: { seed: string; token
       <g fill="none" stroke={color} strokeWidth="0.9" opacity="0.8">
         {pts.map((p, i) => <path key={i} data-wire="" d={wirePath(p)} />)}
       </g>
-      <g fill="#F4FF9A">
+      <g fill={hi2}>
         {pts.flatMap((p, i) => p.slice(1).map((q, k) => <circle key={`${i}-${k}`} data-tip="" cx={q[0]} cy={q[1]} r={k === p.length - 2 ? 1.9 : 1.1} />))}
       </g>
       {c.segs.map((s, i) => {
@@ -88,8 +93,8 @@ function Specimen({ seed, tokens, color, avatar, svgRef }: { seed: string; token
           <g key={i} data-seg="" transform={`translate(${s[0].toFixed(1)} ${s[1].toFixed(1)}) rotate(${((segAngle(c, i) * 180) / Math.PI).toFixed(1)})`}>
             <g transform={`scale(${(f.scale * f.sx).toFixed(2)} ${(f.scale * f.sy).toFixed(2)})`}>
               {f.organs.map((o, k) => <Organ key={k} o={o} color={color} />)}
-              <rect x="-8" y="-11" width="16" height="22" fill={alt ? color : "#07080A"} fillOpacity={alt ? 0.92 : 1} stroke="#E9FF6B" strokeWidth="1.1" className="pl-seg" style={{ animationDelay: `${i * 0.28}s` }} />
-              <path d="M-8,0H8M0,-11V11" stroke={alt ? "#07080A" : "#E9FF6B"} strokeWidth="0.9" />
+              <rect x="-8" y="-11" width="16" height="22" fill={alt ? color : "#07080A"} fillOpacity={alt ? 0.92 : 1} stroke={hi} strokeWidth="1.1" className="pl-seg" style={{ animationDelay: `${i * 0.28}s` }} />
+              <path d="M-8,0H8M0,-11V11" stroke={alt ? "#07080A" : hi} strokeWidth="0.9" />
             </g>
           </g>
         );
@@ -124,15 +129,16 @@ function Specimen({ seed, tokens, color, avatar, svgRef }: { seed: string; token
 
 /** 節についたひれ・とげ・こぶ（節の座標。±y が左右） */
 function Organ({ o, color }: { o: OrganT; color: string }) {
+  const { hi, hi2 } = hiOf();
   const y0 = o.side * 11;
   const y1 = o.side * (11 + o.len);
   const x1 = o.len * Math.sin(o.tilt);
   if (o.kind === "fin") return <path d={`M-6,${y0}L${(x1 + 2).toFixed(1)},${y1.toFixed(1)}L7,${y0}Z`} fill={color} fillOpacity="0.35" stroke={color} strokeWidth="0.9" />;
-  if (o.kind === "spike") return <path d={`M-1.5,${y0}L${x1.toFixed(1)},${(o.side * (11 + o.len * 1.2)).toFixed(1)}L1.5,${y0}`} fill="#E9FF6B" stroke="#E9FF6B" strokeWidth="0.6" />;
+  if (o.kind === "spike") return <path d={`M-1.5,${y0}L${x1.toFixed(1)},${(o.side * (11 + o.len * 1.2)).toFixed(1)}L1.5,${y0}`} fill={hi} stroke={hi} strokeWidth="0.6" />;
   return (
     <g stroke={color} strokeWidth="0.9">
       <path d={`M0,${y0}L${x1.toFixed(1)},${y1.toFixed(1)}`} fill="none" />
-      <circle cx={x1} cy={y1} r={1.5 + o.len * 0.14} fill="#F4FF9A" stroke="none" />
+      <circle cx={x1} cy={y1} r={1.5 + o.len * 0.14} fill={hi2} stroke="none" />
     </g>
   );
 }
@@ -207,7 +213,8 @@ export function ProfileCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
-  const color = about.ownerColor ?? "#C8F25A";
+  const [look] = useLook();
+  const color = about.ownerColor ?? (look === "new" ? "#3D7BFF" : "#C8F25A");
   const title = about.ownerTitle ?? "";
   const joined = about.joinedAt ?? Date.now();
   const days = Math.max(1, Math.floor((Date.now() - joined) / 86_400_000) + 1);

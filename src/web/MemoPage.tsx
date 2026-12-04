@@ -42,7 +42,7 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
       <div className="flex items-center gap-2 px-3 pb-2 pt-[max(env(safe-area-inset-top),14px)]">
         <a href="#/memos" className="flex-1 truncate text-[13px] font-bold text-ink no-underline">{useProject ? project : "すべてのメモ"}</a>
         {project && (
-          <button onClick={() => setScope(scope === "project" ? "all" : "project")} className="flex-none rounded-full border border-line px-2 py-0.5 text-[11px] text-mute hover:text-ink">
+          <button onClick={() => setScope(scope === "project" ? "all" : "project")} className="flex-none rounded-pill border border-line px-2 py-0.5 text-[11px] text-mute hover:text-ink">
             {scope === "project" ? "すべて" : project}
           </button>
         )}
@@ -95,7 +95,7 @@ function ParentPicker({ self, onPick, onClose }: { self: number | null; onPick: 
   return (
     <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/40" onClick={onClose}>
       <div className="mx-auto flex max-h-[75vh] w-full max-w-[720px] flex-col rounded-t-2xl bg-panel px-4 pb-[max(env(safe-area-inset-bottom),20px)] pt-3" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="親メモを選ぶ">
-        <div className="mx-auto mb-3 h-1 w-10 flex-none rounded-full bg-line-2" />
+        <div className="mx-auto mb-3 h-1 w-10 flex-none rounded-pill bg-line-2" />
         <div className="flex-none pb-2 text-[15px] font-bold">親メモを選ぶ</div>
         <label className="flex h-9 flex-none items-center gap-2 rounded-lg bg-chip px-3 text-mute">
           <Icon name="search" size={15} />
@@ -682,7 +682,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       {versions && (
         <div className="fixed inset-0 z-30 flex flex-col justify-end bg-black/40" onClick={() => setVersions(null)}>
           <div className={`mx-auto w-full max-w-[720px] max-h-[75vh] overflow-y-auto rounded-t-2xl bg-panel px-4 pb-[max(env(safe-area-inset-bottom),20px)] pt-3`} onClick={(e) => e.stopPropagation()} role="dialog" aria-label="履歴">
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line-2" />
+            <div className="mx-auto mb-3 h-1 w-10 rounded-pill bg-line-2" />
             <div className="flex items-center pb-2">
               <div className="flex-1 text-[15px] font-bold">履歴</div>
               <button onClick={() => setVersions(null)} aria-label="閉じる" className="flex size-10 items-center justify-center"><Icon name="close" size={18} /></button>

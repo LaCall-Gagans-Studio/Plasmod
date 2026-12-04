@@ -249,9 +249,9 @@ export function ProjectMenu() {
               <TileButton icon="rename" label="名前を変える" onClick={() => setName(p.name)} />
             </Tiles>
             <div className="px-3.5 pb-3.5 pt-0.5">
-              <div className="flex rounded-full bg-chip/70 p-0.5" role="group" aria-label="状態">
+              <div className="flex rounded-pill bg-chip/70 p-0.5" role="group" aria-label="状態">
                 {STATUSES.map(([s, label]) => (
-                  <button key={s} aria-pressed={p.status === s} disabled={busy} onClick={() => p.status !== s && void patch({ status: s })} className={`h-8 min-w-0 flex-1 rounded-full text-[12.5px] ${p.status === s ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`}>
+                  <button key={s} aria-pressed={p.status === s} disabled={busy} onClick={() => p.status !== s && void patch({ status: s })} className={`h-8 min-w-0 flex-1 rounded-pill text-[12.5px] ${p.status === s ? "bg-panel font-semibold text-ink shadow-sm" : "text-ink-2"}`}>
                     {label}
                   </button>
                 ))}

@@ -89,8 +89,8 @@ export function PushSection() {
     <div className="mx-4 mb-3 flex flex-col gap-1.5 rounded-xl border border-line bg-panel px-3.5 py-2.5 text-[13px]">
       <div className="flex min-h-8 items-center gap-2">
         <span>{t("通知")}</span>
-        {state === "off" && <button onClick={() => void turnOn()} disabled={busy} className="ml-auto min-h-8 rounded-full bg-ink px-3 text-[12px] font-bold text-paper disabled:opacity-50">{t("オンにする")}</button>}
-        {state === "on" && <button onClick={() => void turnOff()} disabled={busy} className="ml-auto min-h-8 rounded-full border border-line-2 px-3 text-[12px] text-ink-2 disabled:opacity-50">{t("オフにする")}</button>}
+        {state === "off" && <button onClick={() => void turnOn()} disabled={busy} className="ml-auto min-h-8 rounded-pill bg-ink px-3 text-[12px] font-bold text-paper disabled:opacity-50">{t("オンにする")}</button>}
+        {state === "on" && <button onClick={() => void turnOff()} disabled={busy} className="ml-auto min-h-8 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2 disabled:opacity-50">{t("オフにする")}</button>}
       </div>
       <div className="text-[12px] text-mute">{note[state]}</div>
       {error && <div className="text-[12px] text-orange-ink" role="alert">{error}</div>}

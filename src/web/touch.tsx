@@ -52,7 +52,7 @@ export function Toaster() {
   return (
     <div role="status" aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-[70] flex flex-col items-center gap-1.5 px-4">
       {items.map((t) => (
-        <div key={t.id} className={`gh-toast max-w-full truncate rounded-full px-3.5 py-2 font-sans text-[13px] shadow-lg ${t.tone === "error" ? "bg-red-ink text-white" : "bg-ink text-ground"}`}>
+        <div key={t.id} className={`gh-toast max-w-full truncate rounded-pill px-3.5 py-2 font-sans text-[13px] shadow-lg ${t.tone === "error" ? "bg-red-ink text-white" : "bg-ink text-ground"}`}>
           {t.text}
         </div>
       ))}

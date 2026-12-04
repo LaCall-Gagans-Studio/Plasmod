@@ -47,7 +47,7 @@ function SyncLine({ onSynced }: { onSynced: () => void }) {
       <span className="min-w-0 flex-1 truncate">
         <span className="text-orange-ink">PR の確認に失敗</span>
       </span>
-      <button onClick={() => void run()} disabled={busy} className="flex-none rounded-full border border-line-2 px-2 py-0.5 text-[11px] text-ink-2 disabled:opacity-40">{busy ? ing("取り込み中…") : "今すぐ"}</button>
+      <button onClick={() => void run()} disabled={busy} className="flex-none rounded-pill border border-line-2 px-2 py-0.5 text-[11px] text-ink-2 disabled:opacity-40">{busy ? ing("取り込み中…") : "今すぐ"}</button>
     </div>
   );
 }
@@ -67,7 +67,7 @@ function ChipToggle({ on, onClick, children }: { on: boolean; onClick: () => voi
 
 function ScopeTab({ label, n, on, onPick }: { label: string; n: number; on: boolean; onPick: () => void }) {
   return (
-    <button role="tab" aria-selected={on} onClick={onPick} className={`flex flex-none items-center gap-1 whitespace-nowrap rounded-full px-1.5 py-1.5 text-[12px] min-[390px]:px-2 ${on ? "bg-ink font-semibold text-paper" : "text-ink-2 hover:bg-chip"}`}>
+    <button role="tab" aria-selected={on} onClick={onPick} className={`flex flex-none items-center gap-1 whitespace-nowrap rounded-pill px-1.5 py-1.5 text-[12px] min-[390px]:px-2 ${on ? "bg-ink font-semibold text-paper" : "text-ink-2 hover:bg-chip"}`}>
       {label}
       {n > 0 && <span className={`text-[10.5px] tabular-nums ${on ? "opacity-70 max-[359px]:hidden" : "text-mute max-[412px]:hidden"}`}>{n}</span>}
     </button>
@@ -176,7 +176,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
       {/* 必ず1行。横にスクロールさせない。幅が足りないときは件数を落とす */}
       <div className="flex max-w-[440px] items-center gap-1 px-4 pb-1" role="tablist" aria-label="状態">
         {/* Undone は枠。枠の頭を押すと全部、中の状態を押すとそれだけ */}
-        <div className={`flex min-w-0 flex-1 items-center justify-between rounded-full border p-0.5 ${scope === "done" ? "border-line" : "border-line-2"}`}>
+        <div className={`flex min-w-0 flex-1 items-center justify-between rounded-pill border p-0.5 ${scope === "done" ? "border-line" : "border-line-2"}`}>
           <ScopeTab label={UNDONE_LABEL} n={OPEN.reduce((a, k) => a + (list?.counts[k] ?? 0), 0)} on={scope === "open"} onPick={() => go("s", null, false)} />
           <span className="h-4 w-px flex-none bg-line" aria-hidden="true" />
           {UNDONE_SCOPES.map((s) => (
@@ -187,18 +187,18 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
       </div>
       {tag && (
         <div className="flex px-4 pb-1">
-          <button onClick={() => go("tag", null, false)} className="flex items-center gap-1 rounded-full border border-blue px-2.5 py-1 text-[12px] text-blue">#{tag} ×</button>
+          <button onClick={() => go("tag", null, false)} className="flex items-center gap-1 rounded-pill border border-blue px-2.5 py-1 text-[12px] text-blue">#{tag} ×</button>
         </div>
       )}
       {list && list.projects.length > 0 && (
         <div className="flex gap-1.5 overflow-x-auto px-4 pb-1 pt-1 [scrollbar-width:none]" role="group" aria-label="プロジェクト">
-          <button onClick={() => go("project", null, false)} className={`flex flex-none items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] ${project === null ? "border-ink text-ink" : "border-line text-mute"}`}>すべて</button>
+          <button onClick={() => go("project", null, false)} className={`flex flex-none items-center gap-1 rounded-pill border px-2.5 py-1 text-[12px] ${project === null ? "border-ink text-ink" : "border-line text-mute"}`}>すべて</button>
           {list.projects.map((p) => (
-            <button key={p.name} onClick={() => go("project", project === p.name ? null : p.name, false)} className={`flex flex-none items-center gap-1 rounded-full border px-2.5 py-1 text-[12px] ${project === p.name ? "border-ink text-ink" : "border-line text-mute"}`}>
+            <button key={p.name} onClick={() => go("project", project === p.name ? null : p.name, false)} className={`flex flex-none items-center gap-1 rounded-pill border px-2.5 py-1 text-[12px] ${project === p.name ? "border-ink text-ink" : "border-line text-mute"}`}>
               <FolderIcon size={11} />{p.name}<span className="opacity-60">{p.count}</span>
             </button>
           ))}
-          <button onClick={() => go("project", project === "" ? null : "", false)} className={`flex flex-none items-center rounded-full border px-2.5 py-1 text-[12px] ${project === "" ? "border-ink text-ink" : "border-line text-mute"}`}>未仕訳</button>
+          <button onClick={() => go("project", project === "" ? null : "", false)} className={`flex flex-none items-center rounded-pill border px-2.5 py-1 text-[12px] ${project === "" ? "border-ink text-ink" : "border-line text-mute"}`}>未仕訳</button>
         </div>
       )}
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
@@ -209,7 +209,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
         {groups.map((g) => (
           <section key={g.key} className="pt-3">
             {g.label && (
-              <div className={`flex items-center gap-1.5 px-5 pb-1 text-[11px] font-semibold tracking-wide ${g.cls ?? "text-mute"}`}>
+              <div className={`flex items-center gap-1.5 px-5 pb-1 text-[11px] font-semibold tracking-wide ${g.cls ?? "pl-label"}`}>
                 {g.dot && <span className="size-2 rounded-full" style={{ background: g.dot }} />}
                 {g.label}<span className="tabular-nums">{g.tasks.length}</span>
               </div>

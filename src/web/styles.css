@@ -44,6 +44,12 @@
   /* アクセントの上の文字（暗）と、暗い面（ink の塗り）の上の文字 */
   --color-on: #17171a;
   --color-paper: #ffffff;
+  /* アクセントの塗り（bg-lime）の上の文字。旧版はライムに黒、新版は青に白 */
+  --color-on-lime: #17171a;
+  /* 横長のボタン・絞り込み（旧版はまるいピル、新版は角の小さい四角） */
+  --radius-pill: 9999px;
+  /* 小さな見出し（新版は大文字・字間広め・青） */
+  --color-label: var(--color-mute);
 }
 
 /* 黒基調。data-theme は theme.ts が決める（自動ならスマホの設定に合わせる。システム画面で白・黒に固定もできる） */
@@ -80,6 +86,114 @@
   --color-unknown: #9a978f;
   --color-on: #0d0d0f;
   --color-paper: #0d0d0f;
+}
+
+/*
+ * 新版（Hermes Desktop 風: 白×青・角ばった形）。data-look は theme.ts が決める（設定の一般で新版・旧版を切り替える）。
+ * 色・角の大きさ・影をここで上書きするだけで、画面の大半が変わる。
+ */
+:root[data-look="new"] {
+  --color-ground: #f3f7fc;
+  --color-panel: #ffffff;
+  --color-panel-2: #f8fafd;
+  --color-chip: #e9eff8;
+  --color-line: #dfe6f0;
+  --color-line-2: #c6d2e3;
+  --color-ink: #0b1220;
+  --color-ink-2: #33405a;
+  --color-mute: #66748e;
+  --color-lime: #0153fe;
+  --color-lime-ink: #0146d8;
+  --color-lime-soft: #e5edff;
+  --color-lime-line: #a8c1ff;
+  --color-orange: #f2552c;
+  --color-orange-ink: #c7401a;
+  --color-orange-soft: #fde9e3;
+  --color-blue: #0153fe;
+  --color-blue-soft: #e5edff;
+  --color-yellow-soft: #fdf3dc;
+  --color-yellow-ink: #8a5a00;
+  --color-red-soft: #fde4e4;
+  --color-red-ink: #cc2b2b;
+  --color-red-line: #f3b1b1;
+  --color-ring-lime: #0153fe;
+  --color-ring-orange: #f2552c;
+  --color-ring-idle: #c6d2e3;
+  --color-track: #c6d2e3;
+  --color-dot-done: #b4c0d2;
+  --color-me: #e4ebf5;
+  --color-unknown: #d3dcea;
+  --color-on: #0b1220;
+  --color-on-lime: #ffffff;
+  --color-paper: #ffffff;
+  --color-label: #0153fe;
+  --radius-xs: 1px;
+  --radius-sm: 2px;
+  --radius-md: 3px;
+  --radius-lg: 4px;
+  --radius-xl: 4px;
+  --radius-2xl: 5px;
+  --radius-3xl: 6px;
+  --radius-pill: 3px;
+  --shadow-sm: 0 0 0 0 transparent;
+  --shadow-md: 0 1px 2px rgb(11 18 32 / 0.06);
+  --shadow-lg: 0 2px 8px -2px rgb(11 18 32 / 0.12), 0 0 0 1px rgb(11 18 32 / 0.04);
+}
+:root[data-look="new"][data-theme="dark"] {
+  --color-ground: #0a0f1a;
+  --color-panel: #101828;
+  --color-panel-2: #0d1422;
+  --color-chip: #182238;
+  --color-line: #1f2a40;
+  --color-line-2: #2e3c58;
+  --color-ink: #eef3fb;
+  --color-ink-2: #c3cde0;
+  --color-mute: #8d9ab3;
+  --color-lime: #3d7bff;
+  --color-lime-ink: #7fa6ff;
+  --color-lime-soft: #13234a;
+  --color-lime-line: #2a4280;
+  --color-orange: #ff6a40;
+  --color-orange-ink: #ff9a7a;
+  --color-orange-soft: #3a1c14;
+  --color-blue: #7fa6ff;
+  --color-blue-soft: #13234a;
+  --color-red-soft: #3a1618;
+  --color-red-ink: #ff8a8a;
+  --color-red-line: #7a2a2e;
+  --color-ring-lime: #3d7bff;
+  --color-ring-orange: #ff6a40;
+  --color-ring-idle: #2e3c58;
+  --color-track: #2e3c58;
+  --color-dot-done: #3a4864;
+  --color-me: #1c2740;
+  --color-unknown: #8d9ab3;
+  --color-on: #0a0f1a;
+  --color-on-lime: #ffffff;
+  --color-paper: #0a0f1a;
+  --color-label: #7fa6ff;
+}
+/* 新版のカードは影でなく 1px の線で区切る */
+:root[data-look="new"] .pl-card {
+  box-shadow: 0 0 0 1px var(--color-line);
+}
+/* 小さな見出し: 新版は大文字・字間広め・青（Hermes の PINNED / AGENTS 風） */
+.pl-label {
+  color: var(--color-label);
+}
+:root[data-look="new"] .pl-label {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+/* 小さなアメーバ（dots.tsx）: 新版は線で描いた青 */
+:root[data-look="new"] .pl-mini-body {
+  background: transparent !important;
+  box-shadow: inset 0 0 0 1.5px var(--color-lime);
+}
+:root[data-look="new"] .pl-mini-arm {
+  background: var(--color-lime) !important;
+  height: 1.5px !important;
 }
 
 html,

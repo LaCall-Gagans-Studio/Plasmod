@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import "./styles.css";
-import { applyTheme } from "./theme";
+import { applyLook } from "./theme";
 import { startMemoSync } from "./memo-db";
 import { startTaskSync } from "./task-db";
 import { startVersionWatch } from "./version";
@@ -10,7 +10,7 @@ import { loadAbout } from "./identity";
 import { burst } from "./loading";
 import { startKeyboardWatch } from "./keyboard";
 
-applyTheme();
+applyLook();
 void loadAbout();
 startVersionWatch();
 startKeyboardWatch();

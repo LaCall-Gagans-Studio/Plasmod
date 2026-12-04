@@ -86,7 +86,7 @@ function Facets({ list, project, tag, toggle, vertical }: { list: MemoList; proj
   const item = (on: boolean) =>
     vertical
       ? `flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors ${on ? "bg-panel pl-card font-semibold text-ink" : "text-ink-2 hover:bg-chip/70 hover:text-ink"}`
-      : `flex flex-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-[12.5px] transition-colors ${on ? "border-ink bg-ink font-semibold text-paper" : "border-line bg-panel text-ink-2"}`;
+      : `flex flex-none items-center gap-1.5 rounded-pill border px-3 py-1.5 text-[12.5px] transition-colors ${on ? "border-ink bg-ink font-semibold text-paper" : "border-line bg-panel text-ink-2"}`;
   const count = (n: number) => <span className={`ml-auto pl-2 text-[11px] tabular-nums ${vertical ? "text-mute" : "opacity-60"}`}>{n}</span>;
   // タグ: 白地に細い線の静かなチップ。よく使うタグほど少し大きく・濃く（件数の対数で w は 0〜1）
   const maxCount = Math.max(1, ...list.tags.map((t) => t.count));
@@ -123,7 +123,7 @@ function Facets({ list, project, tag, toggle, vertical }: { list: MemoList; proj
             <div className="flex w-full items-center gap-1.5 px-1 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-mute">
               <TagIcon size={12} />
               タグ
-              <span className="ml-auto rounded-full bg-chip px-1.5 text-[10px] font-semibold normal-case tracking-normal tabular-nums">{list.tags.length}</span>
+              <span className="ml-auto rounded-pill bg-chip px-1.5 text-[10px] font-semibold normal-case tracking-normal tabular-nums">{list.tags.length}</span>
             </div>
           )}
           {tag && !list.tags.some((t) => t.name === tag) && (
@@ -231,7 +231,7 @@ export function MemoListPage() {
           <main className="flex min-w-0 flex-1 flex-col">
             <PjTabs current="memos" onPlus={() => (location.hash = newHref)} plusLabel="新しいメモ" />
             <div className="flex justify-end px-4 empty:hidden"><SyncBadge /></div>
-            <a href="#/memo/voice" aria-label="音声でメモする" className="mx-4 mb-1 flex min-h-11 items-center justify-center gap-2 rounded-full border border-line-2 text-[13.5px] font-semibold text-ink-2 no-underline">
+            <a href="#/memo/voice" aria-label="音声でメモする" className="mx-4 mb-1 flex min-h-11 items-center justify-center gap-2 rounded-pill border border-line-2 text-[13.5px] font-semibold text-ink-2 no-underline">
               <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
               音声でメモする
             </a>
@@ -267,13 +267,13 @@ export function MemoListPage() {
                 <div className="flex flex-col items-center gap-3 px-6 pt-16 text-center">
                   <div className="text-mute"><Icon name="memo" size={32} /></div>
                   <div className="text-sm text-mute">{archived && sync.offline ? "アーカイブしたメモは、つながっているときに見られます" : q || project !== null || tag ? "当てはまるメモはありません" : archived ? "アーカイブしたメモはありません" : "まだメモがありません"}</div>
-                  {!q && !archived && <a href={newHref} className="rounded-full bg-ink px-4 py-2 text-sm font-semibold text-paper no-underline">書きはじめる</a>}
+                  {!q && !archived && <a href={newHref} className="rounded-pill bg-ink px-4 py-2 text-sm font-semibold text-paper no-underline">書きはじめる</a>}
                 </div>
               )}
               {list &&
                 groupByDate(tops).map(([label, items]) => (
                   <section key={label} className="pt-3">
-                    <div className="px-5 pb-1 text-[11px] font-semibold tracking-wide text-mute">{label}</div>
+                    <div className="px-5 pb-1 text-[11px] font-semibold tracking-wide pl-label">{label}</div>
                     <ul className="m-0 list-none p-0 lg:grid lg:grid-cols-2 2xl:grid-cols-3">
                       {items.map((m) => (
                         <li key={m.id}>

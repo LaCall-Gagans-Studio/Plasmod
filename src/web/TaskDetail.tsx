@@ -159,8 +159,8 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
           サブタスク
           {links.children.length > 0 && (
             <>
-              <span className="h-1 w-16 overflow-hidden rounded-full bg-line" aria-hidden="true">
-                <span className="block h-full rounded-full bg-lime" style={{ width: `${((links.children.length - left) / links.children.length) * 100}%` }} />
+              <span className="h-1 w-16 overflow-hidden rounded-pill bg-line" aria-hidden="true">
+                <span className="block h-full rounded-pill bg-lime" style={{ width: `${((links.children.length - left) / links.children.length) * 100}%` }} />
               </span>
               <span className="font-normal tabular-nums">{links.children.length - left}/{links.children.length}</span>
             </>
@@ -192,7 +192,7 @@ function LinksSection({ id, task, links, snap, onChanged }: { id: number; task: 
         <div className="flex items-center text-[12px] font-semibold text-mute">
           つながり
           {!picking && (
-            <button onClick={() => setPicking(true)} className="ml-auto flex items-center gap-1 rounded-full px-2.5 py-1 text-[12px] font-normal text-ink-2 hover:bg-chip">
+            <button onClick={() => setPicking(true)} className="ml-auto flex items-center gap-1 rounded-pill px-2.5 py-1 text-[12px] font-normal text-ink-2 hover:bg-chip">
               <span aria-hidden="true">＋</span>つなぐ
             </button>
           )}
@@ -226,7 +226,7 @@ function StatusButton({ status, on, outlined, onPick }: { status: AppTaskStatus;
       role="radio"
       aria-checked={on}
       onClick={() => !on && onPick()}
-      className={`flex flex-none items-center gap-1 whitespace-nowrap rounded-full border px-1.5 py-1.5 text-[12px] min-[390px]:px-2 ${on ? "border-ink bg-ink font-semibold text-paper" : `${outlined ? "border-line-2" : "border-transparent"} text-ink-2 hover:border-ink`}`}
+      className={`flex flex-none items-center gap-1 whitespace-nowrap rounded-pill border px-1.5 py-1.5 text-[12px] min-[390px]:px-2 ${on ? "border-ink bg-ink font-semibold text-paper" : `${outlined ? "border-line-2" : "border-transparent"} text-ink-2 hover:border-ink`}`}
     >
       <span className="size-1.5 flex-none rounded-full" style={{ background: STATUS_DOT[status] }} />
       {STATUS_LABEL[status]}
@@ -388,7 +388,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
 
               {/* 状態 */}
               <div className="mt-5 flex max-w-[440px] items-center gap-1" role="radiogroup" aria-label="状態">
-                <div className={`relative flex min-w-0 flex-1 items-center justify-between rounded-full border p-0.5 ${closed ? "border-line" : "border-ink"}`} role="group" aria-label={UNDONE_LABEL}>
+                <div className={`relative flex min-w-0 flex-1 items-center justify-between rounded-pill border p-0.5 ${closed ? "border-line" : "border-ink"}`} role="group" aria-label={UNDONE_LABEL}>
                   <span className={`absolute -top-2 left-3 bg-ground px-1 text-[10px] font-semibold leading-none ${closed ? "text-mute" : "text-ink"}`}>{UNDONE_LABEL}</span>
                   {OPEN.map((s) => (
                     <StatusButton key={s} status={s} on={task.status === s} onPick={() => void setStatus(s)} />
@@ -400,7 +400,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 <button
                   aria-pressed={task.doneReason === "unneeded"}
                   onClick={() => void patch({ status: "done", doneReason: task.doneReason === "unneeded" ? null : "unneeded" })}
-                  className={`mt-1.5 rounded-full border px-3 py-1 text-[12px] ${task.doneReason === "unneeded" ? "border-ink font-semibold text-ink" : "border-line text-mute hover:border-ink"}`}
+                  className={`mt-1.5 rounded-pill border px-3 py-1 text-[12px] ${task.doneReason === "unneeded" ? "border-ink font-semibold text-ink" : "border-line text-mute hover:border-ink"}`}
                 >
                   理由: 不要
                 </button>
@@ -435,7 +435,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                   <div className="flex items-center gap-3">
                     <span className="flex w-28 flex-none items-center gap-2 text-mute">カンバン</span>
                     <a href={`#/task/${encodeURIComponent(task.kanbanId)}`} className="min-w-0 truncate text-blue">{task.kanbanId}{task.agent && snap ? `（${profileOf(snap.agents, task.agent).name}）` : ""}</a>
-                    {kanbanCard && <span className={`flex-none rounded-full px-2 py-0.5 text-[10.5px] ${KANBAN_STATUS[kanbanCard.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[kanbanCard.status]?.label ?? kanbanCard.status}</span>}
+                    {kanbanCard && <span className={`flex-none rounded-pill px-2 py-0.5 text-[10.5px] ${KANBAN_STATUS[kanbanCard.status]?.cls ?? "bg-chip text-mute"}`}>{KANBAN_STATUS[kanbanCard.status]?.label ?? kanbanCard.status}</span>}
                   </div>
                 )}
                 {task.status === "doing" && !task.kanbanId && (

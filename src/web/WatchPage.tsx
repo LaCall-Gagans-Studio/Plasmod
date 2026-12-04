@@ -48,7 +48,7 @@ export function WatchPage({ snap }: { snap: Snapshot | null }) {
     <Page title="定期報告" current="#/">
       <div className="flex gap-1.5 overflow-x-auto px-4 pt-2.5">
         {[{ id: null as string | null, name: "全員" }, ...who_.map((id) => ({ id: id as string | null, name: snap ? profileOf(snap.agents, id).name : id }))].map((x) => (
-          <button key={x.id ?? "all"} onClick={() => setWho(x.id)} className={`min-h-9 flex-none rounded-full px-3.5 text-xs ${who === x.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>{x.name}</button>
+          <button key={x.id ?? "all"} onClick={() => setWho(x.id)} className={`min-h-9 flex-none rounded-pill px-3.5 text-xs ${who === x.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>{x.name}</button>
         ))}
       </div>
       <div className="flex flex-col gap-2.5 px-4 pb-6 pt-3">
@@ -75,7 +75,7 @@ export function WatchPage({ snap }: { snap: Snapshot | null }) {
                 <div className="border-t border-line px-3.5 py-3 text-[13.5px] leading-7 text-ink-2">
                   <RichText text={r.text} />
                   {chat.has(r.agent) && (
-                    <button onClick={() => talkAbout(r)} className="mt-3 flex min-h-10 items-center rounded-full border border-line-2 px-4 text-[12.5px] font-semibold text-ink">
+                    <button onClick={() => talkAbout(r)} className="mt-3 flex min-h-10 items-center rounded-pill border border-line-2 px-4 text-[12.5px] font-semibold text-ink">
                       このことで{p?.name ?? r.agent}と話す
                     </button>
                   )}

@@ -257,8 +257,8 @@ function ApprovalBar({ a }: { a: ApprovalPrompt }) {
         <div className="text-mute" role="status">{sent}。続きを待っています<Dots /></div>
       ) : (
         <div className="flex gap-2">
-          <button disabled={!!busy} onClick={() => void answer("allow")} className="min-h-11 flex-[2] rounded-full bg-lime text-sm font-bold text-on disabled:opacity-40">{busy === "allow" ? "送っています…" : "許可"}</button>
-          <button disabled={!!busy} onClick={() => void answer("deny")} className="min-h-11 flex-1 rounded-full border border-line-2 text-sm font-semibold text-ink disabled:opacity-40">{busy === "deny" ? "送っています…" : "拒否"}</button>
+          <button disabled={!!busy} onClick={() => void answer("allow")} className="min-h-11 flex-[2] rounded-pill bg-lime text-sm font-bold text-on-lime disabled:opacity-40">{busy === "allow" ? "送っています…" : "許可"}</button>
+          <button disabled={!!busy} onClick={() => void answer("deny")} className="min-h-11 flex-1 rounded-pill border border-line-2 text-sm font-semibold text-ink disabled:opacity-40">{busy === "deny" ? "送っています…" : "拒否"}</button>
         </div>
       )}
       {error && <div className="text-orange-ink" role="alert">⚠ {error}</div>}

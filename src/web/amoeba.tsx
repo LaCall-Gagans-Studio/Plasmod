@@ -4,6 +4,7 @@
 // 偽足は1本ずつ管の形の path にして、ぼかし＋しきい値のフィルター（goo）で本体・枝とつなぐ。
 // 形は閉じた Catmull-Rom 曲線でなめらかにつないだもの（アイコンも同じ作り方）。毎フレームは React を通さず path を直接書き換える。active のときだけ動く。
 import { type PointerEvent, useEffect, useRef } from "react";
+import { isNewLook } from "./theme";
 
 type Pt = [number, number];
 
@@ -108,7 +109,7 @@ function tube(pts: Pt[], l: Limb, thin: number, grow: number): string {
   return loopPath(out);
 }
 
-function shape(t: number, grow: number, pulls: Map<number, Pull>): { core: string; limbs: string[]; tips: Pt[] } {
+function shape(t: number, grow: number, pulls: Map<number, Pull>): { core: string; body: string; limbs: string[]; spines: string[]; tips: Pt[] } {
   const core = blobPath(CX, CY, Array.from({ length: 48 }, (_, i) => {
     const a = (2 * Math.PI * i) / 48;
     return Math.max(0, (138 + 8 * Math.sin(a * 5 + t * 0.6) + 5 * Math.sin(a * 9 - t * 0.9)) * grow);
@@ -157,7 +158,9 @@ function shape(t: number, grow: number, pulls: Map<number, Pull>): { core: strin
     }
     web.push(p);
   });
-  return { core: `${core} ${loopPath(web)}`, limbs, tips: spines.map((s) => s[s.length - 1]) };
+  // 新版は線で描く: 偽足は節をつないだ折れ線（節に点）、本体は輪郭だけ
+  const lines = spines.map((ps) => ps.map((p, k) => `${k ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(""));
+  return { core: `${core} ${loopPath(web)}`, body: core, limbs, spines: lines, tips: spines.map((s) => s[s.length - 1]) };
 }
 
 // 目は本体の上（角から右上へ）
@@ -173,6 +176,9 @@ export function AmoebaBurst({ active }: { active: boolean }) {
   const svgEl = useRef<SVGSVGElement>(null);
   const coreEl = useRef<SVGPathElement>(null);
   const limbEls = useRef<(SVGPathElement | null)[]>([]);
+  /** 新版の細い線はつまみにくいので、見えない太い線を重ねてつまむ */
+  const hitEls = useRef<(SVGPathElement | null)[]>([]);
+  const line = isNewLook();
   const eyeEl = useRef<SVGPathElement>(null);
   const eyeG = useRef<SVGGElement>(null);
   const lidEl = useRef<SVGGElement>(null);
@@ -212,8 +218,11 @@ export function AmoebaBurst({ active }: { active: boolean }) {
       }
       const s = shape(t, grow, pulls.current);
       tips.current = s.tips;
-      coreEl.current?.setAttribute("d", s.core);
-      s.limbs.forEach((d, i) => limbEls.current[i]?.setAttribute("d", d));
+      coreEl.current?.setAttribute("d", line ? s.body : s.core);
+      (line ? s.spines : s.limbs).forEach((d, i) => {
+        limbEls.current[i]?.setAttribute("d", d);
+        hitEls.current[i]?.setAttribute("d", d);
+      });
       const g = grabbed.current && pulls.current.get(grabbed.current.limb);
       if (g) {
         // 引っ張っている間は指のほうを見る
@@ -240,7 +249,7 @@ export function AmoebaBurst({ active }: { active: boolean }) {
     };
     raf = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(raf);
-  }, [active]);
+  }, [active, line]);
 
   /** 指の位置を画面の単位に（引っ張れるのはメニューの中くらいまで） */
   const toSvg = (e: PointerEvent): Pt | null => {
@@ -253,17 +262,24 @@ export function AmoebaBurst({ active }: { active: boolean }) {
   const initial = shape(0, active ? 0 : 1, new Map());
   return (
     <svg ref={svgEl} viewBox="0 0 400 400" preserveAspectRatio="xMinYMax meet" overflow="visible" className="gh-amoeba absolute inset-0 size-full overflow-visible" role="img" aria-label="アメーバ">
-      <style>{".gh-amoeba{--am-body:#0D0D0F}:root[data-theme=dark] .gh-amoeba{--am-body:#C8F25A}"}</style>
+      <style>{".gh-amoeba{--am-body:#0D0D0F}:root[data-theme=dark] .gh-amoeba{--am-body:#C8F25A}:root[data-look=new] .gh-amoeba{--am-body:var(--color-lime)}"}</style>
       <defs>
         {/* ぼかしてから濃いところだけ残す: 重なったところが水滴のようにくっつく */}
         <filter id="gh-am-goo" x="-60" y="-280" width="540" height="720" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
           <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b" />
           <feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" />
         </filter>
+        <marker id="gh-am-joint" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse">
+          <circle cx="4" cy="4" r="2.6" fill="var(--am-body)" />
+        </marker>
+        <marker id="gh-am-tip" viewBox="0 0 12 12" refX="6" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse">
+          <circle cx="6" cy="6" r="4" fill="var(--color-panel)" stroke="var(--am-body)" strokeWidth="1.6" />
+        </marker>
       </defs>
       <g
-        filter="url(#gh-am-goo)"
-        fill="var(--am-body)"
+        {...(line
+          ? { fill: "none", stroke: "var(--am-body)", strokeWidth: 2.4, strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
+          : { filter: "url(#gh-am-goo)", fill: "var(--am-body)" })}
         className="pointer-events-auto cursor-grab touch-none active:cursor-grabbing"
         // メニューを閉じる左スワイプに取られないように
         onTouchStart={(e) => e.stopPropagation()}
@@ -296,28 +312,30 @@ export function AmoebaBurst({ active }: { active: boolean }) {
         onPointerUp={(e) => release(e.pointerId)}
         onPointerCancel={(e) => release(e.pointerId)}
       >
-        <path ref={coreEl} d={initial.core} />
-        {initial.limbs.map((d, i) => (
-          <path key={i} ref={(el) => void (limbEls.current[i] = el)} d={d} />
+        <path ref={coreEl} d={line ? initial.body : initial.core} {...(line ? { fill: "var(--color-panel)" } : {})} />
+        {(line ? initial.spines : initial.limbs).map((d, i) => (
+          <path key={i} ref={(el) => void (limbEls.current[i] = el)} d={d} {...(line ? { markerMid: "url(#gh-am-joint)", markerEnd: "url(#gh-am-tip)" } : {})} />
         ))}
+        {line &&
+          initial.spines.map((d, i) => <path key={`hit${i}`} ref={(el) => void (hitEls.current[i] = el)} d={d} stroke="transparent" strokeWidth={36} markerMid="none" markerEnd="none" />)}
       </g>
       <g ref={eyeG} className="pointer-events-none">
         <g ref={lidEl}>
-          <path ref={eyeEl} id="gh-am-sclera" d={sclera(0)} fill="#F3F1EC" />
+          <path ref={eyeEl} id="gh-am-sclera" d={sclera(0)} fill={line ? "var(--color-panel)" : "#F3F1EC"} {...(line ? { stroke: "var(--am-body)", strokeWidth: 2 } : {})} />
           {/* 黒目は白目の中だけに出す */}
           <clipPath id="gh-am-eye">
             <use href="#gh-am-sclera" />
           </clipPath>
           <g clipPath="url(#gh-am-eye)">
             <g ref={pupilEl}>
-              <circle cx={EX + 4} cy={EY + 2} r="22" fill="#0D0D0F" />
-              <circle cx={EX - 4} cy={EY - 6} r="6" fill="#FFFFFF" />
+              <circle cx={EX + 4} cy={EY + 2} r={line ? 13 : 22} fill={line ? "var(--am-body)" : "#0D0D0F"} />
+              <circle cx={EX - 4} cy={EY - 6} r={line ? 3.5 : 6} fill="#FFFFFF" />
               <circle cx={EX + 11} cy={EY + 10} r="2.6" fill="#FFFFFF" opacity=".7" />
             </g>
           </g>
         </g>
-        <circle cx="122" cy="368" r="8" fill="#F3F1EC" opacity=".3" />
-        <circle cx="34" cy="292" r="6" fill="#F3F1EC" opacity=".3" />
+        {!line && <circle cx="122" cy="368" r="8" fill="#F3F1EC" opacity=".3" />}
+        {!line && <circle cx="34" cy="292" r="6" fill="#F3F1EC" opacity=".3" />}
       </g>
     </svg>
   );

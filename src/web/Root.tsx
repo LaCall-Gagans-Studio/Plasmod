@@ -50,11 +50,11 @@ const LIVE = new Set(["pending", "approved", "running"]);
 
 // 部品の依頼（plasmod-rootd がスクリプトを組み立てたもの）。題は「部品 名前: …」、下見と記録は添付
 const isAction = (title: string) => title.startsWith("部品 ");
-const ActionBadge = () => <span className="rounded-full bg-chip px-2 py-0.5 text-[11px] font-bold text-ink-2">部品</span>;
+const ActionBadge = () => <span className="rounded-pill bg-chip px-2 py-0.5 text-[11px] font-bold text-ink-2">部品</span>;
 const ACTION_FILES = new Set(["preview.txt", "action.json"]);
 
 const Badge = ({ s }: { s: string }) => (
-  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${(STATUS[s] ?? STATUS.expired).cls}`}>{(STATUS[s] ?? { label: s }).label}</span>
+  <span className={`rounded-pill px-2 py-0.5 text-[11px] font-bold ${(STATUS[s] ?? STATUS.expired).cls}`}>{(STATUS[s] ?? { label: s }).label}</span>
 );
 
 async function json<T>(url: string, init?: RequestInit): Promise<{ status: number; body: T }> {
@@ -111,7 +111,7 @@ function RunBox() {
         />
         <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="パスワード" placeholder="パスワード" className="min-h-10 rounded-lg border border-line-2 bg-transparent px-2.5 outline-none" />
         {error && <div className="text-orange-ink">{error}</div>}
-        <button type="submit" disabled={busy || !command.trim() || !secret} className="min-h-10 rounded-full bg-ink font-semibold text-ground disabled:opacity-40">
+        <button type="submit" disabled={busy || !command.trim() || !secret} className="min-h-10 rounded-pill bg-ink font-semibold text-ground disabled:opacity-40">
           {busy ? ing("実行しています…") : "root で実行する"}
         </button>
       </form>

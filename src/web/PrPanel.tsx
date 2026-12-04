@@ -87,10 +87,10 @@ export function PrPanel({ url }: { url: string }) {
             <span className="font-mono">{sha.slice(0, 7)}</span> を <b>{pr.repo.split("/")[1]}</b> の既定のブランチに {desk.method} でマージする
           </div>
           <div className="flex gap-2">
-            <button disabled={busy} onClick={approve} className="min-h-11 flex-[2] rounded-full bg-lime text-sm font-bold text-on disabled:opacity-40">
+            <button disabled={busy} onClick={approve} className="min-h-11 flex-[2] rounded-pill bg-lime text-sm font-bold text-on-lime disabled:opacity-40">
               {busy ? ing("マージしています…") : "マージする"}
             </button>
-            <button onClick={() => setConfirm(false)} className="min-h-11 flex-1 rounded-full border border-line-2 text-sm">やめる</button>
+            <button onClick={() => setConfirm(false)} className="min-h-11 flex-1 rounded-pill border border-line-2 text-sm">やめる</button>
           </div>
         </div>
       )}
@@ -112,21 +112,21 @@ export function PrPanel({ url }: { url: string }) {
       <div className="flex gap-2">
         {mode ? (
           <>
-            <button disabled={busy || (mode === "revise" && !note.trim())} onClick={send} className="min-h-11 flex-[2] rounded-full bg-lime text-sm font-bold text-on disabled:opacity-40">
+            <button disabled={busy || (mode === "revise" && !note.trim())} onClick={send} className="min-h-11 flex-[2] rounded-pill bg-lime text-sm font-bold text-on-lime disabled:opacity-40">
               {mode === "merge" ? `${name}にマージを頼む` : "差し戻す"}
             </button>
-            <button onClick={() => setMode(null)} className="min-h-11 flex-1 rounded-full border border-line-2 text-sm">やめる</button>
+            <button onClick={() => setMode(null)} className="min-h-11 flex-1 rounded-pill border border-line-2 text-sm">やめる</button>
           </>
         ) : (
           <>
             {desk?.enabled ? (
-              <button disabled={!!blocked || confirm} onClick={() => setConfirm(true)} className="min-h-11 flex-[2] rounded-full bg-lime text-sm font-bold text-on disabled:opacity-40">
+              <button disabled={!!blocked || confirm} onClick={() => setConfirm(true)} className="min-h-11 flex-[2] rounded-pill bg-lime text-sm font-bold text-on-lime disabled:opacity-40">
                 {blocked ? `マージできない（${blocked}）` : "承認してマージ"}
               </button>
             ) : (
-              <button onClick={() => setMode("merge")} className="min-h-11 flex-[2] rounded-full bg-lime text-sm font-bold text-on">マージする</button>
+              <button onClick={() => setMode("merge")} className="min-h-11 flex-[2] rounded-pill bg-lime text-sm font-bold text-on-lime">マージする</button>
             )}
-            <button onClick={() => setMode("revise")} className="min-h-11 flex-1 rounded-full border border-line-2 text-sm font-bold">差し戻す</button>
+            <button onClick={() => setMode("revise")} className="min-h-11 flex-1 rounded-pill border border-line-2 text-sm font-bold">差し戻す</button>
           </>
         )}
       </div>

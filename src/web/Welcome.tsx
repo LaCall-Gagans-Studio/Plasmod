@@ -54,7 +54,7 @@ export function Welcome() {
   return (
     <main className="mx-auto flex h-full w-full max-w-[520px] flex-col gap-4 overflow-y-auto px-5 pb-[max(env(safe-area-inset-bottom),20px)] pt-[max(env(safe-area-inset-top),24px)]">
       <div className="flex items-center gap-1.5" role="status" aria-label={`${step + 1} / ${STEPS.length}`}>
-        {STEPS.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-full ${i <= step ? "bg-ink" : "bg-line"}`} />)}
+        {STEPS.map((s, i) => <span key={s} className={`h-1 flex-1 rounded-pill ${i <= step ? "bg-ink" : "bg-line"}`} />)}
       </div>
       <h1 className="m-0 text-[26px] font-bold leading-tight">{step === 0 ? t("Plasmod へようこそ") : t(STEPS[step])}</h1>
       {error && <div className="rounded-xl bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
@@ -68,7 +68,7 @@ export function Welcome() {
           </label>
           <div className="flex gap-1.5" role="radiogroup" aria-label={t("言語")}>
             {(["ja", "en"] as const).map((l) => (
-              <button key={l} role="radio" aria-checked={lang === l} onClick={() => lang !== l && setLang(l)} className={`min-h-10 flex-1 rounded-full text-[13px] ${lang === l ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
+              <button key={l} role="radio" aria-checked={lang === l} onClick={() => lang !== l && setLang(l)} className={`min-h-10 flex-1 rounded-pill text-[13px] ${lang === l ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
                 {l === "ja" ? "日本語" : "English"}
               </button>
             ))}
@@ -86,7 +86,7 @@ export function Welcome() {
           {info && ready.length === 0 && (
             <div className="rounded-xl border border-line-2 px-3 py-2.5 text-[13px] leading-relaxed text-ink-2">
               {t("エージェントが見つかりません。Hermes の .env に API_SERVER_KEY があるか確かめて、gateway とアプリを再起動してください。あとからでも構いません。")}
-              <button onClick={() => void load()} className="mt-2 block rounded-full border border-line-2 px-3 py-1.5 text-[12.5px]">{t("もう一度確かめる")}</button>
+              <button onClick={() => void load()} className="mt-2 block rounded-pill border border-line-2 px-3 py-1.5 text-[12.5px]">{t("もう一度確かめる")}</button>
             </div>
           )}
         </div>
@@ -120,8 +120,8 @@ export function Welcome() {
       )}
 
       <div className="mt-auto flex gap-2 pt-2">
-        {step > 0 && <button onClick={() => setStep((x) => x - 1)} className="min-h-12 flex-1 rounded-full border border-line-2 text-[14px] text-ink-2">{t("戻る")}</button>}
-        <button onClick={() => void next()} disabled={step === 0 && !name.trim()} className="min-h-12 flex-[2] rounded-full bg-ink text-[14px] font-bold text-paper disabled:opacity-40">{step === STEPS.length - 1 ? t("はじめる") : t("次へ")}</button>
+        {step > 0 && <button onClick={() => setStep((x) => x - 1)} className="min-h-12 flex-1 rounded-pill border border-line-2 text-[14px] text-ink-2">{t("戻る")}</button>}
+        <button onClick={() => void next()} disabled={step === 0 && !name.trim()} className="min-h-12 flex-[2] rounded-pill bg-ink text-[14px] font-bold text-paper disabled:opacity-40">{step === STEPS.length - 1 ? t("はじめる") : t("次へ")}</button>
       </div>
     </main>
   );
