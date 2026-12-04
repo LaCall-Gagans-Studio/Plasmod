@@ -613,17 +613,17 @@ function ThemePicker() {
 }
 
 const LOOKS: { id: LookPref; label: string }[] = [
-  { id: "new", label: "Cobalt" },
   { id: "old", label: "Moss" },
+  { id: "new", label: "Cobalt" },
 ];
 
-/** 見た目: Cobalt（白×青・角ばった形）と Moss（これまでの生成り×ライム）を切り替える */
+/** 見た目: Moss（やわらかな緑・既定）と Cobalt（白と青のシャープな形）を切り替える */
 function LookPicker() {
   const [pref, setPref] = useLook();
   return (
     <div className="mx-4 mb-3 flex min-h-11 items-center gap-2 rounded-xl border border-line bg-panel px-3.5 text-[13px]">
       <span>{t("見た目")}</span>
-      <span className="text-[11px] text-mute">{pref === "new" ? t("白×青・角ばった形") : t("生成り×ライム")}</span>
+      <span className="text-[11px] text-mute">{pref === "new" ? t("白と青のシャープな形") : t("やわらかな緑")}</span>
       <div className="ml-auto flex gap-1" role="radiogroup" aria-label={t("見た目")}>
         {LOOKS.map((l) => (
           <button key={l.id} role="radio" aria-checked={pref === l.id} onClick={() => setPref(l.id)} className={`min-h-8 rounded-pill px-3 text-xs ${pref === l.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>
