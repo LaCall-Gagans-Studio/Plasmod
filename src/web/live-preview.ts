@@ -760,16 +760,97 @@ export function insertAtCursor(view: EditorView, text: string) {
   view.focus();
 }
 
-/** カーソルの位置にコードブロック（```）を作り、カーソルを中に置く。選んだ文字があれば、その文字を囲む */
-export function insertCodeBlock(view: EditorView) {
+/** メモの右下ボタンで入れられる Markdown の種類 */
+export type MdKind = "list" | "ol" | "check" | "heading" | "quote" | "code" | "hr" | "table";
+
+/** 行の頭につける印 */
+const LINE_PREFIX: Partial<Record<MdKind, string>> = { list: "- ", ol: "1. ", check: "- [ ] ", heading: "## ", quote: "> " };
+/** 行の頭にすでにある印（字下げ・見出し・引用・チェック・箇条・番号） */
+const LINE_MARK = /^(\s*)(#{1,6}\s+|>\s?|[-*+]\s+\[[ xX]\]\s+|[-*+]\s+|(\d{1,9})[.)]\s+)?/;
+const kindOfMark = (mark: string): MdKind | null =>
+  !mark ? null : mark.startsWith("#") ? "heading" : mark.startsWith(">") ? "quote" : /\[[ xX]\]/.test(mark) ? "check" : /^\d/.test(mark) ? "ol" : "list";
+
+export type MdEdit = { from: number; to: number; insert: string; anchor: number; head?: number };
+
+/**
+ * カーソルの位置に Markdown の形を入れるときの編集（文字列だけで決める。画面は insertMarkdown）。
+ * 行の形（リスト・番号・チェック・見出し・引用）: 空の行ならその行に印を置く。文のある行は、その行を
+ * その形に変える（ほかの印があれば置き換える）。すでに同じ形の行なら、次の行に新しい項目を始める。
+ * 何行か選んでいれば、文のある行を全部その形にする。
+ * かたまり（コード・区切り線・表）: 前後に改行を足して、独立した行として入れる。
+ */
+export function markdownEdit(doc: string, from: number, to: number, kind: MdKind): MdEdit {
+  const lineStartOf = (p: number) => doc.lastIndexOf("\n", p - 1) + 1;
+  const lineEndOf = (p: number) => {
+    const i = doc.indexOf("\n", p);
+    return i < 0 ? doc.length : i;
+  };
+  const prefix = LINE_PREFIX[kind];
+
+  if (prefix !== undefined) {
+    const start = lineStartOf(from);
+    const end = lineEndOf(to);
+    const lines = doc.slice(start, end).split("\n");
+    if (lines.length > 1) {
+      let n = 0;
+      const insert = lines
+        .map((l) => {
+          if (!l.trim()) return l;
+          const m = LINE_MARK.exec(l)!;
+          n += 1;
+          return `${m[1]}${kind === "ol" ? `${n}. ` : prefix}${l.slice(m[0].length)}`;
+        })
+        .join("\n");
+      return { from: start, to: end, insert, anchor: start + insert.length };
+    }
+    const line = lines[0];
+    const m = LINE_MARK.exec(line)!;
+    const indent = m[1];
+    const mark = m[2] ?? "";
+    const text = line.slice(m[0].length);
+    if (!text.trim() && !mark) {
+      // 空の行: 印だけ置く
+      const insert = `${line}${prefix}`;
+      return { from: start, to: end, insert, anchor: start + insert.length };
+    }
+    if (kindOfMark(mark) === kind && kind !== "heading" && kind !== "quote") {
+      // 同じ形の行: 下に次の項目を始める
+      const next = kind === "ol" ? `${Number(m[3]) + 1}. ` : prefix;
+      const insert = `\n${indent}${next}`;
+      return { from: end, to: end, insert, anchor: end + insert.length };
+    }
+    // 文のある行をこの形に変える（カーソルは文の中の同じ位置に残す）
+    const head = `${indent}${prefix}`;
+    const caretInText = Math.max(0, from - start - m[0].length);
+    return { from: start, to: start + m[0].length, insert: head, anchor: start + head.length + Math.min(caretInText, text.length) };
+  }
+
+  const sel = doc.slice(from, to);
+  const head = from > 0 && doc[from - 1] !== "\n" ? "\n" : "";
+  const tail = to < doc.length && doc[to] !== "\n" ? "\n" : "";
+  if (kind === "code") {
+    const open = `${head}\`\`\`\n`;
+    return { from, to, insert: `${open}${sel}\n\`\`\`${tail}`, anchor: from + open.length + sel.length };
+  }
+  if (kind === "hr") {
+    // 文の行のすぐ下の --- は見出しになるので、上に空の行をはさむ
+    const prevLine = head ? doc.slice(lineStartOf(from), from) : from > 0 ? doc.slice(lineStartOf(from - 1), from - 1) : "";
+    const gap = prevLine.trim() ? "\n" : "";
+    const insert = `${head}${gap}---\n`;
+    return { from, to: from, insert, anchor: from + insert.length };
+  }
+  // 表: 2列の型を入れ、最初の見出しのマスを選んでおく
+  const cell = "項目";
+  const open = `${head}${sel ? `${sel}\n` : ""}| `;
+  const insert = `${open}${cell} | ${cell} |\n| --- | --- |\n|  |  |${tail}`;
+  return { from, to, insert, anchor: from + open.length, head: from + open.length + cell.length };
+}
+
+/** カーソルの位置に Markdown の形を入れる（メモの右下ボタン） */
+export function insertMarkdown(view: EditorView, kind: MdKind) {
   const r = view.state.selection.main;
-  const doc = view.state.doc;
-  const sel = doc.sliceString(r.from, r.to);
-  const head = r.from > 0 && doc.sliceString(r.from - 1, r.from) !== "\n" ? "\n" : "";
-  const tail = r.to < doc.length && doc.sliceString(r.to, r.to + 1) !== "\n" ? "\n" : "";
-  const open = `${head}\`\`\`\n`;
-  const insert = `${open}${sel}\n\`\`\`${tail}`;
-  view.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + open.length + sel.length } });
+  const e = markdownEdit(view.state.doc.toString(), r.from, r.to, kind);
+  view.dispatch({ changes: { from: e.from, to: e.to, insert: e.insert }, selection: { anchor: e.anchor, head: e.head ?? e.anchor } });
   view.focus();
 }
 

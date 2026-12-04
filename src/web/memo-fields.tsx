@@ -2,7 +2,9 @@
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { useEffect, useId, useRef, useState } from "react";
-import { memoExtensions } from "./live-preview";
+import { memoExtensions, type MdKind } from "./live-preview";
+import { Glyph } from "./sheet";
+import { useLongPress } from "./touch";
 
 export { json, FolderIcon, TagIcon } from "./memo-light";
 
@@ -183,4 +185,66 @@ export function BodyEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return <div ref={host} className={minClass} />;
+}
+
+/** 長押しのメニューに並べる形（上から） */
+const MD_KINDS: { kind: MdKind; mark: string; label: string }[] = [
+  { kind: "list", mark: "•", label: "リスト" },
+  { kind: "ol", mark: "1.", label: "番号リスト" },
+  { kind: "check", mark: "☐", label: "チェックボックス" },
+  { kind: "heading", mark: "H", label: "見出し" },
+  { kind: "quote", mark: "❝", label: "引用" },
+  { kind: "code", mark: "</>", label: "コードブロック" },
+  { kind: "hr", mark: "—", label: "区切り線" },
+  { kind: "table", mark: "▦", label: "表" },
+];
+
+/** メモ・タスクの本文の右下のボタン。押すとリスト、長押しで形を選ぶメニュー */
+export function MdInsertButton({ onPick, onOpenChange }: { onPick: (k: MdKind) => void; onOpenChange?: (open: boolean) => void }) {
+  const [open, setOpenState] = useState(false);
+  const setOpen = (v: boolean) => {
+    setOpenState(v);
+    onOpenChange?.(v);
+  };
+  const press = useLongPress(() => setOpen(true));
+  // ボタンを押しても本文のカーソル（キーボード）を外さない
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+  return (
+    <div className="relative">
+      {open && (
+        <>
+          <div className="fixed inset-0" onClick={() => setOpen(false)} aria-hidden="true" />
+          <div role="menu" aria-label="Markdown を入れる" className="absolute bottom-[60px] right-0 flex w-[190px] flex-col overflow-hidden rounded-2xl bg-panel py-1 shadow-[0_12px_40px_rgba(0,0,0,0.18)]">
+            {MD_KINDS.map((m) => (
+              <button
+                key={m.kind}
+                role="menuitem"
+                onMouseDown={keepFocus}
+                onClick={() => {
+                  setOpen(false);
+                  onPick(m.kind);
+                }}
+                className="flex min-h-11 items-center gap-3 px-3.5 text-left text-[14px] text-ink active:bg-chip/70"
+              >
+                <span className="w-6 flex-none text-center font-mono text-[13px] font-semibold text-ink-2">{m.mark}</span>
+                {m.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <button
+        {...press}
+        onMouseDown={keepFocus}
+        onClick={() => onPick("list")}
+        aria-label="リストを入れる（長押しでほかの形）"
+        title="リストを入れる（長押し・右クリックでほかの形）"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className="flex size-[52px] select-none items-center justify-center rounded-full bg-panel text-ink-2 shadow-lg [-webkit-touch-callout:none]"
+      >
+        <Glyph name="list" size={22} />
+      </button>
+    </div>
+  );
 }

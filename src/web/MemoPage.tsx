@@ -5,12 +5,12 @@ import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { memoLinkText, memoRef } from "../shared/memo-ref";
 import type { Memo, MemoEvent, MemoList, MemoSummary } from "../shared/types";
-import { insertAtCursor, insertCodeBlock, setAuthorship } from "./live-preview";
+import { insertAtCursor, insertMarkdown, setAuthorship } from "./live-preview";
 import { attribute } from "./memo-authorship";
 import { MicButton } from "./speech";
 import { Icon, ago } from "./ui";
 import { json, FolderIcon, TagIcon } from "./memo-light";
-import { TagField, ProjectField, BodyEditor } from "./memo-fields";
+import { TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
 import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
@@ -665,11 +665,11 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           )}
         </div>
 
-        {/* 音声入力（カーソルの位置に入れる） */}
+        {/* Markdown の差し込み（押す＝リスト、長押し＝ほかの形）と音声入力。どちらもカーソルの位置に入れる */}
         {draft && !archived && (
           <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
             <div className="pointer-events-auto flex items-center gap-2">
-              <button onClick={() => viewRef.current && insertCodeBlock(viewRef.current)} aria-label="コードブロックを入れる" title="コードブロックを入れる" className="flex size-[52px] items-center justify-center rounded-full bg-panel font-mono text-[15px] font-semibold text-ink-2 shadow-lg">&lt;/&gt;</button>
+              <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} />
               <div className="rounded-full bg-panel shadow-lg"><MicButton onText={(t) => (viewRef.current ? insertAtCursor(viewRef.current, t) : change({ body: `${draft.body}${t}` }))} size={52} /></div>
             </div>
           </div>
