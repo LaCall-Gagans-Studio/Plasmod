@@ -21,7 +21,7 @@ export function applyTheme(pref = themePref()) {
   const isDark = pref === "dark" || (pref === "auto" && dark.matches);
   document.documentElement.dataset.theme = isDark ? "dark" : "light";
   for (const m of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
-    m.content = lookPref() === "new" ? (isDark ? "#0A0F1A" : "#F3F7FC") : isDark ? "#0D0D0F" : "#F7F6F2";
+    m.content = lookPref() === "new" ? (isDark ? "#050608" : "#F3F7FC") : isDark ? "#0D0D0F" : "#F7F6F2";
     m.removeAttribute("media");
   }
 }

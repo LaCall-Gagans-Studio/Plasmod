@@ -140,37 +140,38 @@
   --shadow-lg: 0 2px 8px -2px rgb(11 18 32 / 0.12), 0 0 0 1px rgb(11 18 32 / 0.04);
 }
 :root[data-look="new"][data-theme="dark"] {
-  --color-ground: #0a0f1a;
-  --color-panel: #101828;
-  --color-panel-2: #0d1422;
-  --color-chip: #182238;
-  --color-line: #1f2a40;
-  --color-line-2: #2e3c58;
-  --color-ink: #eef3fb;
-  --color-ink-2: #c3cde0;
-  --color-mute: #8d9ab3;
+  /* 黒はほぼ真っ黒（青みはごく少し）。アクセントの青だけが目立つように */
+  --color-ground: #050608;
+  --color-panel: #0c0e12;
+  --color-panel-2: #08090c;
+  --color-chip: #15181e;
+  --color-line: #1b1f26;
+  --color-line-2: #2a303a;
+  --color-ink: #eef1f6;
+  --color-ink-2: #c2c8d2;
+  --color-mute: #8a919d;
   --color-lime: #3d7bff;
   --color-lime-ink: #7fa6ff;
-  --color-lime-soft: #13234a;
-  --color-lime-line: #2a4280;
+  --color-lime-soft: #0e1a36;
+  --color-lime-line: #22396e;
   --color-orange: #ff6a40;
   --color-orange-ink: #ff9a7a;
   --color-orange-soft: #3a1c14;
   --color-blue: #7fa6ff;
-  --color-blue-soft: #13234a;
+  --color-blue-soft: #0e1a36;
   --color-red-soft: #3a1618;
   --color-red-ink: #ff8a8a;
   --color-red-line: #7a2a2e;
   --color-ring-lime: #3d7bff;
   --color-ring-orange: #ff6a40;
-  --color-ring-idle: #2e3c58;
-  --color-track: #2e3c58;
-  --color-dot-done: #3a4864;
-  --color-me: #1c2740;
-  --color-unknown: #8d9ab3;
-  --color-on: #0a0f1a;
+  --color-ring-idle: #2a303a;
+  --color-track: #2a303a;
+  --color-dot-done: #363d49;
+  --color-me: #181b21;
+  --color-unknown: #8a919d;
+  --color-on: #050608;
   --color-on-lime: #ffffff;
-  --color-paper: #0a0f1a;
+  --color-paper: #050608;
   --color-label: #7fa6ff;
 }
 /* 新版のカードは影でなく 1px の線で区切る */
