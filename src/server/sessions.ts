@@ -172,6 +172,18 @@ export function sendBlockedReason(source: string | undefined): string | null {
   return `${source} から始まったセッションなので、ここからは指示を送れない（Hermes が受け付けない）`;
 }
 
+/**
+ * 承認の返事の本文。canonical モードの Hermes は request_id・execution_generation・choice の3つちょうどを求める（#101）。
+ * 旧モードは知らないキーを無視するので、届いたものは常に付ける
+ */
+export function approvalBody(choice: "once" | "deny", requestId?: string, executionGeneration?: number): Record<string, unknown> {
+  return {
+    choice,
+    ...(requestId ? { request_id: requestId } : {}),
+    ...(typeof executionGeneration === "number" ? { execution_generation: executionGeneration } : {}),
+  };
+}
+
 /** ストリームの error イベントの中身を、読める1行に */
 function streamError(data: Record<string, unknown>): string {
   const e = data.error;
@@ -292,10 +304,10 @@ export class HermesApi {
   }
 
   /** 承認待ちに答える。once=今回だけ許可 / deny=拒否 */
-  async answerApproval(runId: string, choice: "once" | "deny", requestId?: string): Promise<void> {
+  async answerApproval(runId: string, choice: "once" | "deny", requestId?: string, executionGeneration?: number): Promise<void> {
     await this.call(`/v1/runs/${encodeURIComponent(runId)}/approval`, {
       method: "POST",
-      body: JSON.stringify({ choice, ...(requestId ? { request_id: requestId } : {}) }),
+      body: JSON.stringify(approvalBody(choice, requestId, executionGeneration)),
     });
   }
 
@@ -524,7 +536,7 @@ export class HermesRuntime implements AgentRuntime {
   async answerApproval(id: string, choice: "once" | "deny"): Promise<void> {
     const a = this.approvals.get(id);
     if (!a || Date.now() - a.createdAt >= APPROVAL_TTL_MS) throw new Error("この承認待ちはもう終わっている");
-    await this.api(a.agent).answerApproval(a.runId, choice, a.requestId);
+    await this.api(a.agent).answerApproval(a.runId, choice, a.requestId, a.executionGeneration);
     this.approvals.delete(id);
     this.onChange();
   }
@@ -536,6 +548,7 @@ export class HermesRuntime implements AgentRuntime {
       session,
       runId: String(data.run_id ?? ""),
       ...(data.request_id ? { requestId: String(data.request_id) } : {}),
+      ...(typeof data.execution_generation === "number" ? { executionGeneration: data.execution_generation } : {}),
       command: String(data.command ?? ""),
       description: String(data.description ?? ""),
       createdAt: Date.now(),

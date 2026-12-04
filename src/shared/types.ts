@@ -191,6 +191,8 @@ export interface HermesApproval {
   runId: string;
   /** Hermes が送ってきたときだけ。返すときに同じものを付ける */
   requestId?: string;
+  /** Hermes が送ってきたときだけ。canonical モードの Hermes（0.23〜）は返すときにこれが無いと 400 invalid_params（#101） */
+  executionGeneration?: number;
   command: string;
   description: string;
   createdAt: number;

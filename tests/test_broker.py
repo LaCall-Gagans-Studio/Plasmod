@@ -498,7 +498,18 @@ def set_profile_display_name(name, display):
     (home / "meta.json").write_text(json.dumps(m))
     with open(os.environ["FAKE_LOG"], "a") as f:
         f.write(json.dumps([name, display]) + "\\n")
-if os.environ.get("FAKE_NO_DESC") != "1":
+if os.environ.get("FAKE_DESC") == "meta":
+    # Hermes 0.23 の形: set_profile_description は無く、write_profile_meta で書く
+    def write_profile_meta(profile_dir, *, description=None, description_auto=None, display_name=None, previous_names=None):
+        m = read_profile_meta(profile_dir)
+        if description is not None:
+            m["description"] = description.strip()
+        if description_auto is not None:
+            m["description_auto"] = description_auto
+        (Path(profile_dir) / "meta.json").write_text(json.dumps(m))
+        with open(os.environ["FAKE_LOG"], "a") as f:
+            f.write(json.dumps(["meta", Path(profile_dir).name, description, description_auto]) + "\\n")
+elif os.environ.get("FAKE_DESC") != "none":
     def set_profile_description(name, desc):
         home = Path(os.environ["PLASMOD_PROFILE_HOME"])
         m = read_profile_meta(home)
@@ -581,10 +592,19 @@ class DisplayNameTest(unittest.TestCase):
         self.assertTrue(json.loads(run("set-description", "a", json.dumps({"description": "新しい"})))["ok"])
 
     def test_description_unsupported_writes_nothing(self):
-        broker.ENV = {**broker.ENV, "FAKE_NO_DESC": "1"}
+        broker.ENV = {**broker.ENV, "FAKE_DESC": "none"}
         out = json.loads(run("set-description", "a", json.dumps({"description": "x"})))
         self.assertEqual(out, {"ok": False, "unsupported": True})
         self.assertEqual(self.written(), [])
+
+    def test_description_falls_back_to_write_profile_meta(self):
+        # 0.23 には set_profile_description が無い（#36）。Hermes の設定画面と同じく手書き扱いで書く
+        broker.ENV = {**broker.ENV, "FAKE_DESC": "meta"}
+        out = json.loads(run("set-description", "a", json.dumps({"description": " 経理担当 ", "expect": ""})))
+        self.assertEqual(out, {"ok": True, "current": "経理担当"})
+        self.assertEqual(self.written(), [["meta", "a", "経理担当", False]])
+        out = json.loads(run("set-description", "a", json.dumps({"description": "新しい", "expect": "前に書いた"})))
+        self.assertEqual(out, {"ok": False, "conflict": True, "current": "経理担当"})
 
     def test_description_rejects_bad_input(self):
         for prof, arg in (("zzz", {"description": "x"}), ("a", {"description": ""}), ("a", {"description": "x" * 201}),

@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BridgeClient } from "../src/server/bridge";
-import { HermesApi, parseHermesApi, SessionService, textOf, toolLabel } from "../src/server/sessions";
+import { approvalBody as buildApprovalBody, HermesApi, parseHermesApi, SessionService, textOf, toolLabel } from "../src/server/sessions";
 
 // ---- 偽の Hermes API サーバー ----
 const KEY = "test-key";
@@ -87,7 +87,7 @@ beforeAll(() => {
           // Hermes と同じ: 承認待ちを流し、答えが来るまでターンを止める
           return new Response(new ReadableStream({
             async start(c) {
-              c.enqueue(new TextEncoder().encode(`event: approval.request\ndata: ${JSON.stringify({ event: "approval.request", run_id: "run_1", command: "rm -rf /tmp/x", description: "再帰削除", choices: ["once", "session", "deny"] })}\n\n`));
+              c.enqueue(new TextEncoder().encode(`event: approval.request\ndata: ${JSON.stringify({ event: "approval.request", run_id: "run_1", request_id: "prm_1", execution_generation: 3, command: "rm -rf /tmp/x", description: "再帰削除", choices: ["once", "session", "deny"] })}\n\n`));
               await new Promise<void>((r) => (approvalGiven = r));
               c.enqueue(new TextEncoder().encode("event: run.completed\ndata: {}\n\n"));
               c.close();
@@ -253,7 +253,8 @@ describe("Hermes の API サーバー", () => {
     const sid = await svc.send("acct1", null, "危険なコマンド2");
     for (let i = 0; i < 100 && !svc.pendingApprovals().length; i++) await Bun.sleep(10);
     await svc.answerApproval(svc.pendingApprovals()[0].id, "once");
-    expect(approvalBody).toEqual({ choice: "once" });
+    // canonical モードの Hermes は3つちょうどを求める（#101）
+    expect(approvalBody).toEqual({ choice: "once", request_id: "prm_1", execution_generation: 3 });
     expect(svc.pendingApprovals()).toEqual([]);
     for (let i = 0; i < 100; i++) {
       const v = await svc.view("acct1", sid);
@@ -570,5 +571,12 @@ describe("動かす仕組み", () => {
     // Hermes の dev（#28）
     expect(capsOfAgent("dev", "hermes")).toBe(RUNTIME_CAPS.hermes);
     expect(runtimeOf(undefined)).toBe("hermes");
+  });
+});
+
+describe("承認の返事の本文（#101）", () => {
+  test("届いた request_id・execution_generation をそのまま付ける。無ければ choice だけ（旧モード）", () => {
+    expect(buildApprovalBody("deny", "prm_2", 0)).toEqual({ choice: "deny", request_id: "prm_2", execution_generation: 0 });
+    expect(buildApprovalBody("once")).toEqual({ choice: "once" });
   });
 });
