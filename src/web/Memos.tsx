@@ -7,6 +7,7 @@ import { PjTabs } from "./pjtabs";
 import { Icon, Nav, RAIL, ago } from "./ui";
 import { json, ProjectGlyph, TagIcon, useProjectEmojis } from "./memo-light";
 import { Skeleton } from "./loading";
+import { Glyph } from "./sheet";
 import { MemoLink } from "./pjmenus";
 import { localMemoList, memoList, SyncBadge, useMemoSyncStatus } from "./memo-db";
 import { CopyRef } from "./touch";
@@ -235,12 +236,23 @@ export function MemoListPage() {
               音声でメモする
             </a>
             {heading !== "すべてのメモ" && <div className="truncate px-5 pb-1 text-[12.5px] font-semibold text-ink-2">{heading}</div>}
-            <div className="px-4 pb-2">
-              <label className="relative flex h-9 items-center gap-2 rounded-lg bg-chip px-3 text-mute">
+            <div className="flex items-center gap-2 px-4 pb-2">
+              <label className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-chip px-3 text-mute">
                 <Icon name="search" size={15} />
                 <span className="sr-only">メモを探す</span>
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="探す" className="w-full min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-mute" />
               </label>
+              {/* 狭い画面: アーカイブの切り替えは検索の右にアイコンで（広い画面は左の列にある） */}
+              <button
+                type="button"
+                onClick={() => toggle("archived", archived ? null : "1")}
+                aria-pressed={archived}
+                aria-label={archived ? "アーカイブしていないメモに戻る" : "アーカイブを見る"}
+                title={archived ? "アーカイブしていないメモに戻る" : "アーカイブを見る"}
+                className={`flex h-9 w-9 flex-none items-center justify-center rounded-lg md:hidden ${archived ? "bg-ink text-paper" : "bg-chip text-mute"}`}
+              >
+                <Glyph name="archive" size={17} />
+              </button>
             </div>
             {list && (list.projects.length > 0 || list.tags.length > 0 || project !== null || tag) && (
               <div className="pb-1 md:hidden">
@@ -271,11 +283,6 @@ export function MemoListPage() {
                     </ul>
                   </section>
                 ))}
-              <div className="pt-6 text-center md:hidden">
-                <button onClick={() => toggle("archived", archived ? null : "1")} className="text-xs text-mute underline underline-offset-2">
-                  {archived ? "アーカイブしていないメモに戻る" : "アーカイブを見る"}
-                </button>
-              </div>
             </div>
           </main>
         </div>
