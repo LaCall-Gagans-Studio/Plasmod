@@ -7,13 +7,14 @@ import { PinMark, SessionRow } from "./sessionmenu";
 import { Avatar, Icon, ago, profileOf } from "./ui";
 import { Sheet, SheetCard } from "./sheet";
 import type { AgentProfile, SessionInfo } from "../shared/types";
-import { DEFAULT_TEAM, DEFAULT_TEAMS, offlineAgents, teamOfProfile } from "../shared/types";
+import { DEFAULT_TEAM, DEFAULT_TEAMS, offlineAgents, teamOfProfile, type Team } from "../shared/types";
 import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, useHideCron, useSessions, useView, useCredits, useOlder, NAME, LAST_AGENT, lastSessionKey, recall, remember, useChatUnread, CHAT_TEAM } from "./session-data";
 import { CreditsLine, ViewBody } from "./SessionBody";
 import { Composer } from "./Composer";
 import { useLongPress } from "./touch";
 import { Beckon, Seeking, Skeleton } from "./loading";
 import { blobPath } from "./amoeba";
+import { TeamFlag } from "./team-flag";
 
 /** 一覧の「新しいセッション」の下に置く、cron の回を省くトグル */
 function CronToggle({ className = "" }: { className?: string }) {
@@ -132,7 +133,7 @@ function HeroAmoeba({ p, color, size }: { p?: AgentProfile; color: string; size:
 }
 
 /** 新しいセッションの画面いっぱいに出す「だれと始まるか」の表示。相手の色を背景に敷いて、取り違えを防ぐ */
-function NewWithHero({ p, name, compact = false }: { p?: AgentProfile; name: string; compact?: boolean }) {
+function NewWithHero({ p, name, compact = false, team }: { p?: AgentProfile; name: string; compact?: boolean; team?: Team }) {
   const c = p?.color ?? "var(--color-line-2)";
   return (
     <div
@@ -141,7 +142,14 @@ function NewWithHero({ p, name, compact = false }: { p?: AgentProfile; name: str
       className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden px-6 py-4 text-center"
       style={{ background: `radial-gradient(ellipse 85% 70% at 50% 38%, color-mix(in srgb, ${c} 26%, transparent), color-mix(in srgb, ${c} 7%, transparent) 62%, transparent)` }}
     >
-      <HeroAmoeba p={p} color={c} size={compact ? 60 : 76} />
+      <div className="relative">
+        <HeroAmoeba p={p} color={c} size={compact ? 60 : 76} />
+        {team && (
+          <span className="absolute -top-2 -left-9 drop-shadow-md" style={{ transform: "rotate(-14deg)" }}>
+            <TeamFlag team={team} width={compact ? 30 : 40} />
+          </span>
+        )}
+      </div>
       <div className="flex flex-col items-center gap-1 font-sans">
         <span className="text-[11px] font-semibold tracking-[0.18em] text-mute">NEW SESSION</span>
         <span className={`${compact ? "text-[19px]" : "text-[24px]"} font-bold leading-tight text-ink`}>{name}と始める</span>
@@ -261,6 +269,8 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
   const { view } = useView(target, latest?.id ?? null, 3000);
   const outgoing = useOutgoing(target ?? "", latest?.id ?? null);
   const unread = useChatUnread(all, target);
+  /** いまのチームの Team 型（旗を表示するときに使う） */
+  const curTeam = liveTeams.find((t) => t.id === team);
   /** 長押しで、チームを直接選ぶ */
   const [teamMenu, setTeamMenu] = useState(false);
   const teamPress = useLongPress(() => setTeamMenu(true));
@@ -286,7 +296,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                     aria-current={on}
                     className={`flex min-h-12 items-center gap-3 rounded-xl px-3 text-left text-[14px] ${on ? "bg-chip font-bold text-ink" : "text-ink-2 active:bg-chip"}`}
                   >
-                    <span className="size-3 flex-none rounded-full" style={{ background: t.color }} />
+                    <TeamFlag team={t} width={20} />
                     <span className="min-w-0 flex-1 truncate">{t.name}</span>
                     {un && <span className="size-2 flex-none rounded-full bg-orange" aria-label="未読あり" />}
                     <span className="flex-none text-[11.5px] text-mute">{n ? `${n}人` : "メンバーなし"}</span>
@@ -355,7 +365,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
             className="select-none [-webkit-touch-callout:none] sticky right-0 ml-auto flex min-h-8 flex-none items-center gap-1 rounded-md border border-line-2 bg-panel px-2 text-[11px] font-semibold text-ink-2"
           >
             <span className="relative">
-              <Icon name="team" size={16} />
+              <TeamFlag team={other} width={18} />
               {otherUnread && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel bg-orange" aria-label="未読あり" />}
             </span>
             {other.name}
@@ -472,7 +482,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
           )}
           {error && <div className="p-4 text-[12.5px] text-orange-ink">{error}</div>}
           {!fresh && sessions && sessions.length === 0 && outgoing.length === 0 && <Beckon>まだセッションがない。下から話しかけると始まる</Beckon>}
-          {fresh && outgoing.length === 0 && <NewWithHero p={who} name={target ? NAME(snap, target) : ""} compact />}
+          {fresh && outgoing.length === 0 && <NewWithHero p={who} name={target ? NAME(snap, target) : ""} compact team={curTeam} />}
           {(latest || outgoing.length > 0) && <ViewBody
               who={who}
               view={latest ? view : null}
@@ -558,6 +568,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
     setTeamPick(null);
   }, [agent]);
   const team = teamPick && teams.some((t) => t.id === teamPick) ? teamPick : agentTeam;
+  const curTeam = teams.find((t) => t.id === team);
   const shown = agents.filter((a) => teamOf(a.id) === team);
   useEffect(() => {
     remember(LAST_AGENT, agent);
@@ -702,7 +713,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
         ) : outgoing.length > 0 ? (
           <ViewBody who={who} view={null} outgoing={outgoing} />
         ) : (
-          <NewWithHero p={who} name={NAME(snap, agent)} />
+          <NewWithHero p={who} name={NAME(snap, agent)} team={curTeam} />
         )}
 
         <div className="border-t border-line p-3 pb-[max(env(safe-area-inset-bottom),18px)]" style={!current && who ? { boxShadow: `inset 0 3px 0 0 ${who.color}` } : undefined}>

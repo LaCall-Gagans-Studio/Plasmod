@@ -293,6 +293,16 @@ export interface Team {
   color: string;
   /** 判断カードの「〇〇に任せる」に出すか */
   delegable: boolean;
+  /** チーム旗（省略なら模様「無地」+ color 一色） */
+  flag?: TeamFlag;
+}
+
+/** 旗の2色と模様。Stellaris の国旗選択のように、メイン/サブの2色を模様に着色する */
+export interface TeamFlag {
+  /** 模様に着色するサブカラー。無ければ color を暗くしたもの */
+  subColor?: string;
+  /** 模様（FLAG_PATTERNS、"solid" が無地） */
+  pattern?: string;
 }
 export const DEFAULT_TEAM = "work";
 /** 最初から入っている例 */
