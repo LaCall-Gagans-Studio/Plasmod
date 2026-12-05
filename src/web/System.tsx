@@ -22,7 +22,7 @@ import { ProfileCard } from "./ProfileCard";
 import { VpsChart } from "./VpsChart";
 import { Allowlists, ModelCandidates } from "./Allowlists";
 import { Security } from "./Security";
-import { type Headline, type UsageMode, type UsageRow, fmtTokens, fmtUsd, headlines, lastDays, resetIn, usageRows } from "./usage-chart";
+import { type Budget, type Headline, type UsageMode, type UsageRow, fmtTokens, fmtUsd, headlines, lastDays, resetIn, usageRows } from "./usage-chart";
 
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
@@ -186,7 +186,11 @@ function Usage({ snap }: { snap: Snapshot | null }) {
   const days = lastDays(30);
   const rows = usage ? usageRows(usage, mode, days) : [];
   const f = mode === "tokens" ? fmtTokens : fmtUsd;
-  const heads = usage ? headlines(rows, limits, mode, f) : [];
+  const budgets: Budget[] = [
+    ...(credits && !credits.error ? [{ credits: { ...credits, label: credits.label ?? "Nous" } }] : []),
+    ...balances.filter((b) => !b.credits.error).map((b) => ({ credits: b.credits, who: b.profiles.map((p) => (snap ? profileOf(snap.agents, p).name : p)).join("・") })),
+  ];
+  const heads = usage ? headlines(rows, limits, mode, f, Date.now(), budgets) : [];
   const errors = usage
     ? [
         ...("error" in usage.claude && getAbout().claudeAgent !== null ? [`${claudeName()}: ${usage.claude.error}`] : []),
@@ -214,7 +218,7 @@ function Usage({ snap }: { snap: Snapshot | null }) {
       {usage && (
         <>
           <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-            {heads.map((h) => <HeadlineTile key={h.label} h={h} color={h.label.startsWith("Claude") ? "#C8F25A" : "#8FB8FF"} />)}
+            {heads.map((h) => <HeadlineTile key={h.label} h={h} color={h.ratio !== null ? "#C8F25A" : "#8FB8FF"} />)}
           </div>
           <UsageChart rows={rows} days={days} mode={mode} snap={snap} />
           <div className="text-[11px] leading-relaxed text-mute">

@@ -1,5 +1,5 @@
 // 使用量の画面のための計算（描画なし。テストできるように分けている）
-import type { ClaudeLimits, UsageDay, UsageSnapshot } from "../shared/types";
+import type { ClaudeLimits, NousCredits, UsageDay, UsageSnapshot } from "../shared/types";
 import { CLAUDE_AGENT, isSubscriptionProvider } from "../shared/types";
 
 export type UsageMode = "tokens" | "cost";
@@ -64,8 +64,36 @@ export interface Headline {
   warn: boolean;
 }
 
-/** 上に大きく出す4つ: 今日・30日・Claude の5時間枠・週の枠（枠が取れないときは 7日・セッション数） */
-export function headlines(rows: UsageRow[], limits: ClaudeLimits | null, mode: UsageMode, fmt: (n: number) => string, now = Date.now()): Headline[] {
+/** 残高・クレジットの1件（Nous のクレジット、Venice・OpenRouter などの残高。label は接続先の名前、who は使っている人） */
+export interface Budget {
+  credits: NousCredits;
+  who?: string;
+}
+
+const money = (n: number, unit?: string) => (unit ? `${n.toFixed(2)} ${unit}` : `$${n.toFixed(2)}`);
+
+/** 枠と残高のタイル。使用率が分かるものは使用率の高い順、残りしか分からないものはその後。取れなかったものは出さない */
+export function budgetTiles(limits: ClaudeLimits | null, budgets: Budget[], now = Date.now()): Headline[] {
+  const rated: (Headline & { r: number })[] = [];
+  const rest: Headline[] = [];
+  for (const w of limits?.windows ?? []) {
+    rated.push({ r: w.percent / 100, label: `Claude ${w.label}`, value: `${Math.round(w.percent)}%`, sub: resetIn(w.resets_at, now) || "サブスクの枠", ratio: Math.min(1, w.percent / 100), spark: null, warn: w.percent >= 75 });
+  }
+  for (const { credits: c, who } of budgets) {
+    const name = c.label ?? "クレジット";
+    if (c.monthly !== null && c.monthly > 0 && c.subscriptionRemaining !== null) {
+      const used = Math.min(c.monthly, Math.max(0, c.monthly - c.subscriptionRemaining));
+      const r = used / c.monthly;
+      rated.push({ r, label: `${name} の枠`, value: `${Math.round(r * 100)}%`, sub: `${money(used, c.unit)} / ${money(c.monthly, c.unit)}${who ? ` · ${who}` : ""}`, ratio: r, spark: null, warn: r >= 0.75 || c.paidAccess === false });
+    } else if (c.totalRemaining !== null) {
+      rest.push({ label: `${name} の残高`, value: money(c.totalRemaining, c.unit), sub: who ? `${who} が使用` : "残り", ratio: null, spark: null, warn: c.totalRemaining <= 0 });
+    }
+  }
+  return [...rated.sort((a, b) => b.r - a.r).map(({ r: _r, ...h }) => h), ...rest];
+}
+
+/** 上に大きく出す4つ: 今日・30日と、枠・残高を2つ（使い切りに近い順）。何も取れないときは人数とセッション数 */
+export function headlines(rows: UsageRow[], limits: ClaudeLimits | null, mode: UsageMode, fmt: (n: number) => string, now = Date.now(), budgets: Budget[] = []): Headline[] {
   const n = rows[0]?.values.length ?? 0;
   // 金額では、サブスク（API に換えた目安で、請求されない）を大きな数字に混ぜない
   const counted = mode === "cost" ? rows.filter((r) => !r.subscription) : rows;
@@ -78,11 +106,8 @@ export function headlines(rows: UsageRow[], limits: ClaudeLimits | null, mode: U
     { label: mode === "cost" ? "今日の請求分" : "今日", value: fmt(today), sub: mode === "cost" ? "サブスクは含めない" : "トークン", ratio: null, spark: perDay.slice(-14), warn: false },
     { label: mode === "cost" ? "30日の請求分" : "30日", value: fmt(total), sub: mode === "cost" && subTotal > 0 ? `7日 ${fmt(week)} · サブスク換算 ${fmt(subTotal)} は別` : `7日で ${fmt(week)}`, ratio: null, spark: perDay, warn: false },
   ];
-  const win = (k: string) => limits?.windows.find((w) => w.key === k);
-  for (const [k, label] of [["five_hour", "Claude 5時間枠"], ["seven_day", "Claude 週の枠"]] as const) {
-    const w = win(k);
-    if (w) out.push({ label, value: `${Math.round(w.percent)}%`, sub: resetIn(w.resets_at, now) || "サブスク全体", ratio: Math.min(1, w.percent / 100), spark: null, warn: w.percent >= 75 });
-  }
+  // 残りの2枠は「枠・残高」。環境や使っている接続先で決め打ちせず、取れたものを、使い切りに近い順に並べる
+  out.push(...budgetTiles(limits, budgets, now).slice(0, 2));
   if (out.length < 4) out.push({ label: "使っているエージェント", value: String(rows.filter((r) => r.total > 0).length), sub: `全${rows.length}人のうち（30日）`, ratio: null, spark: null, warn: false });
   if (out.length < 4) out.push({ label: "セッション", value: String(rows.reduce((a, r) => a + r.sessions, 0)), sub: "30日", ratio: null, spark: null, warn: false });
   return out.slice(0, 4);

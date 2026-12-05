@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { UsageSnapshot } from "../src/shared/types";
-import { fmtTokens, fmtUsd, headlines, lastDays, usageRows } from "../src/web/usage-chart";
+import { budgetTiles, fmtTokens, fmtUsd, headlines, lastDays, usageRows } from "../src/web/usage-chart";
 
 const now = new Date(2026, 11, 6, 9, 0).getTime();
 const w = (tokens: number, cost: number, sessions = 1) => ({ tokens, cost, sessions });
@@ -64,10 +64,40 @@ describe("使用量のチャート", () => {
     const c = snap().claude;
     const limits = !("error" in c) && c.limits && !("error" in c.limits) ? c.limits : null;
     const h = headlines(usageRows(snap(), "tokens", days), limits, "tokens", fmtTokens, now);
-    expect(h.map((x) => x.label)).toEqual(["今日", "30日", "Claude 5時間枠", "Claude 週の枠"]);
+    expect(h.map((x) => x.label)).toEqual(["今日", "30日", "Claude 5時間", "Claude 週（全モデル）"]);
     expect(h[0].value).toBe("10k");
     expect(h[2]).toMatchObject({ value: "80%", warn: true, sub: "リセットまであと1時間0分" });
     expect(h[3].warn).toBe(false);
+  });
+
+  const nous = (monthly: number | null, left: number | null, total: number | null = left) => ({
+    label: "Nous", paidAccess: true, reason: null, plan: null, monthly, subscriptionRemaining: left, purchasedRemaining: null, totalRemaining: total, periodEnd: null, at: 0,
+  });
+
+  test("headlines: Claude を使わない環境では、取れた枠・残高を使い切りに近い順に出す（決め打ちしない）", () => {
+    const days = lastDays(30, now);
+    const rows = usageRows(snap(), "tokens", days);
+    const h = headlines(rows, null, "tokens", fmtTokens, now, [
+      { credits: nous(100, 70) }, // 30%
+      { credits: { ...nous(null, null, 4.5), label: "Venice" }, who: "よもすがら" }, // 残りだけ
+      { credits: { ...nous(50, 5), label: "OpenRouter" } }, // 90%
+    ]);
+    expect(h.map((x) => x.label)).toEqual(["今日", "30日", "OpenRouter の枠", "Nous の枠"]);
+    expect(h[2]).toMatchObject({ value: "90%", warn: true, sub: "$45.00 / $50.00" });
+  });
+
+  test("headlines: 枠と残高が混ざるとき、枠（使用率あり）を先に、残高は後に", () => {
+    const days = lastDays(30, now);
+    const h = headlines(usageRows(snap(), "tokens", days), null, "tokens", fmtTokens, now, [{ credits: { ...nous(null, null, 0), label: "Venice" }, who: "よもすがら" }, { credits: nous(100, 70) }]);
+    expect(h.slice(2).map((x) => x.label)).toEqual(["Nous の枠", "Venice の残高"]);
+    expect(h[3]).toMatchObject({ value: "$0.00", warn: true, sub: "よもすがら が使用" });
+  });
+
+  test("budgetTiles: Claude の枠と他の接続先の枠を同じ物差し（使用率）で比べる", () => {
+    const c = snap().claude;
+    const limits = !("error" in c) && c.limits && !("error" in c.limits) ? c.limits : null;
+    const t = budgetTiles(limits, [{ credits: nous(100, 10) }], now);
+    expect(t.map((x) => x.label)).toEqual(["Nous の枠", "Claude 5時間", "Claude 週（全モデル）"]);
   });
 
   test("headlines（金額）: サブスクの API 換算は請求分に混ぜず、別に書く", () => {
