@@ -184,4 +184,30 @@ describe("root 作業の承認（アプリ側）", () => {
     expect(seen.map((s) => s.op)).toEqual(["list", "get", "reject"]);
     expect(seen[2]).toMatchObject({ id: RID, by: `${EMAIL}（Tailscale）` });
   });
+  test("セキュリティ: 本人だけ。決まった操作だけを plasmod-rootd に渡し、指紋の返事でも承認できる", async () => {
+    const { sock, seen } = fakeRootd((r) => ({ ok: true, method: "password", passkeys: [], op: r.op }));
+    const { app, post } = await appFor(sock);
+    const by = `${EMAIL}（Tailscale）`;
+    expect((await post("/api/root/security/password", {}, { password: PW, new_password: "x".repeat(12) })).status).toBe(403);
+    expect((await post("/api/root/security/rm", ME, {})).status).toBe(404);
+    expect(seen).toEqual([]);
+    expect((await app.request("/api/root/security", { headers: ME })).status).toBe(200);
+    await post("/api/root/security/challenge", ME, {});
+    await post("/api/root/security/password", ME, { password: PW, new_password: "new-password-123" });
+    await post("/api/root/security/method", ME, { method: "passkey", password: PW });
+    await post("/api/root/security/passkey", ME, { register: { kind: "android" }, password: PW });
+    await post("/api/root/security/passkey-delete", ME, { key_id: "k1", passkey: { challenge_id: "c" } });
+    expect(seen).toEqual([
+      { op: "security", by: undefined },
+      { op: "auth_challenge", by },
+      { op: "password_change", new_password: "new-password-123", password: PW, by },
+      { op: "auth_method", method: "passkey", password: PW, by },
+      { op: "passkey_register", register: { kind: "android" }, password: PW, by },
+      { op: "passkey_delete", key_id: "k1", passkey: { challenge_id: "c" }, by },
+    ].map((x) => JSON.parse(JSON.stringify(x))));
+    const pk = { challenge_id: "c", key_id: "k", signature: "s" };
+    expect((await post(approvePath, ME, { digest: "a".repeat(64), passkey: pk })).status).toBe(200);
+    expect(seen.at(-1)).toEqual({ op: "approve", id: RID, digest: "a".repeat(64), passkey: pk, by });
+    expect((await post(approvePath, ME, { digest: "a".repeat(64), passkey: "x" })).status).toBe(400);
+  });
 });

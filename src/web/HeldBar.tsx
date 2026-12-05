@@ -2,6 +2,7 @@
 // 押すと中身（入る commit・root の手作業が要るファイル）とパスワード欄。入れると plasmod-rootd が反映し、
 // 依頼の画面（#/root/ID）で結果を見られる。反映されると帯は消え、「新しい版があります」に替わる。
 // パスワードはこの端末のメモリに一瞬あるだけ（保存しない）。照合は root 側。
+import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ing } from "./dots";
@@ -94,6 +95,7 @@ function HeldSheet({
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { method, ready } = useOwnerSecret();
   const run = async () => {
     setBusy(true);
     setError(null);
@@ -101,7 +103,7 @@ function HeldSheet({
       const r = await fetch("/api/root/deploy-held", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ commit: held.commit, password: secret }),
+        body: JSON.stringify({ commit: held.commit, ...(await ownerProof(method, secret, "root で反映する")) }),
       });
       const body = (await r.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -159,22 +161,14 @@ function HeldSheet({
           className="mt-4 flex flex-col gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (secret && !busy) void run();
+            if (ready(secret) && !busy) void run();
           }}
         >
-          <input
-            type="password"
-            autoComplete="off"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-            aria-label="パスワード"
-            placeholder="パスワード"
-            className="min-h-10 rounded-lg border border-line-2 bg-transparent px-2.5 outline-none"
-          />
+          <SecretInput value={secret} onChange={setSecret} className="min-h-10 rounded-lg border border-line-2 bg-transparent px-2.5 outline-none" />
           {error && <div className="text-orange-ink">{error}</div>}
           <button
             type="submit"
-            disabled={busy || !secret}
+            disabled={busy || !ready(secret)}
             className="min-h-10 rounded-pill bg-ink font-semibold text-ground disabled:opacity-40"
           >
             {busy ? ing("反映を始めています…") : "root で反映する"}

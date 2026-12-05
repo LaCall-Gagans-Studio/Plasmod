@@ -8,7 +8,11 @@
 守っていること:
   - 依頼の中身（スクリプト全文と添付）は受け取った時点で root 所有の場所（state/requests/ID/）にコピーし、
     title・reason・timeout・スクリプトと添付の SHA-256 を束ねた digest を取る。実行するのはそのコピーだけ。
-  - 承認は「ID + digest + パスワード」。digest が合わなければ（＝見せた内容と違えば）承認しない。
+  - 承認は「ID + digest + 本人確認」。digest が合わなければ（＝見せた内容と違えば）承認しない。
+  - 本人確認はパスワードか指紋（パスキー）。どちらを使うかは設定（auth.json の method）で、ここ（root）が決める。
+    指紋は、ブラウザなら WebAuthn、APK なら Android Keystore の鍵（指紋でしか使えない）で、ここが出した
+    1 回きりの問題（challenge）に署名してもらい、登録してある公開鍵で確かめる。秘密の鍵はサーバーに来ない。
+  - パスワードの変更・方式の切り替え・指紋の登録と削除は app.sock だけで受け、依頼（表）にはしない。値はどこにも残さない。
   - パスワードは root だけが読める scrypt のハッシュで保存し、照合はここ（root）でやる。ログにも出さない。
   - 5 回間違えたら 15 分ロック。依頼は 24 時間で失効。1 依頼は 1 回しか実行しない（再起動をまたいでも）。
   - 実行はタイムアウトつき。出力は上限つきで root 所有のログ（/var/log/plasmod-rootd/）に残す。
@@ -50,6 +54,13 @@ OUTPUT_CAP = 256 * 1024  # stdout / stderr それぞれ
 MIN_PASSWORD_LEN = 12
 MAX_PASSWORD_LEN = 1024
 SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**15, 8, 1
+CHALLENGE_TTL = 120  # 指紋の問題の有効期限（秒）。1 回使うと消える
+MAX_CHALLENGES = 64
+MAX_PASSKEYS = 10
+MAX_PASSKEY_NAME = 40
+MAX_PASSKEY_FIELD = 16 * 1024
+ANDROID_PREFIX = b"plasmod-owner-auth\x00"  # APK の鍵が署名するのは、この前置き + 問題だけ（ほかの用途の署名と混ざらない）
+METHODS = ("password", "passkey")
 
 ID_RE = re.compile(r"^[0-9]{14}-[0-9a-f]{6}$")
 DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -115,6 +126,220 @@ def write_password_file(path: str, password: str, **params):
     write_atomic(path, (hash_password(password, **params) + "\n").encode(), 0o600)
 
 
+# ---------------------------------------------------------------- 指紋（パスキー）
+
+def b64u(b: bytes) -> str:
+    return base64.urlsafe_b64encode(b).decode().rstrip("=")
+
+
+def b64u_dec(s) -> bytes:
+    if not isinstance(s, str) or len(s) > MAX_PASSKEY_FIELD:
+        raise Refuse("指紋の返事の形が違う", "bad_passkey_input")
+    try:
+        return base64.urlsafe_b64decode(s.replace("+", "-").replace("/", "_") + "=" * (-len(s) % 4))
+    except (ValueError, TypeError):
+        raise Refuse("指紋の返事の形が違う", "bad_passkey_input")
+
+
+def passkey_supported() -> bool:
+    try:
+        import cryptography.hazmat.primitives.serialization  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def verify_signature(spki: bytes, alg: int, sig: bytes, data: bytes) -> bool:
+    """登録してある公開鍵（SPKI DER）で署名を確かめる。ES256・RS256・Ed25519 だけ"""
+    try:
+        from cryptography.exceptions import InvalidSignature
+        from cryptography.hazmat.primitives import hashes
+        from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa
+        from cryptography.hazmat.primitives.serialization import load_der_public_key
+    except ImportError:
+        raise Refuse("この VPS には python3-cryptography が無いので、指紋は使えない", "passkey_unavailable")
+    try:
+        key = load_der_public_key(spki)
+        if alg == -7 and isinstance(key, ec.EllipticCurvePublicKey) and key.curve.name == "secp256r1":
+            key.verify(sig, data, ec.ECDSA(hashes.SHA256()))
+        elif alg == -257 and isinstance(key, rsa.RSAPublicKey) and key.key_size >= 2048:
+            key.verify(sig, data, padding.PKCS1v15(), hashes.SHA256())
+        elif alg == -8 and isinstance(key, ed25519.Ed25519PublicKey):
+            key.verify(sig, data)
+        else:
+            return False
+        return True
+    except (InvalidSignature, ValueError, TypeError):
+        return False
+
+
+def parse_client_data(raw: bytes, want_type: str, challenge: bytes):
+    """WebAuthn の clientDataJSON。種類・問題・https を確かめて、origin のホスト名を返す"""
+    try:
+        cd = json.loads(raw)
+    except ValueError:
+        raise Refuse("指紋の返事の形が違う", "bad_passkey_input")
+    if not isinstance(cd, dict) or cd.get("type") != want_type:
+        raise Refuse("指紋の返事の種類が違う", "bad_passkey")
+    if not isinstance(cd.get("challenge"), str) or not hmac.compare_digest(cd["challenge"].rstrip("="), b64u(challenge)):
+        raise Refuse("指紋の問題が合わない。もう一度やり直すこと", "bad_passkey")
+    if cd.get("crossOrigin") is True:
+        raise Refuse("別のページからの指紋は受けない", "bad_passkey")
+    m = re.match(r"^https://([a-z0-9.-]+)(?::[0-9]+)?$", str(cd.get("origin", "")))
+    if not m:
+        raise Refuse("指紋は https のページからだけ", "bad_passkey")
+    return m.group(1)
+
+
+def parse_auth_data(ad: bytes, rp_id: str):
+    """authenticatorData: rpId のハッシュ・本人が触れた（UP）・本人確認した（UV）を確かめ、(flags, signCount) を返す"""
+    if len(ad) < 37:
+        raise Refuse("指紋の返事の形が違う", "bad_passkey_input")
+    if not hmac.compare_digest(ad[:32], hashlib.sha256(rp_id.encode()).digest()):
+        raise Refuse("指紋の登録先（rpId）が違う", "bad_passkey")
+    flags = ad[32]
+    if not (flags & 0x01) or not (flags & 0x04):
+        raise Refuse("指紋（本人確認）が済んでいない", "bad_passkey")
+    return flags, int.from_bytes(ad[33:37], "big")
+
+
+class OwnerAuth:
+    """本人確認の設定（方式と登録した鍵）と、指紋の問題（1 回きり）。設定は root だけが読める auth.json"""
+
+    def __init__(self, cfg, clock):
+        self.cfg = cfg
+        self.clock = clock
+        self.challenges = {}
+
+    def load(self):
+        try:
+            with open(self.cfg.auth_file) as f:
+                st = json.load(f)
+        except (OSError, ValueError):
+            st = {}
+        method = st.get("method") if st.get("method") in METHODS else "password"
+        keys = [k for k in st.get("keys", []) if isinstance(k, dict) and k.get("id")]
+        return {"method": method, "keys": keys}
+
+    def save(self, st):
+        os.makedirs(os.path.dirname(self.cfg.auth_file), mode=0o700, exist_ok=True)
+        write_atomic(self.cfg.auth_file, json.dumps(st, ensure_ascii=False).encode(), 0o600)
+
+    def info(self):
+        st = self.load()
+        return {
+            "method": st["method"],
+            "password_set": os.path.exists(self.cfg.passwd_file),
+            "passkey_supported": passkey_supported(),
+            "passkeys": [
+                {k2: k.get(k2) for k2 in ("id", "kind", "name", "created_at", "last_used_at")} for k in st["keys"]
+            ],
+        }
+
+    def challenge(self):
+        t = self.clock()
+        self.challenges = {k: v for k, v in self.challenges.items() if v[1] > t}
+        if len(self.challenges) >= MAX_CHALLENGES:
+            raise Refuse("指紋の問題を出しすぎ。少し待つこと", "too_many_challenges")
+        cid = secrets.token_hex(16)
+        ch = secrets.token_bytes(32)
+        self.challenges[cid] = (ch, t + CHALLENGE_TTL)
+        st = self.load()
+        return {
+            "challenge_id": cid,
+            "challenge": b64u(ch),
+            "keys": [{"id": k["id"], "kind": k["kind"], "credential_id": k.get("credential_id")} for k in st["keys"]],
+        }
+
+    def take(self, cid):
+        """問題を取り出して消す（2 回は使えない）"""
+        v = self.challenges.pop(cid, None) if isinstance(cid, str) else None
+        if not v or v[1] <= self.clock():
+            raise Refuse("指紋の問題が古い。もう一度やり直すこと", "stale_passkey")
+        return v[0]
+
+    def verify(self, pk):
+        """指紋の返事を確かめる。合えば鍵の id を返し、使った時刻（と回数）を残す。合わなければ Refuse(bad_passkey)"""
+        if not isinstance(pk, dict):
+            raise Refuse("指紋の返事が無い", "bad_passkey_input")
+        ch = self.take(pk.get("challenge_id"))
+        st = self.load()
+        key = next((k for k in st["keys"] if k["id"] == pk.get("key_id")), None)
+        if key is None:
+            raise Refuse("登録されていない指紋の鍵", "bad_passkey")
+        sig = b64u_dec(pk.get("signature"))
+        spki = base64.b64decode(key["public_key"])
+        if key["kind"] == "android":
+            if not verify_signature(spki, key["alg"], sig, ANDROID_PREFIX + ch):
+                raise Refuse("指紋の署名が合わない", "bad_passkey")
+        else:
+            cdj = b64u_dec(pk.get("client_data"))
+            ad = b64u_dec(pk.get("authenticator_data"))
+            host = parse_client_data(cdj, "webauthn.get", ch)
+            if host != key["rp_id"]:
+                raise Refuse("指紋を使ったページの住所が、登録したときと違う", "bad_passkey")
+            _, count = parse_auth_data(ad, key["rp_id"])
+            if not verify_signature(spki, key["alg"], sig, ad + hashlib.sha256(cdj).digest()):
+                raise Refuse("指紋の署名が合わない", "bad_passkey")
+            prev = int(key.get("sign_count") or 0)
+            if (count or prev) and count <= prev:
+                raise Refuse("指紋の鍵の回数が戻っている（鍵の複製の疑い）", "bad_passkey")
+            key["sign_count"] = count
+        key["last_used_at"] = int(self.clock())
+        self.save(st)
+        return key["id"]
+
+    def register(self, req):
+        """鍵を登録する。どちらの種類も、出した問題への署名で「その鍵を持っていて、指紋を通した」ことを確かめる"""
+        if not passkey_supported():
+            raise Refuse("この VPS には python3-cryptography が無いので、指紋は使えない", "passkey_unavailable")
+        kind = req.get("kind")
+        name = req.get("name") if isinstance(req.get("name"), str) else ""
+        name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()[:MAX_PASSKEY_NAME] or ("Android" if kind == "android" else "パスキー")
+        ch = self.take(req.get("challenge_id"))
+        st = self.load()
+        if len(st["keys"]) >= MAX_PASSKEYS:
+            raise Refuse(f"登録できる鍵は {MAX_PASSKEYS} 個まで", "too_many_keys")
+        spki = b64u_dec(req.get("public_key"))
+        sig = b64u_dec(req.get("signature")) if kind == "android" else b""
+        if kind == "android":
+            alg = -7
+            if not verify_signature(spki, alg, sig, ANDROID_PREFIX + ch):
+                raise Refuse("登録する鍵の署名が合わない", "bad_passkey")
+            entry = {"kind": "android", "alg": alg}
+        elif kind == "webauthn":
+            alg = req.get("alg")
+            if alg not in (-7, -257, -8):
+                raise Refuse("この種類の鍵は使えない", "bad_passkey")
+            cred = b64u_dec(req.get("credential_id"))
+            cdj = b64u_dec(req.get("client_data"))
+            ad = b64u_dec(req.get("authenticator_data"))
+            rp_id = parse_client_data(cdj, "webauthn.create", ch)
+            flags, count = parse_auth_data(ad, rp_id)
+            if not (flags & 0x40) or len(ad) < 55:
+                raise Refuse("鍵の情報が入っていない", "bad_passkey")
+            n = int.from_bytes(ad[53:55], "big")
+            if not cred or ad[55:55 + n] != cred:
+                raise Refuse("鍵の ID が合わない", "bad_passkey")
+            if any(k.get("credential_id") == b64u(cred) for k in st["keys"]):
+                raise Refuse("その鍵はもう登録してある", "duplicate_key")
+            try:
+                from cryptography.hazmat.primitives.serialization import load_der_public_key
+                load_der_public_key(spki)
+            except (ValueError, TypeError):
+                raise Refuse("公開鍵が読めない", "bad_passkey")
+            entry = {"kind": "webauthn", "alg": alg, "rp_id": rp_id, "credential_id": b64u(cred), "sign_count": count}
+        else:
+            raise Refuse("知らない鍵の種類", "bad_passkey_input")
+        kid = hashlib.sha256(spki).hexdigest()[:16]
+        if any(k["id"] == kid for k in st["keys"]):
+            raise Refuse("その鍵はもう登録してある", "duplicate_key")
+        t = int(self.clock())
+        st["keys"].append({"id": kid, "name": name, "public_key": base64.b64encode(spki).decode(), "created_at": t, "last_used_at": None, **entry})
+        self.save(st)
+        return kid
+
+
 # ---------------------------------------------------------------- 設定
 
 class Config:
@@ -138,6 +363,9 @@ class Config:
         self.systemctl = "systemctl"
         self.journalctl = "journalctl"
         self.__dict__.update(kw)
+        # 本人確認の方式と、登録した指紋の公開鍵。パスワードのファイルと同じ場所（root だけが読める）
+        if "auth_file" not in kw:
+            self.auth_file = os.path.join(os.path.dirname(self.passwd_file), "auth.json")
 
     @classmethod
     def load(cls, path="/etc/plasmod-rootd/config"):
@@ -257,6 +485,7 @@ class Engine:
         self.exec_lock = threading.Lock()  # 実行は 1 つずつ
         self.req_dir = os.path.join(cfg.state_dir, "requests")
         self.lock_file = os.path.join(cfg.state_dir, "lock.json")
+        self.owner = OwnerAuth(cfg, clock)
         os.makedirs(self.req_dir, mode=0o700, exist_ok=True)
         os.makedirs(cfg.log_dir, mode=0o700, exist_ok=True)
         os.chmod(cfg.state_dir, 0o700)
@@ -479,18 +708,33 @@ class Engine:
             self.audit("reject", id=rid, by=by)
             return self._summary(m)
 
-    def approve(self, rid, digest, password, by):
-        with self.lock:
-            m = self._load(rid)
-            if m["status"] != "pending":
-                raise Refuse(f"もう {m['status']} になっている", "not_pending")
-            if not isinstance(digest, str) or not DIGEST_RE.match(digest) or not hmac.compare_digest(digest, m["digest"]):
-                # 画面に出した内容と違う。パスワードは見ない（失敗回数にも数えない）
-                raise Refuse("承認する内容が、依頼の内容（digest）と合わない。画面を開き直すこと", "digest_mismatch")
-            lk = self.lock_info()
-            if lk["locked_until"]:
-                raise Refuse("パスワードを間違えすぎたため、ロック中", "locked", locked_until=lk["locked_until"])
+    def check_owner(self, auth, by, rid=None):
+        """本人確認。方式（パスワード / 指紋）は auth.json で決まり、もう一方は受けない。
+        間違いは方式によらず数え、5 回で 15 分ロック。合えば失敗の数を戻す。self.lock の中で呼ぶ"""
+        if isinstance(auth, str):
+            auth = {"password": auth}
+        if not isinstance(auth, dict):
+            auth = {}
+        lk = self.lock_info()
+        if lk["locked_until"]:
+            raise Refuse("本人確認を間違えすぎたため、ロック中", "locked", locked_until=lk["locked_until"])
+        method = self.owner.load()["method"]
+        if method == "passkey":
+            if not auth.get("passkey"):
+                raise Refuse("いまの本人確認は指紋。指紋で確かめること", "use_passkey")
+            try:
+                kid = self.owner.verify(auth["passkey"])
+            except Refuse as e:
+                if e.code in ("bad_passkey_input", "stale_passkey"):
+                    raise
+                self._count_failure(rid, by, "passkey")
+                raise
+            self.audit("passkey_ok", id=rid, by=by, key=kid)
+        else:
+            password = auth.get("password")
             if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD_LEN:
+                if auth.get("passkey"):
+                    raise Refuse("いまの本人確認はパスワード", "use_password")
                 raise Refuse("パスワードを入れること", "bad_password_input")
             try:
                 with open(self.cfg.passwd_file) as f:
@@ -498,18 +742,98 @@ class Engine:
             except OSError:
                 raise Refuse("パスワードが未設定（plasmod-rootd set-password）", "no_password")
             if not check_password(stored, password):
-                failures = lk["failures"] + 1
-                if failures >= LOCK_AFTER:
-                    until = self.clock() + LOCK_SECONDS
-                    self._set_lock({"failures": 0, "locked_until": until})
-                    self.audit("password_locked", id=rid, by=by, until=int(until))
-                    self.notifier.send("パスワードを5回間違えた", "15分ロックしました。心当たりがなければ要確認です", 5, ("rotating_light",))
-                    raise Refuse("パスワードが違う。5 回間違えたので 15 分ロックした", "locked", locked_until=until)
-                self._set_lock({"failures": failures, "locked_until": 0})
-                self.audit("password_failed", id=rid, by=by, failures=failures)
-                self.notifier.send("パスワードの入力に失敗", f"{failures}/{LOCK_AFTER} 回目。心当たりがなければ要確認です", 4, ("warning",))
-                raise Refuse(f"パスワードが違う（あと {LOCK_AFTER - failures} 回でロック）", "bad_password", remaining=LOCK_AFTER - failures)
-            self._set_lock({"failures": 0, "locked_until": 0})
+                self._count_failure(rid, by, "password")
+                raise Refuse("パスワードが違う", "bad_password")  # _count_failure が先に投げる
+        self._set_lock({"failures": 0, "locked_until": 0})
+
+    def _count_failure(self, rid, by, kind):
+        lk = self.lock_info()
+        word = "指紋" if kind == "passkey" else "パスワード"
+        failures = lk["failures"] + 1
+        if failures >= LOCK_AFTER:
+            until = self.clock() + LOCK_SECONDS
+            self._set_lock({"failures": 0, "locked_until": until})
+            self.audit(f"{kind}_locked", id=rid, by=by, until=int(until))
+            self.notifier.send(f"{word}を{LOCK_AFTER}回間違えた", "15分ロックしました。心当たりがなければ要確認です", 5, ("rotating_light",))
+            raise Refuse(f"{word}が違う。{LOCK_AFTER} 回間違えたので 15 分ロックした", "locked", locked_until=until)
+        self._set_lock({"failures": failures, "locked_until": 0})
+        self.audit(f"{kind}_failed", id=rid, by=by, failures=failures)
+        self.notifier.send(f"{word}の確認に失敗", f"{failures}/{LOCK_AFTER} 回目。心当たりがなければ要確認です", 4, ("warning",))
+        raise Refuse(f"{word}が違う（あと {LOCK_AFTER - failures} 回でロック）", "bad_password" if kind == "password" else "bad_passkey", remaining=LOCK_AFTER - failures)
+
+    # ---- 本人確認の設定（app.sock だけ。依頼にはしないので、表にもエージェントにも出ない）----
+    def security_info(self):
+        with self.lock:
+            return {**self.owner.info(), "lock": self.lock_info()}
+
+    def auth_challenge(self):
+        with self.lock:
+            return self.owner.challenge()
+
+    def change_password(self, auth, new_password, by):
+        if not isinstance(new_password, str) or len(new_password) < MIN_PASSWORD_LEN or len(new_password) > MAX_PASSWORD_LEN:
+            raise Refuse(f"新しいパスワードは {MIN_PASSWORD_LEN} 文字以上", "bad_new_password")
+        with self.lock:
+            self.check_owner(auth, by)
+            write_password_file(self.cfg.passwd_file, new_password)
+            self.audit("password_changed", by=by)
+        self.notifier.send("パスワードを変更しました", "心当たりがなければ要確認です", 4, ("lock",), "/#/settings?tab=security")
+        return self.security_info()
+
+    def register_passkey(self, auth, reg, by):
+        if not isinstance(reg, dict):
+            raise Refuse("登録の中身が無い", "bad_passkey_input")
+        with self.lock:
+            self.check_owner(auth, by)
+            kid = self.owner.register(reg)
+            self.audit("passkey_registered", by=by, key=kid, kind=reg.get("kind"))
+        self.notifier.send("指紋の鍵を登録しました", "心当たりがなければ要確認です", 4, ("lock",), "/#/settings?tab=security")
+        return {**self.security_info(), "registered": kid}
+
+    def delete_passkey(self, auth, kid, by):
+        with self.lock:
+            st = self.owner.load()
+            if not any(k["id"] == kid for k in st["keys"]):
+                raise Refuse("その鍵は無い", "not_found")
+            if st["method"] == "passkey" and len(st["keys"]) <= 1:
+                raise Refuse("本人確認が指紋のあいだは、最後の鍵は消せない。先にパスワードに切り替えること", "last_key")
+            self.check_owner(auth, by)
+            st = self.owner.load()  # 確認で last_used_at が変わっている
+            st["keys"] = [k for k in st["keys"] if k["id"] != kid]
+            self.owner.save(st)
+            self.audit("passkey_deleted", by=by, key=kid)
+        return self.security_info()
+
+    def set_method(self, auth, method, by):
+        if method not in METHODS:
+            raise Refuse("方式は password か passkey", "bad_arg")
+        with self.lock:
+            st = self.owner.load()
+            if method == "passkey":
+                if not st["keys"]:
+                    raise Refuse("先に指紋を登録すること", "no_passkey")
+                if not passkey_supported():
+                    raise Refuse("この VPS には python3-cryptography が無いので、指紋は使えない", "passkey_unavailable")
+            if method == "password" and not os.path.exists(self.cfg.passwd_file):
+                raise Refuse("パスワードが未設定（plasmod-rootd set-password）", "no_password")
+            if st["method"] != method:
+                self.check_owner(auth, by)
+                st = self.owner.load()
+                st["method"] = method
+                self.owner.save(st)
+                self.audit("auth_method", by=by, method=method)
+                self.notifier.send("本人確認の方式を変えました", "指紋" if method == "passkey" else "パスワード", 4, ("lock",), "/#/settings?tab=security")
+        return self.security_info()
+
+    def approve(self, rid, digest, auth, by):
+        with self.lock:
+            m = self._load(rid)
+            if m["status"] != "pending":
+                raise Refuse(f"もう {m['status']} になっている", "not_pending")
+            if not isinstance(digest, str) or not DIGEST_RE.match(digest) or not hmac.compare_digest(digest, m["digest"]):
+                # 画面に出した内容と違う。本人確認は見ない（失敗回数にも数えない）
+                raise Refuse("承認する内容が、依頼の内容（digest）と合わない。画面を開き直すこと", "digest_mismatch")
+            self.check_owner(auth, by, rid)
             # 承認の直前に、保存してある中身が digest どおりか確かめる（root 所有だが念のため）
             try:
                 self._verify_integrity(m)
@@ -1362,7 +1686,7 @@ class Actions:
         r = self.engine.submit(uid, uname, req)
         return {**r, "preview": p["preview"]}
 
-    def run_for_owner(self, approver_uid, command, password, by):
+    def run_for_owner(self, approver_uid, command, auth, by):
         """アプリでオーナーが打ったコマンド: 依頼を作って、同じパスワードで承認する。
         受け口は承認の app.sock だけ（エージェントは使えない）。パスワードが違えば依頼は残さない"""
         if not isinstance(command, str) or not command.strip():
@@ -1379,12 +1703,12 @@ class Actions:
         }
         r = self.engine.submit(approver_uid, "app", req, notify=False)  # 本人がその場で承認するので知らせない
         try:
-            return {**self.engine.approve(r["id"], r["digest"], password, by), "id": r["id"]}
+            return {**self.engine.approve(r["id"], r["digest"], auth, by), "id": r["id"]}
         except Refuse:
             self.engine.reject(r["id"], by)
             raise
 
-    def nous_login_for_app(self, approver_uid, password, by):
+    def nous_login_for_app(self, approver_uid, auth, by):
         """Nous のログインを始める。受け口は承認の app.sock だけ。
         エージェントからは始められない。パスワードが違えば何もしない"""
         hh = self.cfg.hermes_home
@@ -1410,27 +1734,27 @@ class Actions:
         }
         r = self.engine.submit(approver_uid, "app", req, notify=False)
         try:
-            return {**self.engine.approve(r["id"], r["digest"], password, by), "id": r["id"]}
+            return {**self.engine.approve(r["id"], r["digest"], auth, by), "id": r["id"]}
         except Refuse:
             self.engine.reject(r["id"], by)
             raise
 
-    def mcp_toggle_for_app(self, approver_uid, profile, name, enable, password, by):
+    def mcp_toggle_for_app(self, approver_uid, profile, name, enable, auth, by):
         """MCP の有効・無効。部品の mcp.enable / mcp.disable を、同じパスワードで承認まで行う"""
         action = "mcp.enable" if enable is True else "mcp.disable"
         r = self.submit(approver_uid, "app", action, [profile, name], f"アプリの接続の画面（{str(by)[:40]}）")
         try:
-            return {**self.engine.approve(r["id"], r["digest"], password, by), "id": r["id"]}
+            return {**self.engine.approve(r["id"], r["digest"], auth, by), "id": r["id"]}
         except Refuse:
             self.engine.reject(r["id"], by)
             raise
 
-    def undo_for_app(self, approver_uid, rid, password, by):
+    def undo_for_app(self, approver_uid, rid, auth, by):
         """アプリの「元に戻す」: 依頼を作って、同じパスワードで承認する（パスワードの照合は approve と同じ）"""
         if not isinstance(rid, str) or not ID_RE.match(rid):
             raise Refuse("ID の形が違う", "bad_id")
         r = self.submit(approver_uid, "app", "undo", [rid], f"アプリの「元に戻す」（{str(by)[:40]}）")
-        return {**self.engine.approve(r["id"], r["digest"], password, by), "preview": r["preview"]}
+        return {**self.engine.approve(r["id"], r["digest"], auth, by), "preview": r["preview"]}
 
 
 # ---------------------------------------------------------------- ソケット
@@ -1466,6 +1790,8 @@ class Handlers:
             self.engine.audit("denied", role=role, uid=uid)
             return {"ok": False, "code": "forbidden", "error": "この受け口は使えない"}
         op = req.get("op")
+        auth = {"password": req.get("password"), "passkey": req.get("passkey")}
+        by = str(req.get("by", ""))
         try:
             if role == "req":
                 if op == "submit":
@@ -1486,15 +1812,27 @@ class Handlers:
                 if op == "reject":
                     return {"ok": True, **self.engine.reject(req.get("id"), str(req.get("by", "")))}
                 if op == "run":
-                    return {"ok": True, **self.actions.run_for_owner(uid, req.get("command"), req.get("password"), str(req.get("by", "")))}
+                    return {"ok": True, **self.actions.run_for_owner(uid, req.get("command"), auth, by)}
                 if op == "nous_login":
-                    return {"ok": True, **self.actions.nous_login_for_app(uid, req.get("password"), str(req.get("by", "")))}
+                    return {"ok": True, **self.actions.nous_login_for_app(uid, auth, by)}
                 if op == "mcp_toggle":
-                    return {"ok": True, **self.actions.mcp_toggle_for_app(uid, req.get("profile"), req.get("name"), req.get("enable"), req.get("password"), str(req.get("by", "")))}
+                    return {"ok": True, **self.actions.mcp_toggle_for_app(uid, req.get("profile"), req.get("name"), req.get("enable"), auth, by)}
                 if op == "undo":
-                    return {"ok": True, **self.actions.undo_for_app(uid, req.get("id"), req.get("password"), str(req.get("by", "")))}
+                    return {"ok": True, **self.actions.undo_for_app(uid, req.get("id"), auth, by)}
                 if op == "approve":
-                    return {"ok": True, **self.engine.approve(req.get("id"), req.get("digest"), req.get("password"), str(req.get("by", "")))}
+                    return {"ok": True, **self.engine.approve(req.get("id"), req.get("digest"), auth, by)}
+                if op == "security":
+                    return {"ok": True, **self.engine.security_info()}
+                if op == "auth_challenge":
+                    return {"ok": True, **self.engine.auth_challenge()}
+                if op == "password_change":
+                    return {"ok": True, **self.engine.change_password(auth, req.get("new_password"), by)}
+                if op == "passkey_register":
+                    return {"ok": True, **self.engine.register_passkey(auth, req.get("register"), by)}
+                if op == "passkey_delete":
+                    return {"ok": True, **self.engine.delete_passkey(auth, req.get("key_id"), by)}
+                if op == "auth_method":
+                    return {"ok": True, **self.engine.set_method(auth, req.get("method"), by)}
             return {"ok": False, "code": "bad_op", "error": "知らない操作"}
         except Refuse as e:
             return {"ok": False, "code": e.code, "error": str(e), **e.extra}
@@ -1586,6 +1924,21 @@ def set_password(cfg: Config):
     print("パスワードを設定した（%s）。ロックも解除した。" % cfg.passwd_file)
 
 
+def set_method_cli(cfg: Config, method):
+    """端末（root）からの非常口: 指紋の端末をなくしたときにパスワードへ戻す"""
+    if os.geteuid() != 0:
+        raise SystemExit("root で実行すること")
+    if method not in METHODS:
+        raise SystemExit("usage: plasmod-rootd set-method password|passkey")
+    o = OwnerAuth(cfg, now)
+    st = o.load()
+    if method == "passkey" and not st["keys"]:
+        raise SystemExit("指紋の鍵が登録されていない")
+    st["method"] = method
+    o.save(st)
+    print("本人確認を %s にした（%s）" % (method, cfg.auth_file))
+
+
 def main(argv):
     cfg = Config.load(os.environ.get("PLASMOD_ROOTD_CONFIG", "/etc/plasmod-rootd/config"))
     cmd = argv[1] if len(argv) > 1 else ""
@@ -1593,12 +1946,14 @@ def main(argv):
         serve(cfg)
     elif cmd == "set-password":
         set_password(cfg)
+    elif cmd == "set-method":
+        set_method_cli(cfg, argv[2] if len(argv) > 2 else "")
     elif cmd == "list":
         engine = Engine(cfg, recover=False)  # 動いている plasmod-rootd の状態を壊さない
         for r in engine.list_for_app()["requests"][:30]:
             print(r["id"], r["status"], r.get("requester", ""), r["title"])
     else:
-        print("usage: plasmod-rootd serve | set-password | list", file=sys.stderr)
+        print("usage: plasmod-rootd serve | set-password | set-method password|passkey | list", file=sys.stderr)
         return 2
     return 0
 
