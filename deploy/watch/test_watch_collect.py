@@ -106,6 +106,26 @@ class WatchCollectTest(unittest.TestCase):
         self.assertIn("読めなかった", t)
         self.assertIn("## カンバン", t)
 
+    def test_ro_wal_in_readonly_dir(self):
+        # WAL の DB が書けない場所にあると、-shm を作れず mode=ro では開けない（ProtectHome=read-only の kanban.db）
+        d = os.path.join(self.dir, "rodir")
+        os.makedirs(d)
+        p = os.path.join(d, "w.db")
+        c = sqlite3.connect(p)
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("CREATE TABLE t (v TEXT)")
+        c.execute("INSERT INTO t VALUES ('あ')")
+        c.commit()
+        c.close()
+        for f in os.listdir(d):
+            if f != "w.db":
+                os.remove(os.path.join(d, f))
+        os.chmod(d, 0o555)
+        try:
+            self.assertEqual(self.m.ro(p).execute("SELECT v FROM t").fetchone()[0], "あ")
+        finally:
+            os.chmod(d, 0o755)
+
     def test_write(self):
         self.m.main()
         out = os.path.join(self.dir, "out")
