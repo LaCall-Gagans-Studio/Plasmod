@@ -697,6 +697,8 @@ export type SessionView =
       approval?: ApprovalPrompt;
       /** ここからは送れないセッション（カンバンなど API 以外で始まったもの。Hermes が受け付けない）。理由の文 */
       sendBlocked?: string;
+      /** 作業中に送って、順番待ちになっている発言（古い順）。今のターンが終わると1つずつ送られる */
+      queued?: string[];
     };
 
 export type OlderPage = { messages: ChatMessage[] | HermesMessage[]; cursor: HistoryCursor };

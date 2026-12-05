@@ -332,6 +332,34 @@ describe("Hermes の API サーバー", () => {
     await expect(svc.send("acct1", sid, "もう一度")).resolves.toBe(sid);
   });
 
+  test("作業中に送った発言は順番待ちになり、ターンが終わったら順に送られる", async () => {
+    const svc = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const sid = await svc.send("acct1", null, "道具を使って（1）");
+    // 作業中に2つ送る: 断らずに受け付けて、順番待ちとして見せる
+    await expect(svc.send("acct1", sid, "道具を使って（2）")).resolves.toBe(sid);
+    await expect(svc.send("acct1", sid, "追加でこれも")).resolves.toBe(sid);
+    const mid = await svc.view("acct1", sid);
+    expect(mid.kind === "chat" && mid.working).toBe(true);
+    expect(mid.kind === "chat" && mid.queued).toEqual(["道具を使って（2）", "追加でこれも"]);
+    // 1つずつ送られて、最後は空になる
+    for (let i = 0; i < 200; i++) {
+      const v = await svc.view("acct1", sid);
+      if (v.kind === "chat" && !v.working && !v.queued) break;
+      await Bun.sleep(10);
+    }
+    const end = await svc.view("acct1", sid);
+    expect(end.kind === "chat" && end.queued).toBeUndefined();
+    const users = end.kind === "chat" ? end.messages.filter((m) => m.role === "user").map((m) => m.text) : [];
+    expect(users).toEqual(["道具を使って（1）", "道具を使って（2）", "追加でこれも"]);
+  });
+
+  test("順番待ちは10件まで。超えたら断る", async () => {
+    const svc = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const sid = await svc.send("acct1", null, "道具を使って（上限）");
+    for (let i = 0; i < 10; i++) await svc.send("acct1", sid, `待ち${i}`);
+    await expect(svc.send("acct1", sid, "あふれる")).rejects.toThrow("順番待ちがいっぱい");
+  });
+
   test("カンバンなど API 以外で始まったセッションは、送信欄を止める理由を返し、送らずに断る（#99）", async () => {
     sessions.push({ id: "kb1", title: "メール返信", updated_at: 1_700_000_200, source: "kanban" });
     messages.kb1 = [{ role: "user", content: "カードの指示" }];

@@ -197,6 +197,9 @@ function streamError(data: Record<string, unknown>): string {
 /** 送ったあと、Hermes が受け付けたか（最初のイベント）をこの時間だけ待つ。断られるときはすぐ error が来る */
 const ACCEPT_WAIT_MS = 3000;
 
+/** 作業中に順番待ちにできる発言の数（セッションごと） */
+const QUEUE_MAX = 10;
+
 interface LiveTurn {
   input: string;
   text: string;
@@ -604,7 +607,8 @@ export class HermesRuntime implements AgentRuntime {
     }
     const approval = this.pendingApprovals().find((a) => a.agent === agent && a.session === id);
     const card = approval && hermesApprovalCard(approval);
-    return { kind: "chat", messages, alive: true, working: !approval && (live?.status === "running" || (!live && busy)), error: live?.error, ...(cursor ? { cursor } : {}), ...(card ? { approval: { key: card.key, title: card.title, body: card.body } } : {}), ...(blocked ? { sendBlocked: blocked } : {}) };
+    const queued = this.queues.get(`${agent}:${id}`)?.map((b) => extractMedia(b).text);
+    return { kind: "chat", messages, alive: true, working: !approval && (live?.status === "running" || (!live && busy)), error: live?.error, ...(cursor ? { cursor } : {}), ...(card ? { approval: { key: card.key, title: card.title, body: card.body } } : {}), ...(blocked ? { sendBlocked: blocked } : {}), ...(queued?.length ? { queued } : {}) };
     }
 
   async transcript(agent: string, id: string): Promise<string> {
@@ -634,7 +638,41 @@ export class HermesRuntime implements AgentRuntime {
     }
     const sid = id ?? (await api.create(body.split("\n")[0].slice(0, 60)));
     const key = `${agent}:${sid}`;
-    if (this.live.get(key)?.status === "running") throw new Error("前のターンがまだ終わっていない");
+    // 作業中に届いた発言は順番待ちにして、今のターンが終わったら1つずつ送る（Hermes の /busy queue と同じ動き）
+    if (this.live.get(key)?.status === "running") {
+      const q = this.queues.get(key) ?? [];
+      if (q.length >= QUEUE_MAX) throw new Error(`順番待ちがいっぱい（${QUEUE_MAX}件）。今のターンが終わるのを待ってから送ってください`);
+      q.push(body);
+      this.queues.set(key, q);
+      this.onChange();
+      return sid;
+    }
+    const refused = await this.start(agent, sid, body);
+    if (refused !== null) throw new Error(refused);
+    return sid;
+  }
+
+  /** 順番待ちの発言（セッションごと）。サーバーを再起動すると消える */
+  private queues = new Map<string, string[]>();
+
+  /** 順番待ちの次を送る。断られたら知らせて、さらに次へ */
+  private drain(agent: string, sid: string) {
+    const key = `${agent}:${sid}`;
+    const q = this.queues.get(key);
+    const next = q?.shift();
+    if (q && !q.length) this.queues.delete(key);
+    if (next === undefined) return;
+    void this.start(agent, sid, next).then((refused) => {
+      if (refused === null) return;
+      this.reply(agent, sid, `⚠ 順番待ちの発言を送れなかった: ${refused}`.slice(0, 300));
+      this.drain(agent, sid);
+    });
+  }
+
+  /** ターンを始める。Hermes が受け付けたら null、断ったらその理由 */
+  private async start(agent: string, sid: string, body: string): Promise<string | null> {
+    const api = this.api(agent);
+    const key = `${agent}:${sid}`;
     const turn: LiveTurn = { input: body, text: "", tools: [], status: "running", at: Date.now() };
     this.live.set(key, turn);
     // Hermes が受け付けたか。最初のイベントで決まる（断るときは最初に error が来る）。来なければ ACCEPT_WAIT_MS で受け付けたとみなす
@@ -684,15 +722,17 @@ export class HermesRuntime implements AgentRuntime {
         if (!accepted) return;
         if (turn.status === "failed") this.reply(agent, sid, `⚠ うまくいかなかった: ${turn.error ?? ""}`);
         else if (turn.text.trim()) this.reply(agent, sid, extractMedia(turn.text).text);
+        // 終わったら順番待ちの次へ
+        this.drain(agent, sid);
       });
     const refused = await admission;
     clearTimeout(timer);
     if (refused !== null) {
       // 残しておくと view が「送った発言」として出してしまう。本文は画面の送れなかった吹き出しに残る
       if (this.live.get(key) === turn) this.live.delete(key);
-      throw new Error(refused);
+      return refused;
     }
-    return sid;
+    return null;
     }
 }
 

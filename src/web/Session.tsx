@@ -701,8 +701,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
           {current && view?.kind === "chat" && view.sendBlocked ? (
             <SendBlocked reason={view.sendBlocked} onNew={() => go(agent, "new")} />
           ) : <Composer
-            placeholder={`${NAME(snap, agent)}に頼む…`}
-            busy={view?.kind === "chat" && view.working}
+            placeholder={view?.kind === "chat" && view.working ? `作業中。送ると順番待ちになります…` : `${NAME(snap, agent)}に頼む…`}
             draftKey={`${agent}:${current ?? "new"}`}
             onSend={(t, f) => {
               void submit(agent, current, t, f).then((sid) => {

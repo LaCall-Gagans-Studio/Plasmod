@@ -117,6 +117,8 @@ export function isDelivered(o: Outgoing, view: SessionView | null, now = Date.no
   // 送信中は、送り始めの少し前より新しい記録だけを見る（前に同じ文を送っていても取り違えない）
   const since = o.at - (o.status === "sent" ? 120_000 : 10_000);
   if (view.kind === "terminal") return !!view.messages?.some((m) => m.author === "owner" && m.content.trim() === t && m.at >= since);
+  // 順番待ちに入った発言は、画面が「順番待ち」として出すので、ここでは出さない
+  if (o.status === "sent" && view.queued?.some((q) => q.trim().startsWith(t))) return true;
   // Hermes の履歴には時刻が無いことがあるので、送信中は最後の自分の発言だけを見る
   if (o.status === "sending") return view.messages.findLast((m) => m.role === "user" && !m.notice)?.text.trim().startsWith(t) ?? false;
   return view.messages.some((m) => m.role === "user" && !m.notice && m.text.trim().startsWith(t));
