@@ -12,14 +12,17 @@
 
 場所はテストのために環境変数で変えられる（WATCH_*）。
 """
+import atexit
 import datetime
 import glob
 import json
 import os
 import re
+import shutil
 import sqlite3
 import statistics
 import subprocess
+import tempfile
 import time
 import urllib.request
 
@@ -81,7 +84,19 @@ def stats(vals):
 
 
 def ro(path):
-    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    """読み取り専用で開く。WAL の DB は -shm を作れないと開けない（ProtectHome=read-only の下の kanban.db など）。
+    そのときは -wal ごと一時フォルダに写して、写しを開く"""
+    try:
+        c = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+        c.execute("SELECT 1 FROM sqlite_master LIMIT 1")
+    except sqlite3.OperationalError:
+        tmp = tempfile.mkdtemp(prefix="watch-db-")
+        atexit.register(shutil.rmtree, tmp, True)
+        copy = os.path.join(tmp, os.path.basename(path))
+        shutil.copyfile(path, copy)
+        if os.path.exists(path + "-wal"):
+            shutil.copyfile(path + "-wal", copy + "-wal")
+        c = sqlite3.connect(copy, timeout=5)
     c.row_factory = sqlite3.Row
     return c
 
