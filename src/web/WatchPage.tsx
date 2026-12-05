@@ -6,6 +6,9 @@ import { remember, useAgents } from "./session-data";
 import { Avatar, Page, ago, profileOf } from "./ui";
 import { Skeleton } from "./loading";
 
+/** PC の幅（一覧と全文を左右に並べる） */
+const isWide = () => matchMedia("(min-width: 1024px)").matches;
+
 type Late = { agent: string; name: string; reason: string };
 
 /** 報告を引用した書きかけを置いて、そのエージェントとの新しいセッションを開く（送るのはオーナー） */
@@ -44,6 +47,18 @@ export function WatchPage({ snap }: { snap: Snapshot | null }) {
   const rank = (id: string) => (order.includes(id) ? order.indexOf(id) : order.length);
   const who_ = [...new Set((data?.reports ?? []).map((r) => r.agent))].sort((a, b) => rank(a) - rank(b));
   const list = (data?.reports ?? []).filter((r) => !who || r.agent === who);
+  /** PC の右の欄で読む報告（開いているもの。無ければ一覧の先頭） */
+  const reading = list.find((r) => `${r.agent}:${r.at}` === open) ?? list[0] ?? null;
+  const body = (r: WatchReport, p: ReturnType<typeof profileOf> | null) => (
+    <>
+      <RichText text={r.text} />
+      {chat.has(r.agent) && (
+        <button onClick={() => talkAbout(r)} className="mt-3 flex min-h-10 items-center rounded-pill border border-line-2 px-4 text-[12.5px] font-semibold text-ink">
+          このことで{p?.name ?? r.agent}と話す
+        </button>
+      )}
+    </>
+  );
   return (
     <Page title="定期報告" current="#/">
       <div className="flex gap-1.5 overflow-x-auto px-4 pt-2.5">
@@ -51,6 +66,8 @@ export function WatchPage({ snap }: { snap: Snapshot | null }) {
           <button key={x.id ?? "all"} onClick={() => setWho(x.id)} className={`min-h-9 flex-none rounded-pill px-3.5 text-xs ${who === x.id ? "bg-ink font-bold text-paper" : "border border-line-2 text-ink-2"}`}>{x.name}</button>
         ))}
       </div>
+      {/* PC: 左に一覧、右に全文。スマホ・タブレットは一覧の中で開く */}
+      <div className="lg:grid lg:grid-cols-[minmax(320px,420px)_1fr] lg:gap-4">
       <div className="flex flex-col gap-2.5 px-4 pb-6 pt-3">
         {!data && <Skeleton />}
         {data?.errors.map((e) => <div key={e.agent} className="rounded-xl bg-orange/10 px-3 py-2 text-xs text-orange-ink">{e.agent}: {e.error}</div>)}
@@ -62,28 +79,37 @@ export function WatchPage({ snap }: { snap: Snapshot | null }) {
           const k = `${r.agent}:${r.at}`;
           const p = snap ? profileOf(snap.agents, r.agent) : null;
           const isOpen = open === k;
+          const isReading = reading === r;
           return (
-            <div key={k} className={`overflow-hidden rounded-xl border bg-panel ${isOpen ? "border-lime-line" : "border-line"}`}>
-              <button onClick={() => setOpen(isOpen ? null : k)} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left">
+            <div key={k} className={`overflow-hidden rounded-xl border bg-panel ${isOpen ? "border-lime-line" : "border-line"} ${isReading ? "lg:border-lime-line" : "lg:border-line"}`}>
+              <button onClick={() => setOpen(isOpen && !isWide() ? null : k)} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left">
                 {p && <Avatar p={p} size={32} />}
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13.5px] font-bold">{p?.name ?? r.agent}<span className="ml-1.5 text-[11px] font-normal text-mute">{r.name} · {new Date(r.at).toLocaleDateString("ja-JP", { month: "numeric", day: "numeric" })}（{ago(r.at)}）</span></span>
-                  {!isOpen && <span className={`line-clamp-2 text-[12px] leading-snug ${r.ok ? "text-ink-2" : "text-orange-ink"}`}>{r.ok ? plainSummary(r.text, 140) : "実行に失敗した"}</span>}
+                  {(!isOpen || isWide()) && <span className={`line-clamp-2 text-[12px] leading-snug ${r.ok ? "text-ink-2" : "text-orange-ink"}`}>{r.ok ? plainSummary(r.text, 140) : "実行に失敗した"}</span>}
                 </span>
               </button>
               {isOpen && (
-                <div className="border-t border-line px-3.5 py-3 text-[13.5px] leading-7 text-ink-2">
-                  <RichText text={r.text} />
-                  {chat.has(r.agent) && (
-                    <button onClick={() => talkAbout(r)} className="mt-3 flex min-h-10 items-center rounded-pill border border-line-2 px-4 text-[12.5px] font-semibold text-ink">
-                      このことで{p?.name ?? r.agent}と話す
-                    </button>
-                  )}
+                <div className="border-t border-line px-3.5 py-3 text-[13.5px] leading-7 text-ink-2 lg:hidden">
+                  {body(r, p)}
                 </div>
               )}
             </div>
           );
         })}
+      </div>
+      {reading && (
+        <article className="sticky top-0 hidden max-h-full self-start overflow-y-auto px-4 pb-6 pt-3 lg:block">
+          <div className="rounded-xl border border-line bg-panel px-6 py-5">
+            <div className="mb-3 flex items-center gap-2.5 border-b border-line pb-3">
+              {snap && <Avatar p={profileOf(snap.agents, reading.agent)} size={32} />}
+              <span className="text-[15px] font-bold">{snap ? profileOf(snap.agents, reading.agent).name : reading.agent}</span>
+              <span className="text-[12px] text-mute">{reading.name} · {new Date(reading.at).toLocaleString("ja-JP", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })}（{ago(reading.at)}）</span>
+            </div>
+            <div className={`max-w-[760px] text-[14px] leading-7 ${reading.ok ? "text-ink-2" : "text-orange-ink"}`}>{reading.ok ? body(reading, snap ? profileOf(snap.agents, reading.agent) : null) : "実行に失敗した"}</div>
+          </div>
+        </article>
+      )}
       </div>
     </Page>
   );
