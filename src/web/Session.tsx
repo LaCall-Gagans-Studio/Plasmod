@@ -7,7 +7,7 @@ import { PinMark, SessionRow } from "./sessionmenu";
 import { Avatar, Icon, ago, profileOf } from "./ui";
 import { Sheet, SheetCard } from "./sheet";
 import type { AgentProfile, SessionInfo } from "../shared/types";
-import { DEFAULT_TEAM, DEFAULT_TEAMS, teamOfProfile } from "../shared/types";
+import { DEFAULT_TEAM, DEFAULT_TEAMS, offlineAgents, teamOfProfile } from "../shared/types";
 import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, useHideCron, useSessions, useView, useCredits, useOlder, NAME, LAST_AGENT, lastSessionKey, recall, remember, useChatUnread, CHAT_TEAM } from "./session-data";
 import { CreditsLine, ViewBody } from "./SessionBody";
 import { Composer } from "./Composer";
@@ -187,7 +187,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
   const team = liveTeams.some((t) => t.id === teamPick) ? teamPick : (liveTeams[0]?.id ?? DEFAULT_TEAM);
   const agents = all.filter((a) => teamOf(a.id) === team);
   /** チームにはいるが、チャットの接続先に無い人（Hermes のプロファイルに API_SERVER_KEY が無いなど） */
-  const offline = snap && list.state === "ok" ? snap.agents.filter((p) => teamOf(p.id) === team && !all.some((a) => a.id === p.id)) : [];
+  const offline = snap && list.state === "ok" ? offlineAgents(snap.agents, all.map((a) => a.id)).filter((p) => teamOf(p.id) === team) : [];
   const [agent, setAgentState] = useState<string | null>(null);
   const agentRef = useRef(agent);
   agentRef.current = agent;

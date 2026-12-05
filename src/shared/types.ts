@@ -325,6 +325,21 @@ export function findProfile<T extends AgentProfile>(profiles: T[], id: string): 
   return profiles.find((p) => p.id.toLowerCase() === k || (p.aliases ?? []).some((a) => a.toLowerCase() === k));
 }
 
+/**
+ * チャットにつながっていないエージェント。カンバンの担当名（例: tsumugi）が、つながっている
+ * エージェント（例: dev）の別名なら、同じ人なので未接続には数えない
+ */
+export function offlineAgents<T extends AgentProfile>(nodes: T[], liveIds: string[]): T[] {
+  const live = new Set(liveIds.map((id) => id.toLowerCase()));
+  const aliasOfLive = new Set(
+    nodes.filter((n) => live.has(n.id.toLowerCase())).flatMap((n) => (n.aliases ?? []).map((a) => a.toLowerCase())),
+  );
+  return nodes.filter((n) => {
+    const id = n.id.toLowerCase();
+    return !live.has(id) && !aliasOfLive.has(id);
+  });
+}
+
 export type AgentState = "running" | "blocked" | "idle";
 
 export interface AgentNode extends AgentProfile {
