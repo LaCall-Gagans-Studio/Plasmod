@@ -20,6 +20,8 @@
   credits                    Nous のクレジット（月の枠・残り・有料モデルが使えるか）。金額と状態だけで、アカウントの情報は出さない
   models                     プロファイルごとの今のモデルと、選べるモデル（/etc/plasmod-models.json）
   set-model PROFILE INDEX    選べるモデルの INDEX 番目に切り替える（許可リストの外は選べない）
+  set-effort PROFILE LEVEL   考える深さ（agent.reasoning_effort）を変える: none low medium high xhigh max
+  set-sub-model PROFILE MODEL  サブスクの接続先（claude-subscription-directsdk）のまま、モデルだけ替える（opus sonnet haiku）
   fs-list PATH / fs-read PATH  ~/.hermes の中を見る（.env・auth・DB・鍵などは見せない）
   task ID                    カードの詳細（本文・コメント・イベント・実行・親子・添付の一覧）。JSON
   agents                     プロファイルごとの人格（SOUL.md）・スキルの一覧・設定ファイルの場所・モデル。JSON
@@ -239,6 +241,17 @@ def endpoints():
     print(json.dumps(out))
 
 
+def cfg_provider(home):
+    """config.yaml に書いてある接続先だけ（hermes は起動しない。分からなければ None）"""
+    try:
+        import yaml
+        with open(os.path.join(home, "config.yaml"), encoding="utf-8") as f:
+            m = (yaml.safe_load(f) or {}).get("model")
+        return str(m["provider"]) if isinstance(m, dict) and m.get("provider") else None
+    except Exception:
+        return None
+
+
 def usage():
     now = time.time()
     res = {}
@@ -257,8 +270,14 @@ def usage():
                 "SELECT COALESCE(model, '?') AS model, SUM(input_tokens + output_tokens) AS tokens, "
                 "SUM(COALESCE(actual_cost_usd, estimated_cost_usd, 0)) AS cost FROM sessions "
                 "WHERE started_at >= ? GROUP BY model ORDER BY tokens DESC LIMIT 5", (now - 30 * 86400,))]
+            # 日ごと（使用量のグラフ用。日はこの機械の地方時）
+            daily = [{"day": r[0], "tokens": r[1] or 0, "cost": round(r[2] or 0, 4)} for r in c.execute(
+                "SELECT date(started_at, 'unixepoch', 'localtime') AS day, "
+                "SUM(input_tokens + output_tokens + COALESCE(cache_write_tokens, 0)), "
+                "SUM(COALESCE(actual_cost_usd, estimated_cost_usd, 0)) FROM sessions "
+                "WHERE started_at >= ? GROUP BY day ORDER BY day", (now - 30 * 86400,))]
             c.close()
-            res[name] = {**win, "models": models}
+            res[name] = {**win, "models": models, "daily": daily, "provider": cfg_provider(home)}
         except sqlite3.Error as e:
             res[name] = {"error": str(e)[:200]}
     print(json.dumps(res, ensure_ascii=False))
@@ -554,12 +573,51 @@ def model_of(name, home):
         return {"provider": None, "model": None}
 
 
+EFFORT_CHOICES = ("none", "low", "medium", "high", "xhigh", "max")
+
+
+def effort_of(home):
+    """いまの考える深さ（agent.reasoning_effort）。書いていなければ None（Hermes の既定）"""
+    try:
+        import yaml
+        with open(os.path.join(home, "config.yaml"), encoding="utf-8") as f:
+            v = ((yaml.safe_load(f) or {}).get("agent") or {}).get("reasoning_effort")
+        return str(v) if v else None
+    except Exception:
+        return None
+
+
 def models():
     choices = model_choices()
     out = {}
     for name, home in profiles().items():
-        out[name] = {"current": model_of(name, home), "choices": choices.get(name, [])}
+        out[name] = {"current": model_of(name, home), "choices": choices.get(name, []), "effort": effort_of(home)}
     print(json.dumps(out, ensure_ascii=False))
+
+
+# サブスクの接続先の中だけで替えられるモデル（接続先は変えない。月額の中なので許可リストに書かなくてよい）
+SUBSCRIPTION_MODELS = {"claude-subscription-directsdk-experimental": ("opus", "sonnet", "haiku")}
+
+
+def set_sub_model(profile, model):
+    homes = profiles()
+    if profile not in homes:
+        die(f"知らないプロファイル: {profile!r}")
+    provider = model_of(profile, homes[profile]).get("provider")
+    if model not in SUBSCRIPTION_MODELS.get(provider or "", ()):
+        die("この接続先では選べないモデル")
+    hermes_cfg(profile, "set", "model.default", model)
+    print(json.dumps({"profile": profile, "provider": provider, "model": model}, ensure_ascii=False))
+
+
+def set_effort(profile, level):
+    """考える深さを変える。決まった値だけ（モデルと違って候補の許可リストは要らない: 料金の上限は変わらないため）"""
+    if profile not in profiles():
+        die(f"知らないプロファイル: {profile!r}")
+    if level not in EFFORT_CHOICES:
+        die("選べない深さ")
+    hermes_cfg(profile, "set", "agent.reasoning_effort", level)
+    print(json.dumps({"profile": profile, "effort": level}, ensure_ascii=False))
 
 
 def set_model(profile, index):
@@ -1019,6 +1077,10 @@ def main(argv):
         models()
     elif op == "set-model" and len(rest) == 2:
         set_model(rest[0], rest[1])
+    elif op == "set-effort" and len(rest) == 2:
+        set_effort(rest[0], rest[1])
+    elif op == "set-sub-model" and len(rest) == 2:
+        set_sub_model(rest[0], rest[1])
     elif op == "fs-list" and len(rest) == 1:
         fs_list(rest[0])
     elif op == "fs-read" and len(rest) == 1:

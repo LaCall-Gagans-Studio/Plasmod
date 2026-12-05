@@ -52,6 +52,16 @@ export function systemRoutes({ app, system, connections }: RouteContext) {
       return sysFail(c, e);
     }
   });
+  app.post("/api/system/effort", async (c) => {
+    const body = await c.req.json<{ key?: string; effort?: string }>().catch(() => ({}) as { key?: string; effort?: string });
+    try {
+      if (!system) throw new Error("システムは使えない");
+      await system.setEffort(String(body.key ?? ""), String(body.effort ?? ""));
+      return c.json({ ok: true, models: await system.models() });
+    } catch (e) {
+      return sysFail(c, e);
+    }
+  });
   app.get("/api/system/fs/:root", async (c) => {
     try {
       if (!system) throw new Error("システムは使えない");

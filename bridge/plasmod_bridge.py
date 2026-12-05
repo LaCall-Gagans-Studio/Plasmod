@@ -8,6 +8,7 @@
 - 15分何もなければセッションを止める。同時に起動しておくのは MAX_ALIVE まで
 """
 import asyncio
+import contextlib
 import json
 import os
 import pwd
@@ -158,6 +159,9 @@ class Bridge:
         model = read_model("chat")
         if model:
             flag += ["--model", model]
+        effort = read_effort("chat")
+        if effort:
+            flag += ["--effort", effort]
         cmd = " ".join(shlex.quote(x) for x in (
             ["env", f"BRIDGE_THREAD={tid}", f"BRIDGE_BRIDGE_SOCK={SOCK}", CLAUDE] + flag +
             ["--remote-control", title, "--dangerously-load-development-channels", "server:thread"]))
@@ -408,7 +412,20 @@ class Bridge:
         if t == "auth_status":
             return {"claude": await asyncio.to_thread(claude_auth_status)}
         if t == "get_models":
-            return {"models": {k: read_model(k) for k in MODEL_FILES}, "choices": MODEL_CHOICES}
+            return {"models": {k: read_model(k) for k in MODEL_FILES}, "choices": MODEL_CHOICES,
+                    "efforts": {k: read_effort(k) for k in EFFORT_FILES}, "effort_choices": EFFORT_CHOICES}
+        if t == "set_effort":
+            target, effort = str(m.get("target")), str(m.get("effort") or "")
+            if target not in EFFORT_FILES or (effort and effort not in EFFORT_CHOICES):
+                raise ValueError(f"選べない深さ: {target} {effort}")
+            if effort:
+                with open(EFFORT_FILES[target], "w") as f:
+                    f.write(effort + "\n")
+            else:
+                with contextlib.suppress(FileNotFoundError):
+                    os.remove(EFFORT_FILES[target])
+            log("effort", target, effort or "default")
+            return {"efforts": {k: read_effort(k) for k in EFFORT_FILES}}
         if t == "set_model":
             target, model = str(m.get("target")), str(m.get("model"))
             if target not in MODEL_FILES or model not in MODEL_CHOICES:
@@ -462,7 +479,7 @@ class Bridge:
                     tid, rid = str(m.get("thread")), str(m.get("request_id"))
                     if (tid, rid) in self.pending_perms:
                         await self.send_verdict(tid, rid, m["behavior"])
-                elif m.get("type") in ("list_sessions", "pane", "send", "stop", "usage", "auth_status", "get_models", "set_model", "fs_list", "fs_read", "history", "file"):
+                elif m.get("type") in ("list_sessions", "pane", "send", "stop", "usage", "auth_status", "get_models", "set_model", "set_effort", "fs_list", "fs_read", "history", "file"):
                     try:
                         res = await self.app_request(m)
                         res.update({"type": "result", "id": m.get("id"), "ok": True})
@@ -557,12 +574,23 @@ def media_file(tid, msg_id, i):
 # ---------- Plasmod: モデル・使用量・ファイル ----------
 MODEL_FILES = {"chat": os.path.join(STATE_DIR, "model-chat"), "worker": os.path.join(STATE_DIR, "model-worker")}
 MODEL_CHOICES = ["opus", "sonnet"]          # Claude のサブスクで使うもの。これ以外は選ばせない
+# 考える深さ（claude --effort）。空なら Claude Code の既定
+EFFORT_FILES = {"chat": os.path.join(STATE_DIR, "effort-chat"), "worker": os.path.join(STATE_DIR, "effort-worker")}
+EFFORT_CHOICES = ["low", "medium", "high", "xhigh", "max"]
 
 
 def read_model(target):
     try:
         v = open(MODEL_FILES[target]).read().strip()
         return v if v in MODEL_CHOICES else None
+    except OSError:
+        return None
+
+
+def read_effort(target):
+    try:
+        v = open(EFFORT_FILES[target]).read().strip()
+        return v if v in EFFORT_CHOICES else None
     except OSError:
         return None
 
@@ -687,12 +715,15 @@ def claude_usage(now=None):
     import glob
     from datetime import datetime
     now = now or time.time()
-    since7, since5h = now - 7 * 86400, now - 5 * 3600
-    out = {"h5": {}, "d7": {}, "messages_h5": 0, "messages_d7": 0, "oldest_h5": None, "cost_h5": 0.0, "cost_d7": 0.0, "unpriced": []}
+    since30, since7, since5h = now - 30 * 86400, now - 7 * 86400, now - 5 * 3600
+    out = {"h5": {}, "d7": {}, "messages_h5": 0, "messages_d7": 0, "oldest_h5": None, "cost_h5": 0.0, "cost_d7": 0.0, "unpriced": [],
+           # 30日の合計と日ごと（使用量のグラフ用。日はこの機械の地方時）
+           "d30": {"tokens": 0, "cost": 0.0, "sessions": 0}, "daily": {}}
     seen = set()
+    sessions = set()
     for p in glob.glob(os.path.join(HOME, ".claude", "projects", "*", "*.jsonl")):
         try:
-            if os.path.getmtime(p) < since7:
+            if os.path.getmtime(p) < since30:
                 continue
             with open(p, encoding="utf-8", errors="replace") as f:
                 for line in f:
@@ -716,7 +747,7 @@ def claude_usage(now=None):
                         t = datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
                     except ValueError:
                         continue
-                    if t < since7:
+                    if t < since30:
                         continue
                     model = str(msg.get("model") or "?")
                     n = {k: int(u.get(k) or 0) for k in ("input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")}
@@ -727,6 +758,15 @@ def claude_usage(now=None):
                         cost = (n["input_tokens"] * price[0] + n["output_tokens"] * price[1] + n["cache_creation_input_tokens"] * price[2] + n["cache_read_input_tokens"] * price[3]) / 1e6
                     elif tok and model not in out["unpriced"] and model != "<synthetic>":
                         out["unpriced"].append(model)
+                    day = time.strftime("%Y-%m-%d", time.localtime(t))
+                    dd = out["daily"].setdefault(day, {"tokens": 0, "cost": 0.0})
+                    dd["tokens"] += tok
+                    dd["cost"] += cost
+                    out["d30"]["tokens"] += tok
+                    out["d30"]["cost"] += cost
+                    sessions.add(p)
+                    if t < since7:
+                        continue
                     out["d7"][model] = out["d7"].get(model, 0) + tok
                     out["messages_d7"] += 1
                     out["cost_d7"] += cost
@@ -738,6 +778,9 @@ def claude_usage(now=None):
         except OSError:
             continue
     out["cost_h5"], out["cost_d7"] = round(out["cost_h5"], 4), round(out["cost_d7"], 4)
+    out["d30"]["cost"] = round(out["d30"]["cost"], 4)
+    out["d30"]["sessions"] = len(sessions)
+    out["daily"] = [{"day": k, "tokens": v["tokens"], "cost": round(v["cost"], 4)} for k, v in sorted(out["daily"].items())]
     return out
 
 

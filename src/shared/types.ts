@@ -801,6 +801,16 @@ export interface ConnectionsView {
   errors: string[];
 }
 
+/** 残高という考えがない接続先（定額のサブスク） */
+export const isSubscriptionProvider = (p: string | null | undefined) => !!p && /^(claude-subscription|openai-codex)/.test(p);
+
+/** 1日ぶんの使用量（day は YYYY-MM-DD、VPS の地方時） */
+export interface UsageDay {
+  day: string;
+  tokens: number;
+  cost: number;
+}
+
 /** Claude のサブスクの枠: 5時間・週（全モデル・Opus・Sonnet など）の使用率と、リセットの時刻（epoch 秒） */
 export interface ClaudeLimits {
   windows: { key: string; label: string; percent: number; resets_at: number | null }[];
@@ -824,9 +834,12 @@ export interface UsageSnapshot {
         unpriced?: string[];
         /** サブスクの枠（/usage と同じ）。つむぎ・レキなど同じアカウントの合計。bridge が古いと無い */
         limits?: ClaudeLimits | { error: string };
+        /** 30日の合計と日ごと（グラフ用）。bridge が古いと無い */
+        d30?: UsageWindow;
+        daily?: UsageDay[];
       }
     | { error: string };
-  hermes: Record<string, { h5: UsageWindow; d7: UsageWindow; d30: UsageWindow; models: { model: string; tokens: number; cost: number }[] } | { error: string }>;
+  hermes: Record<string, { h5: UsageWindow; d7: UsageWindow; d30: UsageWindow; models: { model: string; tokens: number; cost: number }[]; daily?: UsageDay[]; provider?: string | null } | { error: string }>;
   plans: { name: string; usd: number }[];
   monthlyUsd: number;
   at: number;
@@ -857,6 +870,8 @@ export interface ModelEntry {
   current: string;
   /** current: いまのモデルと同じもの */
   choices: { id: string; label: string; note: string; current?: boolean }[];
+  /** 考える深さ（effort）。null は既定。切り替えられないものには無い */
+  effort?: { current: string | null; choices: string[] };
   error?: string;
 }
 

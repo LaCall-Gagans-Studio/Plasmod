@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
 import { isSubscriptionProvider, parsePlans, SystemService } from "../src/server/system";
-import { resetIn } from "../src/web/System";
+import { resetIn } from "../src/web/usage-chart";
 
 function fakes() {
   const bridgeCalls: Record<string, unknown>[] = [];
@@ -85,6 +85,47 @@ describe("システム", () => {
     const b = await svc.balances();
     expect(b.map((x) => x.profiles)).toEqual([["yomo"]]);
     expect(brokerCalls.filter((a) => a[0] === "balance").map((a) => a[1])).toEqual(["yomo"]);
+  });
+
+  test("サブスク（directsdk）は許可リストに無くても同じ接続先のモデルを選べ、effort も出す", async () => {
+    const calls: string[][] = [];
+    const broker = async (...args: string[]) => {
+      calls.push(args);
+      if (args[0] === "models") return JSON.stringify({ reki: { current: { provider: "claude-subscription-directsdk-experimental", model: "opus" }, choices: [], effort: "medium" }, old: { current: { provider: "nous", model: "x" }, choices: [] } });
+      return "{}";
+    };
+    const svc = new SystemService(null as never, broker, [], (id) => id);
+    const ms = await svc.models();
+    const reki = ms.find((m) => m.key === "hermes:reki")!;
+    expect(reki.choices.map((c) => [c.id, c.current])).toEqual([["sub:opus", true], ["sub:sonnet", false], ["sub:haiku", false]]);
+    expect(reki.effort).toEqual({ current: "medium", choices: ["none", "low", "medium", "high", "xhigh", "max"] });
+    expect(ms.find((m) => m.key === "hermes:old")!.effort).toBeUndefined();
+    await svc.setModel("hermes:reki", "sub:sonnet");
+    expect(calls.at(-1)).toEqual(["set-sub-model", "reki", "sonnet"]);
+    await expect(svc.setModel("hermes:reki", "sub:gpt-5")).rejects.toThrow();
+    await expect(svc.setModel("hermes:old", "sub:opus")).rejects.toThrow();
+    await svc.setEffort("hermes:reki", "high");
+    expect(calls.at(-1)).toEqual(["set-effort", "reki", "high"]);
+    await expect(svc.setEffort("hermes:reki", "ultra")).rejects.toThrow();
+    await expect(svc.setEffort("hermes:../x", "high")).rejects.toThrow();
+  });
+
+  test("開発エージェントの effort: bridge が返せば会話・カンバンそれぞれに出し、bridge に渡す", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const bridge = {
+      connected: true,
+      request: async (o: Record<string, unknown>) => {
+        sent.push(o);
+        if (o.type === "get_models") return { models: { chat: "opus", worker: null }, choices: ["opus", "sonnet"], efforts: { chat: "high", worker: null }, effort_choices: ["low", "medium", "high", "xhigh", "max"] };
+        return { efforts: {} };
+      },
+    };
+    const svc = new SystemService(bridge as never, null, [], (id) => id);
+    const ms = await svc.models();
+    expect(ms.find((m) => m.key === "dev:chat")!.effort!.current).toBe("high");
+    expect(ms.find((m) => m.key === "dev:worker")!.effort!.current).toBeNull();
+    await svc.setEffort("dev:worker", "max");
+    expect(sent.at(-1)).toEqual({ type: "set_effort", target: "worker", effort: "max" });
   });
 
   test("枠のリセット表示: 1日未満は残り時間、それ以上は日時", () => {
