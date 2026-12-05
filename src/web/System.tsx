@@ -4,7 +4,7 @@ import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
 import type { AgentInfo, FsList, FsRead, ModelEntry, NousCredits, PerfName, PerfRow, Snapshot, UsageSnapshot, VpsService, VpsStatus } from "../shared/types";
 import { OrchestrationGraph } from "./graph";
-import { type ManagedAgent, useAgentSettings, PlayerCard, ProfileEditor, TeamsEditor } from "./AgentSquad";
+import { type ManagedAgent, useAgentSettings, PlayerCard, ProfileEditor, TeamsEditor, OrderEditor } from "./AgentSquad";
 import { Connections } from "./Connections";
 import { RichText } from "./markdown";
 import { Schedules } from "./Schedules";
@@ -233,6 +233,7 @@ function Agents({ snap }: { snap: Snapshot | null }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [soulOpen, setSoulOpen] = useState<string | null>(null);
   const settings = useAgentSettings();
+  const [ordering, setOrdering] = useState(false);
   const [sheet, setSheet] = useState<{ root: "work" | "hermes"; path: string } | null>(null);
   const get = async <T,>(url: string): Promise<T> => {
     const r = await fetchRetry(url);
@@ -280,18 +281,26 @@ function Agents({ snap }: { snap: Snapshot | null }) {
       {settings.error && <div className="rounded-xl bg-orange/10 px-3 py-2 text-xs text-orange-ink lg:col-span-2">{settings.error}</div>}
       {msg && <div className={`rounded-xl px-3 py-2 text-xs lg:col-span-2 ${msg.ok ? "bg-lime-soft text-lime-ink" : "bg-orange/10 text-orange-ink"}`}>{msg.text}</div>}
       <div className="flex flex-col gap-1.5 lg:col-span-2">
-        <button
-          onClick={() => void settings.rediscover().then((ok) => ok && reload())}
-          disabled={settings.scan.state === "busy"}
-          className="min-h-10 self-start rounded-pill border border-line-2 px-4 text-[12.5px] font-semibold text-ink-2 hover:bg-chip disabled:opacity-50"
-        >
-          {settings.scan.state === "busy" ? ing("探している…") : "エージェント一覧を再検出"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => void settings.rediscover().then((ok) => ok && reload())}
+            disabled={settings.scan.state === "busy"}
+            className="min-h-10 rounded-pill border border-line-2 px-4 text-[12.5px] font-semibold text-ink-2 hover:bg-chip disabled:opacity-50"
+          >
+            {settings.scan.state === "busy" ? ing("探している…") : "エージェント一覧を再検出"}
+          </button>
+          {settings.agents && settings.agents.length > 1 && (
+            <button onClick={() => setOrdering((x) => !x)} aria-pressed={ordering} className={`min-h-10 rounded-pill border px-4 text-[12.5px] font-semibold ${ordering ? "border-ink bg-ink text-paper" : "border-line-2 text-ink-2 hover:bg-chip"}`}>
+              並べ替え
+            </button>
+          )}
+        </div>
         {settings.scan.text && (
           <div role={settings.scan.state === "error" ? "alert" : "status"} className={`rounded-xl px-3 py-2 text-xs ${settings.scan.state === "error" ? "bg-orange/10 text-orange-ink" : "bg-lime-soft text-lime-ink"}`}>{settings.scan.text}</div>
         )}
         <div className="text-[11px] leading-relaxed text-mute">一覧に出ることと、チャットがつながることは別。つながるかはセッションの画面で確かめる</div>
       </div>
+      {ordering && settings.agents && <OrderEditor agents={settings.agents} reorder={settings.reorder} onClose={() => setOrdering(false)} />}
       {settings.teams.length > 0 && <TeamsEditor teams={settings.teams} agents={settings.agents ?? []} onChange={() => void settings.loadTeams()} />}
       {players.map((p, n) => {
         const a = (list ?? []).find((i) => i.id === p.id);

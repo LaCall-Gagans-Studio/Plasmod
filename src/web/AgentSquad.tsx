@@ -104,7 +104,23 @@ export function useAgentSettings() {
     const at = ++edits.current;
     return fetch(`/api/agents-settings/${encodeURIComponent(id)}/sync-role`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force }) }).then((r) => take(r, at)).catch(fail);
   };
-  return { agents, error, patch, upload, teams, loadTeams, scan, rediscover, syncName, syncRole, save };
+  // 並べ替え。画面はすぐ入れ替え、失敗したらサーバーの並びに戻す
+  const reorder = (ids: string[]) => {
+    const at = ++edits.current;
+    setSave({ state: "saving" });
+    setAgents((cur) => cur && [...cur].sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id)));
+    return fetch("/api/agents-settings/order", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) })
+      .then(async (r) => {
+        await take(r, at);
+        done("saved");
+      })
+      .catch((e) => {
+        fail(e);
+        done("error", String(e instanceof Error ? e.message : e));
+        void fetch("/api/agents-settings").then((x) => take(x, edits.current)).catch(() => {});
+      });
+  };
+  return { agents, error, patch, upload, teams, loadTeams, scan, rediscover, syncName, syncRole, save, reorder };
 }
 
 /** 選手カードの表の面 */
@@ -386,6 +402,46 @@ export function TeamsEditor({ teams, agents, onChange }: { teams: Team[]; agents
           remove={() => void call(`/api/teams/${t.id}`, "DELETE")}
         />
       ))}
+    </section>
+  );
+}
+
+/** 並べ替え: 1行ずつ ▲▼ で動かす。ここでの順がセッション画面のタブの順になる */
+export function OrderEditor({ agents, reorder, onClose }: { agents: ManagedAgent[]; reorder: (ids: string[]) => Promise<unknown>; onClose: () => void }) {
+  const ids = agents.map((a) => a.id);
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= ids.length) return;
+    const next = [...ids];
+    [next[i], next[j]] = [next[j], next[i]];
+    void reorder(next);
+  };
+  const btn = "flex size-10 flex-none items-center justify-center rounded-full text-ink-2 hover:bg-chip disabled:opacity-25";
+  return (
+    <section aria-label="エージェントの並べ替え" className="flex flex-col gap-2 rounded-2xl border border-lime-line bg-panel p-3 lg:col-span-2">
+      <div className="flex items-center gap-2 px-1">
+        <span className="text-[12px] font-semibold text-ink-2">並べ替え</span>
+        <span className="text-[11px] text-mute">セッション画面のタブもこの順になる</span>
+        <button onClick={onClose} className="ml-auto min-h-9 rounded-pill bg-ink px-3.5 text-[12.5px] font-semibold text-paper">完了</button>
+      </div>
+      <ol className="m-0 flex list-none flex-col p-0">
+        {agents.map((a, i) => (
+          <li key={a.id} className={`flex min-h-12 items-center gap-3 border-t border-line px-1 first:border-t-0 ${a.hidden ? "opacity-50" : ""}`}>
+            <span className="w-5 flex-none text-right text-[12px] font-bold tabular-nums text-mute">{i + 1}</span>
+            <Avatar p={a} size={30} />
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[14px] font-semibold text-ink">{a.name}</span>
+              {(a.role || a.hidden) && <span className="truncate text-[11px] text-mute">{a.hidden ? "ベンチ（隠している）" : a.role}</span>}
+            </span>
+            <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={`${a.name}を上へ`} className={btn}>
+              <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+            </button>
+            <button onClick={() => move(i, 1)} disabled={i === agents.length - 1} aria-label={`${a.name}を下へ`} className={btn}>
+              <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

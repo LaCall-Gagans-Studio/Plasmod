@@ -26,13 +26,23 @@ export function generatedProfile(id: string): AgentProfile {
   return { id, name, initial: [...name][0]?.toUpperCase() ?? "?", color: COLORS[n % COLORS.length] };
 }
 
-export function mergeProfiles(base: AgentProfile[], discovered: string[], overrides: ProfileOverride[], hasDev: boolean): ManagedProfile[] {
+/** 並び（設定画面で並べ替えた id の順）。並びに無いものは元の順のまま後ろに置く */
+export function orderProfiles<T extends { id: string }>(list: T[], order: string[]): T[] {
+  if (!order.length) return list;
+  const rank = new Map(order.map((id, i) => [id, i]));
+  return list
+    .map((p, i) => ({ p, i, r: rank.get(p.id) ?? order.length }))
+    .sort((x, y) => x.r - y.r || x.i - y.i)
+    .map((x) => x.p);
+}
+
+export function mergeProfiles(base: AgentProfile[], discovered: string[], overrides: ProfileOverride[], hasDev: boolean, order: string[] = []): ManagedProfile[] {
   // bridge が無ければ Claude Code の dev は出さない。そのとき Hermes に dev があれば、Hermes のエージェントとして見つける（#28）
   const kept = base.filter((p) => p.id !== CLAUDE_AGENT || hasDev);
   const seen = new Set(kept.map((p) => p.id));
   const all: AgentProfile[] = [...kept, ...discovered.filter((id) => !seen.has(id)).map(generatedProfile)];
   const by = new Map(overrides.map((o) => [o.id, o]));
-  return all
+  return orderProfiles(all, order)
     .map((p) => {
       const o = by.get(p.id);
       if (!o) return p;
@@ -53,6 +63,7 @@ export interface RefreshResult {
 export class ProfileRegistry {
   private discovered: string[] = [];
   private base: AgentProfile[];
+  private settings: AppSettings;
 
   /** target は config.profiles。画面や通知が同じ配列を見ているので、中身を入れ替える */
   constructor(
@@ -62,6 +73,7 @@ export class ProfileRegistry {
   ) {
     this.base = [...target];
     db.exec("CREATE TABLE IF NOT EXISTS agent_overrides (id TEXT PRIMARY KEY, json TEXT NOT NULL)");
+    this.settings = new AppSettings(db);
     this.apply();
   }
 
@@ -70,9 +82,28 @@ export class ProfileRegistry {
     return rows.map((r) => ({ ...(JSON.parse(r.json) as object), id: r.id }));
   }
 
+  /** 設定画面で並べ替えた順（id の配列） */
+  order(): string[] {
+    try {
+      const v = JSON.parse(this.settings.get("agent_order") ?? "[]") as unknown;
+      return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  }
+
+  /** 並びを保存する。知らない id・重複は落とし、渡されなかったエージェントは今の順で後ろに足す */
+  setOrder(ids: string[]) {
+    const known = this.all().map((p) => p.id);
+    const picked = [...new Set(ids)].filter((id) => known.includes(id));
+    const next = [...picked, ...known.filter((id) => !picked.includes(id))];
+    this.settings.set("agent_order", JSON.stringify(next));
+    this.apply();
+  }
+
   /** 設定画面用: 隠したものも含む */
   all(): ManagedProfile[] {
-    return mergeProfiles(this.base, this.discovered, this.overrides(), this.hasDev());
+    return mergeProfiles(this.base, this.discovered, this.overrides(), this.hasDev(), this.order());
   }
 
   apply() {
