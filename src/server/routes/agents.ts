@@ -132,6 +132,16 @@ export function agentsRoutes({ app, cfg, hub, store, teams, names, roles }: Rout
     }
   });
 
+  // 並べ替え。設定の一覧・セッション画面のタブ・図など、エージェントの順はすべてこれに従う
+  app.put("/api/agents-settings/order", async (c) => {
+    if (!registry) return c.json({ ok: false, error: "使えない" }, 404);
+    const b = await c.req.json<{ ids?: unknown }>().catch(() => ({}) as { ids?: unknown });
+    if (!Array.isArray(b.ids) || !b.ids.every((x) => typeof x === "string") || b.ids.length > 200) return c.json({ ok: false, error: "ids（id の並び）が要る" }, 400);
+    registry.setOrder(b.ids as string[]);
+    hub.changed();
+    return c.json({ agents: list() });
+  });
+
   app.patch("/api/agents-settings/:id", async (c) => {
     if (!registry) return c.json({ ok: false, error: "使えない" }, 404);
     const b = await c.req.json<{ name?: unknown; color?: unknown; hidden?: unknown; avatar?: unknown; role?: unknown; team?: unknown }>().catch(() => ({}) as Record<string, unknown>);

@@ -18,6 +18,21 @@ describe("エージェントの一覧", () => {
     expect(l.map((p) => p.name)).toEqual(["デザインくん", "ハブ", "new"]);
   });
 
+  test("並べ替え: 並びの順。並びに無いものは元の順で後ろ", () => {
+    const l = mergeProfiles([P("a"), P("b")], ["a", "b", "c", "d"], [], false, ["c", "a"]);
+    expect(l.map((p) => p.id)).toEqual(["c", "a", "b", "d"]);
+  });
+
+  test("並べ替えの保存: 画面に出す一覧（target）も同じ順。知らない id・重複は落とす", () => {
+    const target = [P("default"), P("acct")];
+    const r = new ProfileRegistry(new Database(":memory:"), target, () => false);
+    r.setDiscovered(["default", "acct", "design"]);
+    r.setOrder(["design", "nope", "design", "default"]);
+    expect(r.all().map((p) => p.id)).toEqual(["design", "default", "acct"]);
+    expect(target.map((p) => p.id)).toEqual(["design", "default", "acct"]);
+    expect(r.order()).toEqual(["design", "default", "acct"]);
+  });
+
   test("開発エージェントは bridge があるときだけ", () => {
     expect(mergeProfiles([P("dev")], [], [], false)).toEqual([]);
     expect(mergeProfiles([P("dev")], [], [], true).map((p) => p.id)).toEqual(["dev"]);
