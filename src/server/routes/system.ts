@@ -1,6 +1,7 @@
 // システム（使用量・モデル・VPS・定期実行・ファイル）
 import { type Context } from "hono";
 import type { RouteContext } from "./context";
+import { isSubscriptionProvider } from "../system";
 
 export function systemRoutes({ app, system, connections }: RouteContext) {
   // ---- システム ----
@@ -30,7 +31,7 @@ export function systemRoutes({ app, system, connections }: RouteContext) {
     if (agent) {
       if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(agent)) return c.json(null);
       const provider = await system.providerOf(agent);
-      if (!provider) return c.json(null);
+      if (!provider || isSubscriptionProvider(provider)) return c.json(null);
       if (provider !== "nous") return c.json(await system.balance(agent, force));
     }
     return c.json(await system.credits(force));
@@ -46,6 +47,16 @@ export function systemRoutes({ app, system, connections }: RouteContext) {
     try {
       if (!system) throw new Error("システムは使えない");
       await system.setModel(String(body.key ?? ""), String(body.choice ?? ""));
+      return c.json({ ok: true, models: await system.models() });
+    } catch (e) {
+      return sysFail(c, e);
+    }
+  });
+  app.post("/api/system/effort", async (c) => {
+    const body = await c.req.json<{ key?: string; effort?: string }>().catch(() => ({}) as { key?: string; effort?: string });
+    try {
+      if (!system) throw new Error("システムは使えない");
+      await system.setEffort(String(body.key ?? ""), String(body.effort ?? ""));
       return c.json({ ok: true, models: await system.models() });
     } catch (e) {
       return sysFail(c, e);

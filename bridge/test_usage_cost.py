@@ -29,5 +29,10 @@ assert abs(u["cost_h5"] - 29.3) < 1e-6, u
 assert abs(u["cost_d7"] - 31.3) < 1e-6, u
 assert u["unpriced"] == ["claude-unknown-9"], u
 assert "秘密" not in json.dumps(u), u
+# 30日の合計と日ごと（グラフ用）。7日より前も入る
+assert u["d30"]["tokens"] == 3_000_000 + 1_000_000 + 15 + 1_000_000, u["d30"]
+assert u["d30"]["sessions"] == 1
+assert sum(x["tokens"] for x in u["daily"]) == u["d30"]["tokens"]
+assert [x["day"] for x in u["daily"]] == sorted(x["day"] for x in u["daily"])
 assert b.claude_price("claude-opus-4-8") == (5, 25, 6.25, 0.5) and b.claude_price("claude-sonnet-4-6")[0] == 3
 print("bridge app-usage-cost OK")

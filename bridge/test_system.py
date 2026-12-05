@@ -63,6 +63,19 @@ async def main():
         m = await ask({"type": "set_model", "id": 4, **bad})
         assert not m["ok"], m
     assert b.read_model("chat") == "opus"
+    # 考える深さ（--effort）: 選べるものだけ。空で既定に戻す
+    b.EFFORT_FILES = {"chat": os.path.join(d, "effort-chat"), "worker": os.path.join(d, "effort-worker")}
+    m = await ask({"type": "get_models", "id": 20})
+    assert m["efforts"] == {"chat": None, "worker": None} and m["effort_choices"] == ["low", "medium", "high", "xhigh", "max"], m
+    m = await ask({"type": "set_effort", "id": 21, "target": "worker", "effort": "high"})
+    assert m["ok"] and m["efforts"]["worker"] == "high", m
+    for bad in ({"target": "worker", "effort": "ultra"}, {"target": "../x", "effort": "high"}):
+        m = await ask({"type": "set_effort", "id": 22, **bad})
+        assert not m["ok"], m
+    m = await ask({"type": "set_effort", "id": 23, "target": "worker", "effort": ""})
+    assert m["ok"] and m["efforts"]["worker"] is None, m
+    m = await ask({"type": "set_effort", "id": 24, "target": "worker", "effort": ""})
+    assert m["ok"], m
     # ファイル一覧: 鍵・.env・.git は「鍵つき」で中身に入れない
     m = await ask({"type": "fs_list", "id": 5, "path": "repo"})
     items = {i["name"]: i for i in m["items"]}

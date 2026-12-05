@@ -328,6 +328,37 @@ class BrokerSystemTest(unittest.TestCase):
         self.assertEqual(u["default"]["d7"]["tokens"], 1110)
         self.assertAlmostEqual(u["default"]["d30"]["cost"], 1.5)
         self.assertEqual(u["acct1"]["d30"]["sessions"], 0)
+        # 日ごと: 30日の中の分だけ、日付順
+        self.assertEqual(sum(d["tokens"] for d in u["default"]["daily"]), 1110)
+        self.assertEqual(len(u["default"]["daily"]), 2)
+        self.assertEqual(u["acct1"]["daily"], [])
+
+    def test_set_effort_only_known_levels(self):
+        calls = []
+        broker.hermes_cfg = lambda profile, *a: calls.append((profile, a)) or ""
+        out = json.loads(run("set-effort", "acct1", "high"))
+        self.assertEqual(out, {"profile": "acct1", "effort": "high"})
+        self.assertEqual(calls, [("acct1", ("set", "agent.reasoning_effort", "high"))])
+        for bad in (("acct1", "ultra"), ("acct1", ""), ("nobody", "low"), ("acct1", "high; rm")):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                run("set-effort", *bad)
+        open(os.path.join(self.home, "profiles", "acct1", "config.yaml"), "w").write("agent:\n  reasoning_effort: low\n")
+        m = json.loads(run("models"))
+        self.assertEqual(m["acct1"]["effort"], "low")
+        self.assertIsNone(m["default"]["effort"])
+
+    def test_set_sub_model_only_inside_subscription(self):
+        calls = []
+        broker.hermes_cfg = lambda profile, *a: calls.append((profile, a)) or ""
+        open(os.path.join(self.home, "profiles", "acct1", "config.yaml"), "w").write(
+            "model:\n  default: opus\n  provider: claude-subscription-directsdk-experimental\n")
+        out = json.loads(run("set-sub-model", "acct1", "sonnet"))
+        self.assertEqual(out["model"], "sonnet")
+        self.assertEqual(calls, [("acct1", ("set", "model.default", "sonnet"))])
+        # サブスクでない接続先・知らないモデル・知らないプロファイルは断る
+        for bad in (("acct1", "gpt-5"), ("default", "sonnet"), ("nobody", "opus")):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                run("set-sub-model", *bad)
 
     def test_set_model_only_from_allow_list(self):
         calls = []

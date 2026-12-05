@@ -1,13 +1,24 @@
 // システム（TASK-165・166）: 使用量・モデルの切り替え・VPS のファイル閲覧。
 // 開発エージェント側（cc）は plasmod-bridge、Hermes 側（hermes）は仲介を通す。どちらも鍵・.env などは向こう側で拒否する。
 import type { AgentInfo, CronJob, FsList, FsRead, ModelEntry, NousCredits, Schedules, TimerInfo, UsageSnapshot, VpsStatus } from "../shared/types";
-import { CLAUDE_AGENT } from "../shared/types";
+import { CLAUDE_AGENT, isSubscriptionProvider } from "../shared/types";
 import type { BridgeClient } from "./bridge";
 import { type HostReader, readVps, realHost } from "./vps";
 import { SERIES_EVERY_MS, VpsSeries } from "./vps-series";
 import type { RawClaude, RawConnections, RawHermes } from "./connections";
 
 export type BrokerCall = (...args: string[]) => Promise<string>;
+
+/** 残高という考えがない接続先（定額のサブスク）。残高を聞いても「?」にしかならないので、残高の表示から外す */
+export { isSubscriptionProvider };
+
+/** サブスクの接続先で、許可リストに書かなくても選べるモデル（月額の中なので料金の上限は変わらない） */
+export const SUBSCRIPTION_MODELS: Record<string, string[]> = {
+  "claude-subscription-directsdk-experimental": ["opus", "sonnet", "haiku"],
+};
+
+/** Hermes の考える深さ（agent.reasoning_effort）。接続先が対応していない深さは Hermes が近いものに丸める */
+export const HERMES_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"] as const;
 
 /** systemctl を読み取りだけで呼ぶ（list-timers・show）。テストでは差し替える */
 export type SystemctlCall = (...args: string[]) => Promise<string>;
@@ -190,7 +201,7 @@ export class SystemService {
     } catch {
       return [];
     }
-    const names = Object.entries(models).filter(([, v]) => v.current?.provider && v.current.provider !== "nous").map(([k]) => k);
+    const names = Object.entries(models).filter(([, v]) => v.current?.provider && v.current.provider !== "nous" && !isSubscriptionProvider(v.current.provider)).map(([k]) => k);
     const rows = await Promise.all(names.map(async (n) => ({ n, c: await this.balance(n) })));
     const out: { profiles: string[]; credits: NousCredits }[] = [];
     for (const { n, c } of rows) {
@@ -221,9 +232,13 @@ export class SystemService {
         const cur = r.models as Record<string, string | null>;
         const choices = (r.choices as string[]) ?? [];
         const label = (m: string) => `claude · ${m}`;
+        // bridge が古いと effort を返さない。そのときは深さの切り替えを出さない
+        const efforts = r.efforts as Record<string, string | null> | undefined;
+        const effortChoices = (r.effort_choices as string[] | undefined) ?? [];
+        const effort = (t: string) => (efforts && effortChoices.length ? { effort: { current: efforts[t] ?? null, choices: effortChoices } } : {});
         out.push(
-          { key: "dev:chat", name: `${this.names(CLAUDE_AGENT)}（会話）`, current: label(cur.chat ?? "既定"), choices: choices.map((c) => ({ id: c, label: label(c), note: "Claude サブスク", current: c === cur.chat })) },
-          { key: "dev:worker", name: `${this.names(CLAUDE_AGENT)}（カンバン）`, current: label(cur.worker ?? "sonnet"), choices: choices.map((c) => ({ id: c, label: label(c), note: c === "opus" ? "枠を多く使う" : "Claude サブスク", current: c === (cur.worker ?? "sonnet") })) },
+          { key: "dev:chat", name: `${this.names(CLAUDE_AGENT)}（会話）`, current: label(cur.chat ?? "既定"), choices: choices.map((c) => ({ id: c, label: label(c), note: "Claude サブスク", current: c === cur.chat })), ...effort("chat") },
+          { key: "dev:worker", name: `${this.names(CLAUDE_AGENT)}（カンバン）`, current: label(cur.worker ?? "sonnet"), choices: choices.map((c) => ({ id: c, label: label(c), note: c === "opus" ? "枠を多く使う" : "Claude サブスク", current: c === (cur.worker ?? "sonnet") })), ...effort("worker") },
         );
       } catch (e) {
         out.push({ key: "dev:chat", name: this.names(CLAUDE_AGENT), current: "?", choices: [], error: e instanceof Error ? e.message : String(e) });
@@ -231,14 +246,24 @@ export class SystemService {
     }
     if (this.broker) {
       try {
-        const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string }[] }>;
+        const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string }[]; effort?: string | null }>;
         for (const [profile, v] of Object.entries(r)) {
           if (claude && profile === CLAUDE_AGENT) continue;
+          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? `${c.provider} · ${c.model}`, note: c.note ?? "", current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
+          // サブスク（directsdk など）は許可リストに無くても、同じ接続先のモデルを選べるようにする（料金は月額のまま）
+          if (v.current.provider && SUBSCRIPTION_MODELS[v.current.provider]) {
+            for (const m of SUBSCRIPTION_MODELS[v.current.provider]) {
+              if (v.choices.some((c) => c.provider === v.current.provider && c.model === m)) continue;
+              choices.push({ id: `sub:${m}`, label: `${v.current.provider.startsWith("claude") ? "claude" : v.current.provider} · ${m}`, note: "サブスク", current: m === v.current.model });
+            }
+          }
           out.push({
             key: `hermes:${profile}`,
             name: this.names(profile),
             current: v.current.model ? `${v.current.provider ?? "?"} · ${v.current.model}` : "?",
-            choices: v.choices.map((c, i) => ({ id: String(i), label: c.label ?? `${c.provider} · ${c.model}`, note: c.note ?? "", current: c.model === v.current.model && (c.provider ?? null) === v.current.provider })),
+            choices,
+            // 古い仲介は effort を返さない（キーが無い）。そのときは出さない
+            ...("effort" in v ? { effort: { current: v.effort ?? null, choices: [...HERMES_EFFORTS] } } : {}),
           });
         }
       } catch (e) {
@@ -377,7 +402,32 @@ export class SystemService {
       await this.broker("set-model", target, choice);
       return;
     }
+    // サブスクの接続先の中でのモデル替え（opus ⇔ sonnet など）。接続先は変えない
+    if (kind === "hermes" && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(target ?? "") && choice.startsWith("sub:")) {
+      if (!this.broker) throw new Error("仲介が設定されていない");
+      const provider = await this.providerOf(target);
+      const model = choice.slice(4);
+      if (!provider || !SUBSCRIPTION_MODELS[provider]?.includes(model)) throw new Error("切り替えられないモデル");
+      await this.broker("set-sub-model", target, model);
+      return;
+    }
     throw new Error("切り替えられないモデル");
+  }
+
+  /** 考える深さ。dev は bridge（claude --effort）、Hermes は仲介（agent.reasoning_effort）。空は既定に戻す（dev だけ） */
+  async setEffort(key: string, level: string): Promise<void> {
+    const [kind, target] = key.split(":");
+    if (kind === "dev" && (target === "chat" || target === "worker")) {
+      if (!this.bridge) throw new Error("plasmod-bridge が設定されていない");
+      await this.bridge.request({ type: "set_effort", target, effort: level });
+      return;
+    }
+    if (kind === "hermes" && /^[a-z0-9][a-z0-9_-]{0,31}$/.test(target ?? "") && (HERMES_EFFORTS as readonly string[]).includes(level)) {
+      if (!this.broker) throw new Error("仲介が設定されていない");
+      await this.broker("set-effort", target, level);
+      return;
+    }
+    throw new Error("変えられない深さ");
   }
 
   async fsList(root: string, path: string): Promise<FsList> {
