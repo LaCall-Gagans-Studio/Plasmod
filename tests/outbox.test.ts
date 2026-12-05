@@ -8,6 +8,15 @@ const terminal = (content: string, at: number): SessionView => ({
   messages: [{ id: "1", author: "owner", content, attachments: [], at }],
 });
 
+describe("順番待ちの発言", () => {
+  test("送れて順番待ちに入ったら、送信中の吹き出しは引っ込める（順番待ちとして出るので二重にしない）", () => {
+    const chat = (queued?: string[]): SessionView => ({ kind: "chat", messages: [{ role: "user", text: "前の話" }], alive: true, working: true, ...(queued ? { queued } : {}) });
+    const o = out({ at: Date.now() });
+    expect(isDelivered(o, chat(["進めて"]))).toBe(true);
+    expect(isDelivered(o, chat())).toBe(false);
+  });
+});
+
 describe("送信中の吹き出し（二重表示の判定）", () => {
   // ChatMessage.at はミリ秒（sessions.ts の toChat で直している）
   test("失敗は常に出し続ける。送信中でも、送り始めより後に同じ発言が記録されたら引っ込める", () => {

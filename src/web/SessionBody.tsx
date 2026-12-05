@@ -402,6 +402,12 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
       )}
       {sending.length > 0 && <div className="flex flex-col gap-2.5 font-sans">{sending}</div>}
       {view.approval ? <ApprovalBar a={view.approval} /> : (view.working || awaiting) && thinking}
+      {view.queued?.map((q, i) => (
+        <div key={`q${i}`} className="flex max-w-[88%] flex-col items-end gap-1 self-end md:max-w-[70%]">
+          <div className="whitespace-pre-wrap break-words rounded-2xl rounded-br-md border border-dashed border-line-2 px-3 py-2 font-sans text-[13px] leading-relaxed text-ink opacity-70"><Linkify text={q} /></div>
+          <span className="font-sans text-[10.5px] text-mute">順番待ち（今の作業が終わったら送ります）</span>
+        </div>
+      ))}
       {view.error && <div className="text-orange-ink">⚠ {view.error}</div>}
     </>,
   );
