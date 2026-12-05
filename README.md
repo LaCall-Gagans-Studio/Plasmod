@@ -116,3 +116,5 @@ bun run dev:web                                                                 
 ## ライセンス
 
 [MIT](LICENSE)
+
+レキ動作確認 2026-12-05
