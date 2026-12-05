@@ -3,6 +3,7 @@
 承認する側と依頼する側が同じ uid になってしまうので、uid の判定は Handlers に注入して確かめる。
 """
 import base64
+import hashlib
 import importlib.machinery
 import importlib.util
 import json
@@ -262,6 +263,155 @@ class Integrity(Base):
         self.engine._execute(r["id"])
         self.assertFalse(os.path.exists(self.tmp.name + "/pwned"))
         self.assertEqual(self.engine._load(r["id"])["status"], "failed")
+
+
+def _ec_key():
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.hazmat.primitives import serialization
+    k = ec.generate_private_key(ec.SECP256R1())
+    spki = k.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+    return k, spki
+
+
+def _sign(k, data):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+    return k.sign(data, ec.ECDSA(hashes.SHA256()))
+
+
+RP = "vps.example.ts.net"
+
+
+@unittest.skipUnless(g.passkey_supported(), "python3-cryptography が無い")
+class Security(Base):
+    def ch(self):
+        r = call(self.as_, {"op": "auth_challenge"})
+        self.assertTrue(r["ok"], r)
+        return r["challenge_id"], g.b64u_dec(r["challenge"])
+
+    def android_proof(self, k, kid):
+        cid, c = self.ch()
+        return {"challenge_id": cid, "key_id": kid, "signature": g.b64u(_sign(k, g.ANDROID_PREFIX + c))}
+
+    def register_android(self, k, spki, auth=None):
+        cid, c = self.ch()
+        reg = {"kind": "android", "name": "電話", "challenge_id": cid, "public_key": g.b64u(spki), "signature": g.b64u(_sign(k, g.ANDROID_PREFIX + c))}
+        return call(self.as_, {"op": "passkey_register", "register": reg, "by": "owner", **(auth or {"password": PW})})
+
+    def webauthn_cd(self, typ, c, origin="https://" + RP + ":8443"):
+        return json.dumps({"type": typ, "challenge": g.b64u(c), "origin": origin}).encode()
+
+    def test_default_is_password_and_nothing_listed(self):
+        r = call(self.as_, {"op": "security"})
+        self.assertEqual((r["method"], r["passkeys"], r["password_set"]), ("password", [], True))
+
+    def test_password_change_needs_current_and_leaves_no_trace(self):
+        new = "a brand new password!"
+        self.assertEqual(call(self.as_, {"op": "password_change", "password": "wrong", "new_password": new})["code"], "bad_password")
+        self.assertEqual(call(self.as_, {"op": "password_change", "password": PW, "new_password": "short"})["code"], "bad_new_password")
+        self.assertTrue(call(self.as_, {"op": "password_change", "password": PW, "new_password": new, "by": "owner"})["ok"])
+        # 依頼（表）にはならない。ログにも値は残らない
+        self.assertEqual(call(self.as_, {"op": "list"})["requests"], [])
+        log = open(os.path.join(self.cfg.log_dir, "audit.log")).read()
+        self.assertNotIn(new, log)
+        self.assertIn("password_changed", log)
+        r = self.submit()
+        self.assertEqual(self.approve(r, PW)["code"], "bad_password")
+        self.assertTrue(self.approve(r, new)["ok"])
+
+    def test_android_key_register_switch_and_approve(self):
+        k, spki = _ec_key()
+        # 方式は鍵が無いと指紋にできない
+        self.assertEqual(call(self.as_, {"op": "auth_method", "method": "passkey", "password": PW})["code"], "no_passkey")
+        reg = self.register_android(k, spki)
+        self.assertTrue(reg["ok"], reg)
+        kid = reg["registered"]
+        self.assertEqual(reg["passkeys"][0]["kind"], "android")
+        self.assertNotIn("public_key", reg["passkeys"][0])
+        self.assertTrue(call(self.as_, {"op": "auth_method", "method": "passkey", "password": PW})["ok"])
+        r = self.submit()
+        # 指紋のあいだはパスワードを受けない（失敗にも数えない）
+        self.assertEqual(self.approve(r, PW)["code"], "use_passkey")
+        self.assertEqual(call(self.as_, {"op": "list"})["lock"]["failures"], 0)
+        # 別の鍵の署名は通らず、失敗に数える
+        other, _ = _ec_key()
+        bad = call(self.as_, {"op": "approve", "id": r["id"], "digest": r["digest"], "passkey": self.android_proof(other, kid)})
+        self.assertEqual((bad["code"], bad["remaining"]), ("bad_passkey", 4))
+        proof = self.android_proof(k, kid)
+        ok = call(self.as_, {"op": "approve", "id": r["id"], "digest": r["digest"], "passkey": proof, "by": "owner"})
+        self.assertTrue(ok["ok"], ok)
+        self.assertEqual(self.finish(r["id"])["status"], "done")
+        # 同じ問題はもう使えない
+        r2 = self.submit()
+        self.assertEqual(call(self.as_, {"op": "approve", "id": r2["id"], "digest": r2["digest"], "passkey": proof})["code"], "stale_passkey")
+        # 古い問題も使えない
+        p3 = self.android_proof(k, kid)
+        self.now[0] += g.CHALLENGE_TTL + 1
+        self.assertEqual(call(self.as_, {"op": "approve", "id": r2["id"], "digest": r2["digest"], "passkey": p3})["code"], "stale_passkey")
+        # 最後の鍵は、指紋のあいだは消せない
+        self.assertEqual(call(self.as_, {"op": "passkey_delete", "key_id": kid, "passkey": self.android_proof(k, kid)})["code"], "last_key")
+        # パスワードに戻すのも指紋で
+        self.assertEqual(call(self.as_, {"op": "auth_method", "method": "password", "password": PW})["code"], "use_passkey")
+        back = call(self.as_, {"op": "auth_method", "method": "password", "passkey": self.android_proof(k, kid)})
+        self.assertEqual(back["method"], "password")
+        self.assertTrue(call(self.as_, {"op": "passkey_delete", "key_id": kid, "password": PW})["ok"])
+        self.assertEqual(call(self.as_, {"op": "security"})["passkeys"], [])
+
+    def test_android_register_needs_owner_and_possession(self):
+        k, spki = _ec_key()
+        self.assertEqual(self.register_android(k, spki, {"password": "wrong"})["code"], "bad_password")
+        other, _ = _ec_key()
+        cid, c = self.ch()
+        reg = {"kind": "android", "challenge_id": cid, "public_key": g.b64u(spki), "signature": g.b64u(_sign(other, g.ANDROID_PREFIX + c))}
+        self.assertEqual(call(self.as_, {"op": "passkey_register", "register": reg, "password": PW})["code"], "bad_passkey")
+        self.assertEqual(call(self.as_, {"op": "security"})["passkeys"], [])
+
+    def test_passkey_failures_lock_like_passwords(self):
+        k, spki = _ec_key()
+        kid = self.register_android(k, spki)["registered"]
+        call(self.as_, {"op": "auth_method", "method": "passkey", "password": PW})
+        other, _ = _ec_key()
+        r = self.submit()
+        for _ in range(4):
+            call(self.as_, {"op": "approve", "id": r["id"], "digest": r["digest"], "passkey": self.android_proof(other, kid)})
+        a = call(self.as_, {"op": "approve", "id": r["id"], "digest": r["digest"], "passkey": self.android_proof(other, kid)})
+        self.assertEqual(a["code"], "locked")
+        self.assertEqual(call(self.as_, {"op": "approve", "id": r["id"], "digest": r["digest"], "passkey": self.android_proof(k, kid)})["code"], "locked")
+
+    def test_webauthn_register_and_assert(self):
+        k, spki = _ec_key()
+        cred = os.urandom(32)
+        cid, c = self.ch()
+        ad = hashlib.sha256(RP.encode()).digest() + bytes([0x45]) + (0).to_bytes(4, "big") + bytes(16) + len(cred).to_bytes(2, "big") + cred + b"\xa0"
+        reg = {"kind": "webauthn", "name": "PC", "challenge_id": cid, "public_key": g.b64u(spki), "alg": -7, "credential_id": g.b64u(cred),
+               "client_data": g.b64u(self.webauthn_cd("webauthn.create", c)), "authenticator_data": g.b64u(ad)}
+        r = call(self.as_, {"op": "passkey_register", "register": reg, "password": PW})
+        self.assertTrue(r["ok"], r)
+        kid = r["registered"]
+        call(self.as_, {"op": "auth_method", "method": "passkey", "password": PW})
+
+        def proof(count, origin="https://" + RP + ":8443", flags=0x05, key=k):
+            cid, c = self.ch()
+            cdj = self.webauthn_cd("webauthn.get", c, origin)
+            ad = hashlib.sha256(RP.encode()).digest() + bytes([flags]) + count.to_bytes(4, "big")
+            sig = _sign(key, ad + hashlib.sha256(cdj).digest())
+            return {"challenge_id": cid, "key_id": kid, "client_data": g.b64u(cdj), "authenticator_data": g.b64u(ad), "signature": g.b64u(sig)}
+
+        def ask(p):
+            return call(self.as_, {"op": "auth_method", "method": "password", "passkey": p})
+
+        self.assertEqual(ask(proof(1, origin="https://evil.example"))["code"], "bad_passkey")
+        self.assertEqual(ask(proof(1, flags=0x01))["code"], "bad_passkey")  # 指紋（UV）なし
+        self.assertTrue(ask(proof(5))["ok"])
+        call(self.as_, {"op": "auth_method", "method": "passkey", "password": PW})
+        self.assertEqual(ask(proof(5))["code"], "bad_passkey")  # 回数が戻った
+        self.assertTrue(ask(proof(6))["ok"])
+
+    def test_cli_escape_hatch_is_root_only(self):
+        if os.geteuid() == 0:
+            self.skipTest("root で動いている")
+        with self.assertRaises(SystemExit):
+            g.set_method_cli(self.cfg, "password")
 
 
 class Password(Base):

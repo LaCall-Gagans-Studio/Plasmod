@@ -76,6 +76,8 @@ check || die "前提が足りません"
 step "必要なものを入れる"
 need=()
 for c in python3 curl git rsync sudo unzip openssl; do command -v "$c" >/dev/null || need+=("$c"); done
+# 指紋での本人確認（plasmod-rootd が署名を確かめる）に python3-cryptography を使う
+/usr/bin/python3 -c 'import cryptography' 2>/dev/null || need+=(python3-cryptography)
 if [ "${#need[@]}" -gt 0 ]; then apt-get update -qq && apt-get install -y -qq "${need[@]}"; fi
 if ! command -v bun >/dev/null || [ "$(bun --version 2>/dev/null)" != "$BUN_VERSION" ]; then
   T=$(mktemp -d)

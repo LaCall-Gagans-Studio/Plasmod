@@ -21,6 +21,7 @@ import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
 import { VpsChart } from "./VpsChart";
 import { Allowlists, ModelCandidates } from "./Allowlists";
+import { Security } from "./Security";
 
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
 const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -635,11 +636,12 @@ function LookPicker() {
   );
 }
 
-type Tab = "general" | "agents" | "connections" | "usage" | "vps";
+type Tab = "general" | "agents" | "connections" | "security" | "usage" | "vps";
 export const SETTINGS_TABS: { id: Tab; label: string }[] = [
   { id: "general", label: "一般" },
   { id: "agents", label: "エージェント" },
   { id: "connections", label: "接続" },
+  { id: "security", label: "セキュリティ" },
   { id: "usage", label: "使用量" },
   { id: "vps", label: "VPS" },
 ];
@@ -782,6 +784,8 @@ export function System({ snap }: { snap: Snapshot | null }) {
         </>
       ) : tab === "connections" ? (
         <Connections />
+      ) : tab === "security" ? (
+        <Security />
       ) : tab === "vps" ? (
         <VpsTab />
       ) : (

@@ -1,5 +1,6 @@
 // 設定の「接続」: Nous・MCP・Claude の状況と、状態が変わった記録。
 // Nous はここからログインし直す（毎回 root のパスワード）。MCP のログインと追加は Hermes のダッシュボードで行う
+import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { ing } from "./dots";
 import { useCallback, useEffect, useState } from "react";
 import type { Connection, ConnectionState, ConnectionsView } from "../shared/types";
@@ -79,6 +80,7 @@ function Manage({ c, onChanged }: { c: Connection; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [login, setLogin] = useState<Login | null>(null);
+  const { method, ready } = useOwnerSecret();
   const off = c.state === "off";
   const target = { profile: c.profile ?? "default", name: c.name };
   const go = async () => {
@@ -86,10 +88,10 @@ function Manage({ c, onChanged }: { c: Connection; onChanged: () => void }) {
     setError(null);
     try {
       if (mode === "reconnect") {
-        const id = await post("reconnect", { password: secret });
+        const id = await post("reconnect", await ownerProof(method, secret, "つなぎ直す"));
         setLogin(loginResult((await finished(id)).stdout));
       } else {
-        const id = await post("toggle", { ...target, enable: off, password: secret });
+        const id = await post("toggle", { ...target, enable: off, ...(await ownerProof(method, secret, off ? "有効にする" : "無効にする")) });
         const done = await finished(id);
         if (done.status !== "done") throw new Error("切り替えに失敗した");
         setMode(null);
@@ -148,16 +150,10 @@ function Manage({ c, onChanged }: { c: Connection; onChanged: () => void }) {
         void go();
       }}
     >
-      <input
-        type="password"
-        autoComplete="off"
-        aria-label="root のパスワード"
-        placeholder="root のパスワード"
-        value={secret}
-        onChange={(e) => setSecret(e.target.value)}
-        className="min-h-9 min-w-0 flex-1 rounded-pill bg-chip/70 px-3.5 text-[14px] outline-none focus:bg-chip"
-      />
-      <button type="submit" disabled={busy || !secret} className={button}>
+      <div className="flex min-w-0 flex-1 items-center">
+        <SecretInput placeholder="root のパスワード" value={secret} onChange={setSecret} className="min-h-9 w-full min-w-0 rounded-pill bg-chip/70 px-3.5 text-[14px] outline-none focus:bg-chip" />
+      </div>
+      <button type="submit" disabled={busy || !ready(secret)} className={button}>
         {busy ? ing("実行中…") : mode === "reconnect" ? "つなぎ直す" : off ? "有効にする" : "無効にする"}
       </button>
       <button type="button" disabled={busy} className={button} onClick={() => setMode(null)}>

@@ -1,4 +1,5 @@
 // 許可リスト: アプリを開けるログイン（VPS タブ）と、エージェントが切り替えられるモデルの候補（エージェントのカード）。書き換えは root の作業（毎回パスワード）
+import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
 
@@ -20,6 +21,7 @@ function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins" | "models";
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { method, ready } = useOwnerSecret();
   if (!dirty) return null;
   const save = async () => {
     setBusy(true);
@@ -28,7 +30,7 @@ function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins" | "models";
       const r = await fetch(`/api/root/allowlist/${kind}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ [kind]: payload, password: secret }),
+        body: JSON.stringify({ [kind]: payload, ...(await ownerProof(method, secret, "許可リストを書き換える")) }),
       });
       const b = (await r.json().catch(() => ({}))) as { ok?: boolean; error?: string; id?: string };
       if (!r.ok || !b.ok || !b.id) throw new Error(b.error ?? `HTTP ${r.status}`);
@@ -45,18 +47,18 @@ function SaveBar({ kind, payload, dirty, onReset }: { kind: "logins" | "models";
       className="mt-3 flex flex-col gap-2 border-t border-line pt-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (secret && !busy) void save();
+        if (ready(secret) && !busy) void save();
       }}
     >
       <p className="m-0 text-[11.5px] text-orange-ink">
         {kind === "logins" ? "root で /etc/plasmod/env を書き換え、数秒後にアプリを再起動する" : "root で /etc/plasmod-models.json を書き換える（再起動は要らない）"}
       </p>
       <div className="flex gap-2">
-        <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="パスワード" placeholder="パスワード" className={`${field} min-h-10 flex-1`} />
+        <div className="flex min-w-0 flex-1 items-center"><SecretInput value={secret} onChange={setSecret} className={`${field} min-h-10 w-full`} /></div>
         <button type="button" onClick={onReset} className="min-h-10 rounded-pill border border-line-2 px-3.5 text-[12.5px] text-mute">
           戻す
         </button>
-        <button type="submit" disabled={busy || !secret} className="min-h-10 rounded-pill bg-ink px-4 text-[12.5px] font-semibold text-ground disabled:opacity-40">
+        <button type="submit" disabled={busy || !ready(secret)} className="min-h-10 rounded-pill bg-ink px-4 text-[12.5px] font-semibold text-ground disabled:opacity-40">
           {busy ? ing("保存しています…") : "保存"}
         </button>
       </div>

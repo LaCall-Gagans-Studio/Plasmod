@@ -1,5 +1,6 @@
 // root 作業の承認（plasmod-rootd）。依頼の中身を全文見て、パスワードを入れたときだけ root が実行する。
 // パスワードはこの端末のメモリに一瞬あるだけ（保存しない・URL にもログにも出さない）。照合は root 側。
+import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { Glyph, IconButton } from "./sheet";
 import { ing } from "./dots";
 import { useEffect, useRef, useState } from "react";
@@ -66,6 +67,7 @@ async function json<T>(url: string, init?: RequestInit): Promise<{ status: numbe
 function RunBox() {
   const [command, setCommand] = useState("");
   const [secret, setSecret] = useState("");
+  const { method, ready } = useOwnerSecret();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async () => {
@@ -75,7 +77,7 @@ function RunBox() {
       const { status, body } = await json<{ ok?: boolean; error?: string; id?: string }>("/api/root/run", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ command, password: secret }),
+        body: JSON.stringify({ command, ...(await ownerProof(method, secret, "root でコマンドを実行する")) }),
       });
       if (status !== 200 || !body.ok || !body.id) throw new Error(body.error ?? `HTTP ${status}`);
       location.hash = `#/root/${body.id}`;
@@ -93,10 +95,10 @@ function RunBox() {
         className="mt-2 flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          if (command.trim() && secret && !busy) void run();
+          if (command.trim() && ready(secret) && !busy) void run();
         }}
       >
-        <p className="m-0 text-[11.5px] text-orange-ink">VPS の root で実行する。1回ごとにパスワードが要り、記録に残る。対話型のコマンドは使えない</p>
+        <p className="m-0 text-[11.5px] text-orange-ink">VPS の root で実行する。1回ごとに本人確認が要り、記録に残る。対話型のコマンドは使えない</p>
         <textarea
           value={command}
           onChange={(e) => setCommand(e.target.value)}
@@ -109,9 +111,9 @@ function RunBox() {
           placeholder="systemctl status plasmod"
           className="w-full rounded-lg border border-line-2 bg-transparent p-2.5 font-mono text-[12.5px] outline-none"
         />
-        <input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} aria-label="パスワード" placeholder="パスワード" className="min-h-10 rounded-lg border border-line-2 bg-transparent px-2.5 outline-none" />
+        <SecretInput value={secret} onChange={setSecret} className="min-h-10 rounded-lg border border-line-2 bg-transparent px-2.5 outline-none" />
         {error && <div className="text-orange-ink">{error}</div>}
-        <button type="submit" disabled={busy || !command.trim() || !secret} className="min-h-10 rounded-pill bg-ink font-semibold text-ground disabled:opacity-40">
+        <button type="submit" disabled={busy || !command.trim() || !ready(secret)} className="min-h-10 rounded-pill bg-ink font-semibold text-ground disabled:opacity-40">
           {busy ? ing("実行しています…") : "root で実行する"}
         </button>
       </form>
@@ -181,6 +183,7 @@ function RootDetail({ id }: { id: string }) {
   const [d, setD] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pw, setPw] = useState("");
+  const { method, ready } = useOwnerSecret();
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [undoOpen, setUndoOpen] = useState(false);
@@ -213,7 +216,7 @@ function RootDetail({ id }: { id: string }) {
   }, [d?.status]);
 
   const approve = async () => {
-    if (!d || !pw) return;
+    if (!d || !ready(pw)) return;
     setBusy(true);
     setMsg(null);
     const secret = pw;
@@ -222,7 +225,7 @@ function RootDetail({ id }: { id: string }) {
       const { status, body } = await json<{ ok?: boolean; error?: string }>(`/api/root/requests/${id}/approve`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ digest: d.digest, password: secret }),
+        body: JSON.stringify({ digest: d.digest, ...(await ownerProof(method, secret, "root 作業を承認する")) }),
       });
       if (body.ok) setMsg({ ok: true, text: "承認した。実行しています" });
       else setMsg({ ok: false, text: body.error ?? `HTTP ${status}` });
@@ -234,7 +237,7 @@ function RootDetail({ id }: { id: string }) {
     }
   };
   const undo = async () => {
-    if (!d || !pw) return;
+    if (!d || !ready(pw)) return;
     setBusy(true);
     setMsg(null);
     const secret = pw;
@@ -243,7 +246,7 @@ function RootDetail({ id }: { id: string }) {
       const { status, body } = await json<{ ok?: boolean; error?: string; id?: string }>(`/api/root/requests/${id}/undo`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: secret }),
+        body: JSON.stringify(await ownerProof(method, secret, "元に戻す")),
       });
       if (body.ok && body.id) location.hash = `#/root/${body.id}`;
       else setMsg({ ok: false, text: body.error ?? `HTTP ${status}` });
@@ -331,20 +334,10 @@ function RootDetail({ id }: { id: string }) {
                   void approve();
                 }}
               >
-                <label className="text-[13px] font-bold" htmlFor="rootpw">パスワードを入れて承認すると、上の内容がそのまま root で実行されます</label>
-                <input
-                  id="rootpw"
-                  type="password"
-                  value={pw}
-                  onChange={(e) => setPw(e.target.value)}
-                  autoComplete="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  className="rounded-lg border border-line-2 bg-ground px-3 py-2 text-[15px]"
-                  placeholder="パスワード"
-                />
+                <label className="text-[13px] font-bold" htmlFor="rootpw">{method === "passkey" ? "指紋で" : "パスワードを入れて"}承認すると、上の内容がそのまま root で実行されます</label>
+                <SecretInput id="rootpw" value={pw} onChange={setPw} className="rounded-lg border border-line-2 bg-ground px-3 py-2 text-[15px]" />
                 <div className="flex gap-2">
-                  <button type="submit" disabled={busy || !pw} className="flex-1 rounded-lg bg-ink px-3 py-2.5 text-sm font-bold text-paper disabled:opacity-40">承認して実行</button>
+                  <button type="submit" disabled={busy || !ready(pw)} className="flex-1 rounded-lg bg-ink px-3 py-2.5 text-sm font-bold text-paper disabled:opacity-40">承認して実行</button>
                   <button type="button" onClick={() => void reject()} disabled={busy} className="rounded-lg border border-line-2 px-4 py-2.5 text-sm">却下</button>
                 </div>
               </form>
@@ -373,19 +366,9 @@ function RootDetail({ id }: { id: string }) {
                     }}
                   >
                     <label className="text-[13px] font-bold" htmlFor="undopw">実行の前に取った控えに戻します。戻す前にも控えを取るので、あとで戻し直せます</label>
-                    <input
-                      id="undopw"
-                      type="password"
-                      value={pw}
-                      onChange={(e) => setPw(e.target.value)}
-                      autoComplete="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      className="rounded-lg border border-line-2 bg-ground px-3 py-2 text-[15px]"
-                      placeholder="パスワード"
-                    />
+                    <SecretInput id="undopw" value={pw} onChange={setPw} className="rounded-lg border border-line-2 bg-ground px-3 py-2 text-[15px]" />
                     <div className="flex gap-2">
-                      <button type="submit" disabled={busy || !pw} aria-label="元に戻す" title="元に戻す" className="flex flex-1 items-center justify-center rounded-lg bg-ink px-3 py-2.5 text-paper disabled:opacity-40"><Glyph name="undo" /></button>
+                      <button type="submit" disabled={busy || !ready(pw)} aria-label="元に戻す" title="元に戻す" className="flex flex-1 items-center justify-center rounded-lg bg-ink px-3 py-2.5 text-paper disabled:opacity-40"><Glyph name="undo" /></button>
                       <button type="button" onClick={() => setUndoOpen(false)} disabled={busy} aria-label="やめる" title="やめる" className="flex items-center justify-center rounded-lg border border-line-2 px-4 py-2.5"><Glyph name="close" /></button>
                     </div>
                   </form>

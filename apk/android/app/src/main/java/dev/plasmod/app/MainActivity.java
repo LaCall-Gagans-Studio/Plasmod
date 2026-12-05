@@ -22,6 +22,8 @@ public class MainActivity extends BridgeActivity {
         keepPath(getIntent(), false);
         speech = new SpeechBridge(this, getBridge().getWebView());
         getBridge().getWebView().addJavascriptInterface(speech, "HermesSpeechNative");
+        // 指紋での本人確認（root 作業の承認など）。鍵は Keystore の中で、指紋を通したときだけ署名に使える
+        getBridge().getWebView().addJavascriptInterface(new BiometricBridge(this, getBridge().getWebView()), "PlasmodBiometric");
         getBridge().getWebView().addJavascriptInterface(new Object() {
             /** Hermes ダッシュボードなど、cookie をアプリと分けたいページを Chrome で開く */
             @JavascriptInterface

@@ -246,6 +246,7 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
       { href: "#/settings", label: "一般" },
       { href: "#/settings?tab=agents", label: "エージェント" },
       { href: "#/settings?tab=connections", label: "接続" },
+      { href: "#/settings?tab=security", label: "セキュリティ" },
       { href: "#/settings?tab=usage", label: "使用量" },
       { href: "#/settings?tab=vps", label: "VPS" },
     ],
