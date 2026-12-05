@@ -142,11 +142,11 @@ function NewWithHero({ p, name, compact = false, team }: { p?: AgentProfile; nam
       className="relative flex min-h-0 flex-1 flex-col items-center justify-center gap-2 overflow-hidden px-6 py-4 text-center"
       style={{ background: `radial-gradient(ellipse 85% 70% at 50% 38%, color-mix(in srgb, ${c} 26%, transparent), color-mix(in srgb, ${c} 7%, transparent) 62%, transparent)` }}
     >
-      <div className="relative">
+      <div className="relative isolate">
         <HeroAmoeba p={p} color={c} size={compact ? 60 : 76} />
         {team && (
-          <span className="absolute -top-2 -left-9 drop-shadow-md" style={{ transform: "rotate(-14deg)" }}>
-            <TeamFlag team={team} width={compact ? 30 : 40} />
+          <span className="pointer-events-none absolute left-1/2 top-0 -z-10 -translate-x-1/2 opacity-90" style={{ marginTop: compact ? -14 : -18 }}>
+            <TeamFlag team={team} width={compact ? 120 : 150} className="drop-shadow-[0_10px_24px_rgba(0,0,0,0.18)]" />
           </span>
         )}
       </div>
@@ -296,7 +296,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                     aria-current={on}
                     className={`flex min-h-12 items-center gap-3 rounded-xl px-3 text-left text-[14px] ${on ? "bg-chip font-bold text-ink" : "text-ink-2 active:bg-chip"}`}
                   >
-                    <TeamFlag team={t} width={20} />
+                    <TeamFlag team={t} width={16} />
                     <span className="min-w-0 flex-1 truncate">{t.name}</span>
                     {un && <span className="size-2 flex-none rounded-full bg-orange" aria-label="未読あり" />}
                     <span className="flex-none text-[11.5px] text-mute">{n ? `${n}人` : "メンバーなし"}</span>
@@ -365,7 +365,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
             className="select-none [-webkit-touch-callout:none] sticky right-0 ml-auto flex min-h-8 flex-none items-center gap-1 rounded-md border border-line-2 bg-panel px-2 text-[11px] font-semibold text-ink-2"
           >
             <span className="relative">
-              <TeamFlag team={other} width={18} />
+              <TeamFlag team={other} width={12} />
               {otherUnread && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel bg-orange" aria-label="未読あり" />}
             </span>
             {other.name}
@@ -608,7 +608,8 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
                   onClick={() => pickTeam(t.id)}
                   className={`flex min-h-9 flex-none items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-semibold ${on ? "border-ink bg-chip text-ink" : "border-line-2 text-mute"}`}
                 >
-                  <span className="relative size-2.5 flex-none rounded-full" style={{ background: t.color }}>
+                  <span className="relative flex flex-none">
+                    <TeamFlag team={t} width={11} />
                     {un && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel-2 bg-orange" aria-label="未読あり" />}
                   </span>
                   {t.name}

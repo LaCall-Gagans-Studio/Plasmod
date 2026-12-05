@@ -1,6 +1,7 @@
 // 初回の案内。呼び名、つながっているエージェント、チーム、通知とアプリを順に確かめる。あとからすべて設定で変えられる。
 import { useEffect, useState } from "react";
 import type { RuntimeKind, Team } from "../shared/types";
+import { TeamFlag } from "./team-flag";
 import { t, lang, setLang } from "./i18n";
 import { finishSetup, getAbout, saveOwner } from "./identity";
 
@@ -98,7 +99,7 @@ export function Welcome() {
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {info?.teams.map((x) => (
               <li key={x.id} className="flex items-center gap-2.5 rounded-xl border border-line bg-panel px-3 py-2.5 text-[13.5px]">
-                <span className="size-3 flex-none rounded-full" style={{ background: x.color }} aria-hidden="true" />
+                <TeamFlag team={x} width={13} />
                 <span className="flex-1 font-semibold">{x.name}</span>
                 <span className="text-[12px] text-mute">{x.delegable ? t("仕事を任せられる") : ""}</span>
               </li>

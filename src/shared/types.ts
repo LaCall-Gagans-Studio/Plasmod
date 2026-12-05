@@ -301,9 +301,15 @@ export interface Team {
 export interface TeamFlag {
   /** 模様に着色するサブカラー。無ければ color を暗くしたもの */
   subColor?: string;
-  /** 模様（FLAG_PATTERNS、"solid" が無地） */
+  /** 模様（FLAG_PATTERNS、"solid" が無地）。省略はチームごとの既定の模様 */
   pattern?: string;
 }
+/** 旗の模様の一覧（Stellaris の背景模様を参考）。server の検証と web の描画が同じものを見る。並びは選ぶ画面の順 */
+export const FLAG_PATTERNS = [
+  "solid", "split_v", "split_h", "diagonal", "pale", "fess", "cross", "saltire",
+  "chevron", "triangle", "quarters", "checker", "stripe", "stripes", "bends", "border",
+  "circle", "ring", "canton", "star",
+] as const;
 export const DEFAULT_TEAM = "work";
 /** 最初から入っている例 */
 export const DEFAULT_TEAMS: Team[] = [
