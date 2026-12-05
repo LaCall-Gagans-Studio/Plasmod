@@ -1,6 +1,7 @@
 // システム（使用量・モデル・VPS・定期実行・ファイル）
 import { type Context } from "hono";
 import type { RouteContext } from "./context";
+import { isSubscriptionProvider } from "../system";
 
 export function systemRoutes({ app, system, connections }: RouteContext) {
   // ---- システム ----
@@ -30,7 +31,7 @@ export function systemRoutes({ app, system, connections }: RouteContext) {
     if (agent) {
       if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(agent)) return c.json(null);
       const provider = await system.providerOf(agent);
-      if (!provider) return c.json(null);
+      if (!provider || isSubscriptionProvider(provider)) return c.json(null);
       if (provider !== "nous") return c.json(await system.balance(agent, force));
     }
     return c.json(await system.credits(force));

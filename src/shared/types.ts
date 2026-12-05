@@ -801,6 +801,14 @@ export interface ConnectionsView {
   errors: string[];
 }
 
+/** Claude のサブスクの枠: 5時間・週（全モデル・Opus・Sonnet など）の使用率と、リセットの時刻（epoch 秒） */
+export interface ClaudeLimits {
+  windows: { key: string; label: string; percent: number; resets_at: number | null }[];
+  /** 追加利用（extra usage）を有効にしているときだけ */
+  extra: { used: number | null; limit: number | null; percent: number | null } | null;
+  at: number;
+}
+
 export interface UsageSnapshot {
   claude:
     | {
@@ -814,6 +822,8 @@ export interface UsageSnapshot {
         cost_d7?: number;
         /** 単価が分からず金額に入れなかったモデル */
         unpriced?: string[];
+        /** サブスクの枠（/usage と同じ）。つむぎ・レキなど同じアカウントの合計。bridge が古いと無い */
+        limits?: ClaudeLimits | { error: string };
       }
     | { error: string };
   hermes: Record<string, { h5: UsageWindow; d7: UsageWindow; d30: UsageWindow; models: { model: string; tokens: number; cost: number }[] } | { error: string }>;

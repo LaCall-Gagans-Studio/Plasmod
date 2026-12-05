@@ -2,7 +2,7 @@
 import { IconButton } from "./sheet";
 import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
-import type { AgentInfo, FsList, FsRead, ModelEntry, NousCredits, PerfName, PerfRow, Snapshot, UsageSnapshot, VpsService, VpsStatus } from "../shared/types";
+import type { AgentInfo, ClaudeLimits, FsList, FsRead, ModelEntry, NousCredits, PerfName, PerfRow, Snapshot, UsageSnapshot, VpsService, VpsStatus } from "../shared/types";
 import { OrchestrationGraph } from "./graph";
 import { type ManagedAgent, useAgentSettings, PlayerCard, ProfileEditor, TeamsEditor, OrderEditor } from "./AgentSquad";
 import { Connections } from "./Connections";
@@ -74,6 +74,30 @@ function UsageBox({ title, sub, color, rows }: { title: string; sub: string; col
   );
 }
 
+/** リセットまでの時間: 1日未満は「あと3時間12分」、それ以上は「12/9(火) 10:00」 */
+export function resetIn(sec: number | null, now = Date.now()): string {
+  if (sec === null) return "";
+  const ms = sec * 1000 - now;
+  if (ms <= 0) return "まもなくリセット";
+  if (ms < 86400_000) {
+    const h = Math.floor(ms / 3600_000);
+    const m = Math.floor((ms % 3600_000) / 60_000);
+    return `リセットまであと${h ? `${h}時間` : ""}${m}分`;
+  }
+  const d = new Date(sec * 1000);
+  const wd = "日月火水木金土"[d.getDay()];
+  return `${d.getMonth() + 1}/${d.getDate()}(${wd}) ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} にリセット`;
+}
+
+/** Claude のサブスクの枠（/usage と同じ）。つむぎもレキも同じアカウントなので、この%は全員の合計 */
+function ClaudeLimitsBox({ l }: { l: ClaudeLimits }) {
+  const color = (p: number) => (p >= 75 ? "#FF8A3D" : "#C8F25A");
+  const rows: Gauge[] = l.windows.map((w) => ({ label: w.label, value: `${Math.round(w.percent)}%`, ratio: w.percent / 100, note: resetIn(w.resets_at) }));
+  if (l.extra) rows.push({ label: "追加利用", value: l.extra.percent !== null ? `${Math.round(l.extra.percent)}%` : "—", ratio: l.extra.percent !== null ? l.extra.percent / 100 : null, note: l.extra.used !== null && l.extra.limit !== null ? `${l.extra.used} / ${l.extra.limit}（月）` : "" });
+  const top = Math.max(0, ...l.windows.map((w) => w.percent));
+  return <UsageBox title="Claude の枠" sub={`${claudeName()} · アカウント全体の枠（/usage と同じ）`} color={color(top)} rows={rows} />;
+}
+
 /** Nous 以外を使うエージェントの残高（Venice・OpenRouter など） */
 function BalanceMeter({ c, who }: { c: NousCredits; who: string }) {
   const u = creditsUsed(c);
@@ -131,6 +155,7 @@ function Usage({ snap }: { snap: Snapshot | null }) {
       )}
       <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
         {!usage && <div className="text-sm text-mute">使用量を読み込み中<Dots /></div>}
+        {claude?.limits && !("error" in claude.limits) && <ClaudeLimitsBox l={claude.limits} />}
         {usage && (
           claude ? (
             <UsageBox
@@ -142,7 +167,7 @@ function Usage({ snap }: { snap: Snapshot | null }) {
                   label: "トークン",
                   value: fmt(sum(claude.h5)),
                   ratio: sum(claude.d7) ? sum(claude.h5) / sum(claude.d7) : null,
-                  note: `メッセージ ${claude.messages_h5} 件${claude.oldest_h5 ? ` · 5時間枠の始まりから ${ago(claude.oldest_h5 * 1000).replace("前", "")}` : ""} · 7日で ${fmt(sum(claude.d7))}`,
+                  note: `メッセージ ${claude.messages_h5} 件${claude.oldest_h5 ? ` · 5時間枠の始まりから ${ago(claude.oldest_h5 * 1000).replace("前", "")}` : ""} · 7日で ${fmt(sum(claude.d7))} · 開発エージェントの分だけ${claude.limits && "error" in claude.limits ? ` · 枠: ${claude.limits.error}` : ""}`,
                 },
                 // サブスクなので請求はされない。API で使ったらいくらかの目安
                 claude.cost_d7 !== undefined && claude.cost_h5 !== undefined

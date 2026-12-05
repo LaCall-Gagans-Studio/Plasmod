@@ -402,7 +402,9 @@ class Bridge:
                                               "user": f"{OWNER_NAME}（アプリ）"})
             return {"thread": str(thread.id)}
         if t == "usage":
-            return {"usage": claude_usage()}
+            u = claude_usage()
+            u["limits"] = await asyncio.to_thread(claude_limits)
+            return {"usage": u}
         if t == "auth_status":
             return {"claude": await asyncio.to_thread(claude_auth_status)}
         if t == "get_models":
@@ -595,6 +597,87 @@ def claude_auth_status():
     st = json.loads(r.stdout)
     return {"available": True, "loggedIn": bool(st.get("loggedIn")), "authMethod": st.get("authMethod"),
             "loginExpiresAt": st.get("loginExpiresAt")}
+
+
+# サブスクの枠（Claude Code の /usage と同じ出どころ）。公開 API ではないので、取れなければ error だけ返して画面は今までの表示に戻す
+CLAUDE_LIMITS_URL = "https://api.anthropic.com/api/oauth/usage"
+CLAUDE_LIMITS_TTL = 300  # 叩きすぎると 429 になるので5分は使い回す
+CLAUDE_LIMIT_LABELS = [
+    ("five_hour", "5時間"),
+    ("seven_day", "週（全モデル）"),
+    ("seven_day_opus", "週（Opus）"),
+    ("seven_day_sonnet", "週（Sonnet）"),
+    ("seven_day_oauth_apps", "週（外部アプリ）"),
+]
+_limits_cache = {"at": 0.0, "value": None}
+
+
+def claude_oauth_token():
+    """Claude Code のログイン情報から、アクセストークンだけを取り出す（アプリには返さない）"""
+    path = os.path.join(HOME, ".claude", ".credentials.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            o = (json.load(f) or {}).get("claudeAiOauth") or {}
+    except (OSError, ValueError):
+        return None, "Claude のログイン情報が読めない"
+    tok = o.get("accessToken")
+    if not tok:
+        return None, "Claude にログインしていない"
+    exp = o.get("expiresAt")
+    if isinstance(exp, (int, float)) and exp / 1000 < time.time():
+        return None, "Claude のログインの期限が切れている（次に Claude Code が動くと更新される）"
+    return tok, None
+
+
+def parse_claude_limits(d):
+    """/api/oauth/usage の返事から、枠ごとの使用率（%）とリセット時刻（epoch 秒）だけを取り出す"""
+    from datetime import datetime
+    out = []
+    for key, label in CLAUDE_LIMIT_LABELS:
+        w = d.get(key) if isinstance(d, dict) else None
+        if not isinstance(w, dict) or not isinstance(w.get("utilization"), (int, float)):
+            continue
+        r = w.get("resets_at")
+        try:
+            resets = datetime.fromisoformat(str(r).replace("Z", "+00:00")).timestamp() if r else None
+        except ValueError:
+            resets = None
+        out.append({"key": key, "label": label, "percent": float(w["utilization"]), "resets_at": resets})
+    extra = d.get("extra_usage") if isinstance(d, dict) else None
+    ex = None
+    if isinstance(extra, dict) and extra.get("is_enabled"):
+        num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        ex = {"used": num(extra.get("used_credits")), "limit": num(extra.get("monthly_limit")), "percent": num(extra.get("utilization"))}
+    return {"windows": out, "extra": ex}
+
+
+def claude_limits(now=None, fetch=None):
+    now = now or time.time()
+    c = _limits_cache
+    if c["value"] is not None and now - c["at"] < (CLAUDE_LIMITS_TTL if not c["value"].get("error") else 60):
+        return c["value"]
+    tok, err = claude_oauth_token()
+    if err:
+        value = {"error": err}
+    else:
+        try:
+            if fetch:
+                d = fetch(tok)
+            else:
+                import urllib.request
+                req = urllib.request.Request(CLAUDE_LIMITS_URL, headers={
+                    "Authorization": "Bearer " + tok, "anthropic-beta": "oauth-2025-04-20",
+                    "Accept": "application/json", "User-Agent": "claude-code/2.1.80"})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    d = json.loads(r.read().decode("utf-8", "replace"))
+            value = {**parse_claude_limits(d), "at": now}
+            if not value["windows"]:
+                value = {"error": "枠の情報が返ってこなかった"}
+        except Exception as e:  # noqa: BLE001 — 何が起きても使用量の表示は止めない
+            msg = str(getattr(e, "code", "") or type(e).__name__)
+            value = {"error": f"枠を取れなかった（{msg}）"}
+    _limits_cache.update(at=now, value=value)
+    return value
 
 
 def claude_usage(now=None):

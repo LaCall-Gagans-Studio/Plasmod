@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { createApp } from "../src/server/app";
 import { config } from "../src/server/config";
-import { parsePlans, SystemService } from "../src/server/system";
+import { isSubscriptionProvider, parsePlans, SystemService } from "../src/server/system";
+import { resetIn } from "../src/web/System";
 
 function fakes() {
   const bridgeCalls: Record<string, unknown>[] = [];
@@ -60,6 +61,39 @@ describe("システム", () => {
     const c = await svc.balance("acct1");
     expect(c).toMatchObject({ label: "OpenRouter", monthly: 50, subscriptionRemaining: 37.5, totalRemaining: 37.5 });
     expect(c.error).toBeUndefined();
+  });
+
+  test("サブスク（claude-subscription・openai-codex）は残高を聞かない（「?」を出さない）", async () => {
+    expect(isSubscriptionProvider("claude-subscription-directsdk-experimental")).toBe(true);
+    expect(isSubscriptionProvider("openai-codex")).toBe(true);
+    expect(isSubscriptionProvider("custom")).toBe(false);
+    expect(isSubscriptionProvider("nous")).toBe(false);
+    expect(isSubscriptionProvider(null)).toBe(false);
+    const brokerCalls: string[][] = [];
+    const broker = async (...args: string[]) => {
+      brokerCalls.push(args);
+      if (args[0] === "models")
+        return JSON.stringify({
+          reki: { current: { provider: "claude-subscription-directsdk-experimental", model: "opus" }, choices: [] },
+          yomo: { current: { provider: "custom", model: "glm" }, choices: [] },
+          mica: { current: { provider: "nous", model: "x" }, choices: [] },
+        });
+      if (args[0] === "balance") return JSON.stringify({ provider: "custom", label: "Venice", total: null, used: null, remaining: 3, unit: "USD", error: null });
+      throw new Error("unknown");
+    };
+    const svc = new SystemService(null as never, broker, [], (id) => id);
+    const b = await svc.balances();
+    expect(b.map((x) => x.profiles)).toEqual([["yomo"]]);
+    expect(brokerCalls.filter((a) => a[0] === "balance").map((a) => a[1])).toEqual(["yomo"]);
+  });
+
+  test("枠のリセット表示: 1日未満は残り時間、それ以上は日時", () => {
+    const now = new Date(2026, 11, 6, 9, 0).getTime();
+    expect(resetIn(null, now)).toBe("");
+    expect(resetIn(now / 1000 - 1, now)).toBe("まもなくリセット");
+    expect(resetIn(now / 1000 + 3 * 3600 + 12 * 60, now)).toBe("リセットまであと3時間12分");
+    expect(resetIn(now / 1000 + 5 * 60, now)).toBe("リセットまであと5分");
+    expect(resetIn(new Date(2026, 11, 9, 10, 0).getTime() / 1000, now)).toBe("12/9(水) 10:00 にリセット");
   });
 
   test("Nous のクレジット: 仲介の返事を形をそろえて返し、5分はキャッシュする", async () => {

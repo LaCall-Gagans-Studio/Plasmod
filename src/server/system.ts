@@ -9,6 +9,9 @@ import type { RawClaude, RawConnections, RawHermes } from "./connections";
 
 export type BrokerCall = (...args: string[]) => Promise<string>;
 
+/** 残高という考えがない接続先（定額のサブスク）。残高を聞いても「?」にしかならないので、残高の表示から外す */
+export const isSubscriptionProvider = (p: string | null | undefined) => !!p && /^(claude-subscription|openai-codex)/.test(p);
+
 /** systemctl を読み取りだけで呼ぶ（list-timers・show）。テストでは差し替える */
 export type SystemctlCall = (...args: string[]) => Promise<string>;
 
@@ -190,7 +193,7 @@ export class SystemService {
     } catch {
       return [];
     }
-    const names = Object.entries(models).filter(([, v]) => v.current?.provider && v.current.provider !== "nous").map(([k]) => k);
+    const names = Object.entries(models).filter(([, v]) => v.current?.provider && v.current.provider !== "nous" && !isSubscriptionProvider(v.current.provider)).map(([k]) => k);
     const rows = await Promise.all(names.map(async (n) => ({ n, c: await this.balance(n) })));
     const out: { profiles: string[]; credits: NousCredits }[] = [];
     for (const { n, c } of rows) {
