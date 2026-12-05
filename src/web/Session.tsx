@@ -548,10 +548,25 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
   const credits = useCredits(caps.credits, agent);
   const unread = useChatUnread(agents, agent);
   const who = snap ? profileOf(snap.agents, agent) : undefined;
+  /** サイドバーはチームごとに切り替える。最初は開いているエージェントのチーム */
+  const teams = snap?.teams ?? DEFAULT_TEAMS;
+  const teamOf = (id: string) => teamOfProfile(snap ? profileOf(snap.agents, id) : undefined, teams).id;
+  const agentTeam = teamOf(agent);
+  const [teamPick, setTeamPick] = useState<string | null>(null);
+  // 別のエージェントを開いたら、そのチームに合わせる
+  useEffect(() => {
+    setTeamPick(null);
+  }, [agent]);
+  const team = teamPick && teams.some((t) => t.id === teamPick) ? teamPick : agentTeam;
+  const shown = agents.filter((a) => teamOf(a.id) === team);
   useEffect(() => {
     remember(LAST_AGENT, agent);
     remember(lastSessionKey(agent), current);
   }, [agent, current]);
+  // チャット画面のチームの選択と揃える
+  useEffect(() => {
+    remember(CHAT_TEAM, team);
+  }, [team]);
 
   const go = (a: string, s: string) => {
     setOpen(false);
@@ -561,7 +576,30 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
   const sidebar = (
     <nav aria-label="セッション" className="flex h-full w-full flex-col bg-panel-2">
       <div className="flex flex-col gap-1 border-b border-line p-2.5 pt-[max(env(safe-area-inset-top),12px)]">
-        {agents.map((a) => {
+        {teams.length > 1 && (
+          <div role="tablist" aria-label="チーム" className="mb-1 flex gap-1 overflow-x-auto [scrollbar-width:none]">
+            {teams.map((t) => {
+              const on = t.id === team;
+              const un = !on && agents.some((a) => teamOf(a.id) === t.id && unread.has(a.id) && a.id !== agent);
+              return (
+                <button
+                  key={t.id}
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setTeamPick(t.id)}
+                  className={`flex min-h-9 flex-none items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-semibold ${on ? "border-ink bg-chip text-ink" : "border-line-2 text-mute"}`}
+                >
+                  <span className="relative size-2.5 flex-none rounded-full" style={{ background: t.color }}>
+                    {un && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel-2 bg-orange" aria-label="未読あり" />}
+                  </span>
+                  {t.name}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {shown.length === 0 && <div className="px-2.5 py-2 text-[12px] text-mute">このチームに話せるエージェントはいない</div>}
+        {shown.map((a) => {
           const p = snap ? profileOf(snap.agents, a.id) : null;
           return (
             <button
