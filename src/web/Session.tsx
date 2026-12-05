@@ -572,6 +572,14 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
     setOpen(false);
     location.hash = `#/session/${a}/${encodeURIComponent(s)}`;
   };
+  /** チームを替えたら、そのチームの一番上のエージェントを開く（セッション一覧もそのエージェントのものになる）。
+   *  引き出しは閉じない（続けてセッションを選べるように）。話せるエージェントがいないチームは、タブだけ替える */
+  const pickTeam = (t: string) => {
+    if (t === team) return;
+    const top = agents.find((a) => teamOf(a.id) === t);
+    if (!top) return setTeamPick(t);
+    location.hash = `#/session/${top.id}/new`;
+  };
 
   const sidebar = (
     <nav aria-label="セッション" className="flex h-full w-full flex-col bg-panel-2">
@@ -586,7 +594,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
                   key={t.id}
                   role="tab"
                   aria-selected={on}
-                  onClick={() => setTeamPick(t.id)}
+                  onClick={() => pickTeam(t.id)}
                   className={`flex min-h-9 flex-none items-center gap-1.5 whitespace-nowrap rounded-md border px-2.5 text-[12px] font-semibold ${on ? "border-ink bg-chip text-ink" : "border-line-2 text-mute"}`}
                 >
                   <span className="relative size-2.5 flex-none rounded-full" style={{ background: t.color }}>
