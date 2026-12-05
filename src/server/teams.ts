@@ -4,6 +4,8 @@ import type { Database } from "bun:sqlite";
 import { DEFAULT_TEAM, DEFAULT_TEAMS, type Team } from "../shared/types";
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
+/** 旗の模様。shared/types の FLAG_PATTERNS と同じ一覧（server では型を持ち込まない） */
+const PATTERNS = ["solid", "cross", "stripe", "chevron", "canton", "diagonal"];
 
 export class TeamError extends Error {
   constructor(
@@ -51,6 +53,22 @@ export class TeamStore {
       next.color = patch.color;
     }
     if (patch.delegable !== undefined) next.delegable = patch.delegable === true;
+    if (patch.flag !== undefined) {
+      const f = patch.flag as { subColor?: unknown; pattern?: unknown } | null;
+      if (f === null) next.flag = undefined;
+      else {
+        const nextFlag: { subColor?: string; pattern?: string } = { ...next.flag };
+        if (f.subColor !== undefined) {
+          if (typeof f.subColor !== "string" || !COLOR.test(f.subColor)) throw new TeamError("サブカラーが不正");
+          nextFlag.subColor = f.subColor;
+        }
+        if (f.pattern !== undefined) {
+          if (typeof f.pattern !== "string" || !PATTERNS.includes(f.pattern)) throw new TeamError("模様が不正");
+          nextFlag.pattern = f.pattern;
+        }
+        next.flag = nextFlag;
+      }
+    }
     return next;
   }
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { type AgentInfo, type AgentProfile, DEFAULT_TEAM, type NameSync, type Team, teamOfProfile } from "../shared/types";
 import { fetchRetry } from "./api";
 import { Avatar } from "./ui";
+import { PatternPicker, TeamFlag, flagColors } from "./team-flag";
 
 export type ManagedAgent = AgentProfile & { hidden?: boolean; nameSync?: NameSync; roleSync?: NameSync };
 
@@ -348,9 +349,17 @@ function TeamRow({ t, members, patch, remove }: { t: Team; members: ManagedAgent
           <div className="flex items-center gap-2">
             <label className="relative size-9 flex-none cursor-pointer overflow-hidden rounded-full" style={{ background: t.color }}>
               <span className="sr-only">{t.name}の色</span>
-              <input type="color" defaultValue={t.color} onBlur={(e) => e.target.value !== t.color && patch({ color: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+              <input type="color" defaultValue={t.color} onBlur={(e) => e.target.value !== t.color && patch({ color: e.target.value, flag: { subColor: undefined } })} className="absolute inset-0 cursor-pointer opacity-0" />
             </label>
+            <TeamFlag team={t} width={34} />
             <input key={`n:${t.name}`} defaultValue={t.name} maxLength={30} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== t.name && patch({ name: e.target.value })} aria-label={`${t.name}の名前`} className="min-h-10 min-w-0 flex-1 rounded-xl bg-chip/70 px-3 text-[14px] font-semibold outline-none focus:bg-chip" />
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="relative size-9 flex-none cursor-pointer overflow-hidden rounded-full" style={{ background: flagColors(t).sub }}>
+              <span className="sr-only">{t.name}のサブカラー</span>
+              <input type="color" defaultValue={flagColors(t).sub} onBlur={(e) => e.target.value.toLowerCase() !== (t.flag?.subColor ?? "").toLowerCase() && patch({ flag: { pattern: t.flag?.pattern, subColor: e.target.value } })} className="absolute inset-0 cursor-pointer opacity-0" />
+            </label>
+            <PatternPicker team={t} onPick={(p) => patch({ flag: { pattern: p, subColor: t.flag?.subColor } })} />
           </div>
           <Toggle on={t.delegable} label="仕事を任せられる" note="カードの「〇〇に任せる」に出す" onChange={(v) => patch({ delegable: v })} />
           {t.id !== DEFAULT_TEAM && (
