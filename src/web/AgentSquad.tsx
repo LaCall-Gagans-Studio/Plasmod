@@ -1,10 +1,11 @@
 // 設定のエージェント: サッカーの選手紹介のようなカード。開くと名前・顔・役割・色を変えられて、モデルと中身も見られる。
-import { IconButton, useConfirm } from "./sheet";
+import { IconButton, Sheet, SheetCard, useConfirm } from "./sheet";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { type AgentInfo, type AgentProfile, DEFAULT_TEAM, type NameSync, type Team, teamOfProfile } from "../shared/types";
 import { fetchRetry } from "./api";
 import { Avatar } from "./ui";
-import { PatternPicker, TeamFlag, flagColors } from "./team-flag";
+import { PatternPicker, TeamFlag, flagColors, flagPatternOf } from "./team-flag";
+import { ColorButton, ColorPicker } from "./color-picker";
 
 export type ManagedAgent = AgentProfile & { hidden?: boolean; nameSync?: NameSync; roleSync?: NameSync };
 
@@ -263,7 +264,7 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
                   onClick={() => !on && void patch(a.id, { team: t.id })}
                   className={`flex min-h-9 items-center gap-1.5 rounded-pill border px-3 text-[12.5px] font-semibold transition-colors ${on ? "border-ink bg-ink text-paper" : "border-line-2 bg-panel text-ink-2 hover:bg-chip"}`}
                 >
-                  <span className="size-2.5 flex-none rounded-full" style={{ background: t.color }} />
+                  <TeamFlag team={t} width={11} />
                   {t.name}
                 </button>
               );
@@ -282,14 +283,15 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
               </button>
             );
           })}
-          <label
-            className="relative flex size-8 flex-none cursor-pointer items-center justify-center overflow-hidden rounded-full transition-transform hover:scale-105"
-            style={{ background: custom ? color : "conic-gradient(#f66, #fc6, #9d6, #6dc, #69f, #c6f, #f66)", boxShadow: custom ? `0 0 0 2px var(--color-panel-2), 0 0 0 4px ${color}` : "inset 0 0 0 1px rgba(0,0,0,0.12)" }}
-            title="好きな色"
+          <ColorButton
+            value={color}
+            label={`${a.name}の好きな色`}
+            onChange={(hex, save) => save && hex !== color && void patch(a.id, { color: hex })}
+            className="relative flex size-8 flex-none items-center justify-center overflow-hidden rounded-full transition-transform hover:scale-105"
           >
-            {custom ? <span className="text-[13px] font-black" style={{ color: inkOn(color) }}>✓</span> : <span className="text-[15px] font-bold text-white drop-shadow">＋</span>}
-            <input type="color" value={color} onChange={(e) => e.target.value.toLowerCase() !== color && void patch(a.id, { color: e.target.value })} aria-label={`${a.name}の好きな色`} className="absolute inset-0 size-full cursor-pointer opacity-0" />
-          </label>
+            <span className="absolute inset-0 rounded-full" style={{ background: custom ? color : "conic-gradient(#f66, #fc6, #9d6, #6dc, #69f, #c6f, #f66)", boxShadow: custom ? `0 0 0 2px var(--color-panel-2), 0 0 0 4px ${color}` : "inset 0 0 0 1px rgba(0,0,0,0.12)" }} />
+            {custom ? <span className="relative text-[13px] font-black" style={{ color: inkOn(color) }}>✓</span> : <span className="relative text-[15px] font-bold text-white drop-shadow">＋</span>}
+          </ColorButton>
         </div>
       </Field>
 
@@ -325,14 +327,54 @@ function Toggle({ on, label, note, onChange }: { on: boolean; label: string; not
   );
 }
 
-/** チームの1行。普段は色・名前・メンバーの顔だけで、押すと設定が開く */
-function TeamRow({ t, members, patch, remove }: { t: Team; members: ManagedAgent[]; patch: (b: Partial<Team>) => void; remove: () => void }) {
+/** チームの旗と設定のポップアップ。色は指を離すまで画面の中だけで変え、離したら保存する */
+function TeamSheet({ t, onClose, patch, remove }: { t: Team; onClose: () => void; patch: (b: Partial<Team>, save: boolean) => void; remove: () => void }) {
   const { ask, node: confirmNode } = useConfirm();
+  const [which, setWhich] = useState<"main" | "sub">("main");
+  const { main, sub } = flagColors(t);
+  const flag = { pattern: flagPatternOf(t.flag?.pattern, t.id), subColor: sub };
+  return (
+    <Sheet label={`${t.name}の旗と設定`} onClose={onClose}>
+      <SheetCard className="flex max-h-[85dvh] flex-col gap-3 overflow-y-auto p-4">
+        <div className="flex items-center gap-3">
+          <TeamFlag team={t} width={44} className="drop-shadow-md" />
+          <input key={`n:${t.name}`} defaultValue={t.name} maxLength={30} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== t.name && patch({ name: e.target.value.trim() }, true)} aria-label="チームの名前" className="min-h-11 min-w-0 flex-1 rounded-xl bg-chip/70 px-3 text-[15px] font-bold outline-none focus:bg-chip" />
+          <button onClick={onClose} className="min-h-9 flex-none rounded-pill bg-ink px-4 text-[12.5px] font-semibold text-paper">完了</button>
+        </div>
+        <div role="tablist" aria-label="どちらの色" className="grid grid-cols-2 gap-1 rounded-xl bg-chip/70 p-1">
+          {(["main", "sub"] as const).map((k) => (
+            <button key={k} role="tab" aria-selected={which === k} onClick={() => setWhich(k)} className={`flex min-h-9 items-center justify-center gap-2 rounded-lg text-[12.5px] font-semibold ${which === k ? "bg-panel text-ink shadow-sm" : "text-mute"}`}>
+              <span className="size-4 rounded-full shadow-[inset_0_0_0_1px_rgba(0,0,0,0.15)]" style={{ background: k === "main" ? main : sub }} />
+              {k === "main" ? "メインカラー" : "サブカラー"}
+            </button>
+          ))}
+        </div>
+        <ColorPicker
+          key={which}
+          value={which === "main" ? main : sub}
+          onChange={(hex, save) => (which === "main" ? patch({ color: hex, flag }, save) : patch({ flag: { ...flag, subColor: hex } }, save))}
+        />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-semibold text-mute">模様</span>
+          <PatternPicker team={t} onPick={(p) => patch({ flag: { ...flag, pattern: p } }, true)} />
+        </div>
+        <Toggle on={t.delegable} label="仕事を任せられる" note="カードの「〇〇に任せる」に出す" onChange={(v) => patch({ delegable: v }, true)} />
+        {t.id !== DEFAULT_TEAM && (
+          <IconButton name="trash" label="このチームを消す" onClick={() => ask(`「${t.name}」を消します。メンバーは最初のチームに移ります。`, () => (onClose(), remove()))} tone="danger" className="self-start" />
+        )}
+      </SheetCard>
+      {confirmNode}
+    </Sheet>
+  );
+}
+
+/** チームの1行。旗・名前・メンバーの顔。押すと旗と設定のポップアップが開く */
+function TeamRow({ t, members, patch, remove }: { t: Team; members: ManagedAgent[]; patch: (b: Partial<Team>, save: boolean) => void; remove: () => void }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="overflow-hidden rounded-2xl border bg-panel" style={{ borderColor: `color-mix(in srgb, ${t.color} 45%, var(--color-line))` }}>
-      <button onClick={() => setOpen((x) => !x)} aria-expanded={open} className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left">
-        <span className="size-3 flex-none rounded-full" style={{ background: t.color, boxShadow: `0 0 10px ${t.color}` }} aria-hidden="true" />
+      <button onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={`${t.name}の旗と設定を開く`} className="flex min-h-14 w-full items-center gap-3 px-3.5 py-2 text-left">
+        <TeamFlag team={t} width={22} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[14.5px] font-bold">{t.name}</span>
           <span className="truncate text-[11.5px] text-mute">{t.delegable ? "任せ先" : "任せ先に出さない"}</span>
@@ -342,47 +384,39 @@ function TeamRow({ t, members, patch, remove }: { t: Team; members: ManagedAgent
           {members.length > 4 && <span className="flex size-[26px] items-center justify-center rounded-full bg-chip text-[10.5px] font-semibold text-ink-2 ring-2 ring-panel">+{members.length - 4}</span>}
           {members.length === 0 && <span className="text-[11.5px] text-mute">メンバーなし</span>}
         </span>
-        <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true" className={`flex-none text-mute transition-transform duration-200 ${open ? "rotate-90" : ""}`}><path d="M9 6l6 6-6 6" /></svg>
+        <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true" className="flex-none text-mute"><path d="M9 6l6 6-6 6" /></svg>
       </button>
-      {open && (
-        <div className="flex flex-col gap-2 border-t border-line px-3.5 py-3">
-          <div className="flex items-center gap-2">
-            <label className="relative size-9 flex-none cursor-pointer overflow-hidden rounded-full" style={{ background: t.color }}>
-              <span className="sr-only">{t.name}の色</span>
-              <input type="color" defaultValue={t.color} onBlur={(e) => e.target.value !== t.color && patch({ color: e.target.value, flag: { subColor: undefined } })} className="absolute inset-0 cursor-pointer opacity-0" />
-            </label>
-            <TeamFlag team={t} width={34} />
-            <input key={`n:${t.name}`} defaultValue={t.name} maxLength={30} onBlur={(e) => e.target.value.trim() && e.target.value.trim() !== t.name && patch({ name: e.target.value })} aria-label={`${t.name}の名前`} className="min-h-10 min-w-0 flex-1 rounded-xl bg-chip/70 px-3 text-[14px] font-semibold outline-none focus:bg-chip" />
-          </div>
-          <div className="flex items-center gap-2">
-            <label className="relative size-9 flex-none cursor-pointer overflow-hidden rounded-full" style={{ background: flagColors(t).sub }}>
-              <span className="sr-only">{t.name}のサブカラー</span>
-              <input type="color" defaultValue={flagColors(t).sub} onBlur={(e) => e.target.value.toLowerCase() !== (t.flag?.subColor ?? "").toLowerCase() && patch({ flag: { pattern: t.flag?.pattern, subColor: e.target.value } })} className="absolute inset-0 cursor-pointer opacity-0" />
-            </label>
-            <PatternPicker team={t} onPick={(p) => patch({ flag: { pattern: p, subColor: t.flag?.subColor } })} />
-          </div>
-          <Toggle on={t.delegable} label="仕事を任せられる" note="カードの「〇〇に任せる」に出す" onChange={(v) => patch({ delegable: v })} />
-          {t.id !== DEFAULT_TEAM && (
-            <IconButton name="trash" label="このチームを消す" onClick={() => ask(`「${t.name}」を消します。メンバーは最初のチームに移ります。`, remove)} tone="danger" className="mt-1 self-start" />
-          )}
-        </div>
-      )}
-      {confirmNode}
+      {open && <TeamSheet t={t} onClose={() => setOpen(false)} patch={patch} remove={remove} />}
     </div>
   );
 }
 
 /** チームの設定 */
-export function TeamsEditor({ teams, agents, onChange }: { teams: Team[]; agents: ManagedAgent[]; onChange: () => void }) {
+export function TeamsEditor({ teams, agents, onChange }: { teams: Team[]; agents: ManagedAgent[]; onChange: () => unknown }) {
   const [name, setName] = useState("");
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** 保存の返事を待たずに見せる値。サーバーの一覧を取り直したら消す */
+  const [local, setLocal] = useState<Record<string, Partial<Team>>>({});
   const call = async (url: string, method: string, body?: unknown) => {
     const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     const b = (await r.json().catch(() => ({}))) as { error?: string };
     setError(r.ok ? null : (b.error ?? `HTTP ${r.status}`));
-    onChange();
+    await onChange();
     return r.ok;
+  };
+  const seq = useRef<Record<string, number>>({});
+  const patchTeam = (id: string, b: Partial<Team>, save: boolean) => {
+    setLocal((cur) => ({ ...cur, [id]: { ...cur[id], ...b } }));
+    if (!save) return;
+    const n = (seq.current[id] = (seq.current[id] ?? 0) + 1);
+    void call(`/api/teams/${id}`, "PATCH", b).then(() => {
+      // 後から別の変更が来ていたら、そちらの返事まで手元の値を残す
+      if (seq.current[id] === n) setLocal((cur) => {
+        const { [id]: _, ...rest } = cur;
+        return rest;
+      });
+    });
   };
   const add = async () => {
     if (name.trim() && (await call("/api/teams", "POST", { name: name.trim() }))) {
@@ -390,6 +424,7 @@ export function TeamsEditor({ teams, agents, onChange }: { teams: Team[]; agents
       setAdding(false);
     }
   };
+  const shown = teams.map((t) => (local[t.id] ? { ...t, ...local[t.id], flag: { ...t.flag, ...local[t.id].flag } } : t));
   return (
     <section aria-label="チーム" className="flex flex-col gap-2 lg:col-span-2">
       <div className="flex items-center px-1">
@@ -402,12 +437,12 @@ export function TeamsEditor({ teams, agents, onChange }: { teams: Team[]; agents
       {adding && (
         <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && void add()} onBlur={() => !name.trim() && setAdding(false)} placeholder="新しいチームの名前（Enter）" aria-label="新しいチームの名前" className="min-h-11 rounded-2xl border border-line-2 bg-panel px-3.5 text-[14px] outline-none" />
       )}
-      {teams.map((t) => (
+      {shown.map((t) => (
         <TeamRow
           key={t.id}
           t={t}
           members={agents.filter((a) => teamOfProfile(a, teams).id === t.id)}
-          patch={(b) => void call(`/api/teams/${t.id}`, "PATCH", b)}
+          patch={(b, save) => patchTeam(t.id, b, save)}
           remove={() => void call(`/api/teams/${t.id}`, "DELETE")}
         />
       ))}

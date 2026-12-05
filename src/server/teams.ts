@@ -1,11 +1,10 @@
 // チーム。エージェントをまとめる単位で、チャットの切り替え・任せ先を決める。
 // 実働と監察は最初から入っている例で、名前も中身も変えられる。
 import type { Database } from "bun:sqlite";
-import { DEFAULT_TEAM, DEFAULT_TEAMS, type Team } from "../shared/types";
+import { DEFAULT_TEAM, DEFAULT_TEAMS, FLAG_PATTERNS, type Team } from "../shared/types";
 
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-/** 旗の模様。shared/types の FLAG_PATTERNS と同じ一覧（server では型を持ち込まない） */
-const PATTERNS = ["solid", "cross", "stripe", "chevron", "canton", "diagonal"];
+const PATTERNS: readonly string[] = FLAG_PATTERNS;
 
 export class TeamError extends Error {
   constructor(

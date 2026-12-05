@@ -380,7 +380,7 @@ function Agents({ snap }: { snap: Snapshot | null }) {
         <div className="text-[11px] leading-relaxed text-mute">一覧に出ることと、チャットがつながることは別。つながるかはセッションの画面で確かめる</div>
       </div>
       {ordering && settings.agents && <OrderEditor agents={settings.agents} reorder={settings.reorder} onClose={() => setOrdering(false)} />}
-      {settings.teams.length > 0 && <TeamsEditor teams={settings.teams} agents={settings.agents ?? []} onChange={() => void settings.loadTeams()} />}
+      {settings.teams.length > 0 && <TeamsEditor teams={settings.teams} agents={settings.agents ?? []} onChange={() => settings.loadTeams()} />}
       {players.map((p, n) => {
         const a = (list ?? []).find((i) => i.id === p.id);
         const isOpen = open === p.id;

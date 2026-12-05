@@ -3,6 +3,7 @@
 // エージェントは選手紹介のカード（AgentSquad）のまま。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { blobPath } from "./amoeba";
+import { ColorButton } from "./color-picker";
 import { t } from "./i18n";
 import { loadAbout, saveOwner, useAbout } from "./identity";
 import { DangerButton, Glyph, Sheet, SheetCard, TileButton, Tiles } from "./sheet";
@@ -300,11 +301,10 @@ export function ProfileCard() {
                 <span className="truncate">{t("顔を変える")}</span>
                 <input type="file" accept="image/png,image/jpeg,image/webp" aria-label={t("顔を変える")} className="sr-only" onChange={(e) => void upload(e.target.files?.[0])} />
               </label>
-              <label className="flex min-h-[68px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-chip/70 px-1 py-2 text-[11.5px] font-medium text-ink">
+              <ColorButton value={color} label={t("色を変える")} onChange={(hex, save) => save && void patch({ color: hex })} className="flex min-h-[68px] min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl bg-chip/70 px-1 py-2 text-[11.5px] font-medium text-ink">
                 <span className="size-5 rounded-full border border-line-2" style={{ background: color }} aria-hidden="true" />
                 <span className="truncate">{t("色を変える")}</span>
-                <input type="color" defaultValue={color} onChange={(e) => void patch({ color: e.target.value })} aria-label={t("色を変える")} className="sr-only" />
-              </label>
+              </ColorButton>
             </Tiles>
             <div className="flex flex-col gap-2 px-3.5 pb-3.5">
               <label className="flex items-center gap-3 text-[12.5px] text-mute">
