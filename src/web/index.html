@@ -16,13 +16,15 @@
       /* JS が届く前から出す。動きは SVG の中（loading.tsx の AmoebaLoader と同じ見た目） */
       html, body { margin: 0; height: 100%; background: #f7f6f2; }
       html[data-theme="dark"], html[data-theme="dark"] body { background: #0d0d0f; }
-      /* 新版: 白×青の地に、線で描いた青いアメーバ */
+      /* 新版: 白×青の地に、線で描いたアメーバ。アメーバは Moss・Cobalt ともネオンの黄（styles.css の --color-amoeba と同じ） */
       html[data-look="new"], html[data-look="new"] body { background: #f3f7fc; }
       html[data-look="new"][data-theme="dark"], html[data-look="new"][data-theme="dark"] body { background: #050608; }
-      html[data-look="new"] .gh-splash g.body { filter: none; stroke: #0153fe; stroke-width: 2.4px; }
-      html[data-look="new"] .gh-splash g.body circle { fill: none; stroke: #0153fe; stroke-width: 2.4px; }
-      html[data-look="new"] .gh-splash circle.sclera { fill: none; stroke: #0153fe; stroke-width: 2px; }
-      html[data-look="new"] .gh-splash g.p circle:first-child { fill: #0153fe; }
+      html[data-look="new"] .gh-splash g.body { filter: none; stroke: #fcee0a; stroke-width: 2.4px; }
+      html[data-look="new"] .gh-splash g.body circle { fill: none; stroke: #fcee0a; stroke-width: 2.4px; }
+      html[data-look="new"] .gh-splash circle.sclera { fill: none; stroke: #fcee0a; stroke-width: 2px; }
+      html[data-look="new"] .gh-splash g.p circle:first-child { fill: #fcee0a; }
+      .gh-splash svg { filter: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / .45)); }
+      html[data-theme="dark"] .gh-splash svg { filter: drop-shadow(0 0 3px rgb(252 238 10 / .75)) drop-shadow(0 0 12px rgb(252 238 10 / .35)); }
       #root { height: 100%; }
       .gh-splash { display: flex; height: 100%; align-items: center; justify-content: center; }
       .gh-splash g.a { transform-origin: 100px 100px; animation: gh-sway 2.6s ease-in-out infinite alternate; }
@@ -39,7 +41,7 @@
     <div id="root"><div class="gh-splash">
       <svg width="200" height="200" viewBox="0 0 200 200" aria-hidden="true">
         <defs><filter id="gh-splash-goo" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" /></filter></defs>
-        <g class="body" filter="url(#gh-splash-goo)" fill="none" stroke="#a3c93a" stroke-width="11" stroke-linecap="round">
+        <g class="body" filter="url(#gh-splash-goo)" fill="none" stroke="#fcee0a" stroke-width="11" stroke-linecap="round">
           <g class="a"><path d="M100 78C94 58 106 44 98 24" /></g>
           <g class="a"><path d="M116 84C130 72 134 64 148 58" /></g>
           <g class="a"><path d="M122 100C142 94 152 108 174 100" /></g>
@@ -48,7 +50,7 @@
           <g class="a"><path d="M84 116C72 126 66 136 54 142" /></g>
           <g class="a"><path d="M78 100C58 106 48 92 26 100" /></g>
           <g class="a"><path d="M84 84C74 72 64 70 56 54" /></g>
-          <circle cx="100" cy="100" r="30" fill="#a3c93a" stroke="none" />
+          <circle cx="100" cy="100" r="30" fill="#fcee0a" stroke="none" />
         </g>
         <circle class="sclera" cx="100" cy="100" r="17" fill="#F3F1EC" />
         <g class="p"><circle cx="100" cy="100" r="9.5" fill="#0D0D0F" /><circle cx="97" cy="96" r="2.6" fill="#fff" /></g>

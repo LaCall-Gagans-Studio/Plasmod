@@ -261,8 +261,8 @@ export function AmoebaBurst({ active }: { active: boolean }) {
 
   const initial = shape(0, active ? 0 : 1, new Map());
   return (
-    <svg ref={svgEl} viewBox="0 0 400 400" preserveAspectRatio="xMinYMax meet" overflow="visible" className="gh-amoeba absolute inset-0 size-full overflow-visible" role="img" aria-label="アメーバ">
-      <style>{".gh-amoeba{--am-body:#0D0D0F}:root[data-theme=dark] .gh-amoeba{--am-body:#C8F25A}:root[data-look=new] .gh-amoeba{--am-body:var(--color-lime)}"}</style>
+    <svg ref={svgEl} viewBox="0 0 400 400" preserveAspectRatio="xMinYMax meet" overflow="visible" className="gh-amoeba pl-neon absolute inset-0 size-full overflow-visible" role="img" aria-label="アメーバ">
+      <style>{".gh-amoeba{--am-body:var(--color-amoeba)}"}</style>
       <defs>
         {/* ぼかしてから濃いところだけ残す: 重なったところが水滴のようにくっつく */}
         <filter id="gh-am-goo" x="-60" y="-280" width="540" height="720" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">

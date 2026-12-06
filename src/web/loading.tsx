@@ -3,12 +3,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { isNewLook } from "./theme";
 
-/** 体と触手の色（起動画面 index.html と同じ） */
-const BODY = "#a3c93a";
+/** 体と触手の色。Moss・Cobalt ともネオンの黄（styles.css の --color-amoeba。起動画面 index.html と同じ） */
+const BODY = "var(--color-amoeba)";
 const SCLERA = "#F3F1EC";
 const PUPIL = "#0D0D0F";
-/** 新版: 線で描いた青いアメーバ（プロフィールカードの生き物のような、節のある細い触手） */
-const LINE = "#0153FE";
+/** Cobalt: 線で描いたアメーバ（プロフィールカードの生き物のような、節のある細い触手） */
+const LINE = "var(--color-amoeba)";
 const LINE_W = 2.2;
 const SIZE = 200;
 const C = SIZE / 2;
@@ -236,7 +236,7 @@ export function AmoebaLoader() {
   if (isNewLook())
     return (
       <div className="flex h-full items-center justify-center" role="status" aria-label="読み込み中">
-        <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true">
+        <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true" className="pl-neon">
           <defs>
             <marker id="gh-loader-joint" viewBox="0 0 6 6" refX="3" refY="3" markerWidth="6" markerHeight="6" markerUnits="userSpaceOnUse">
               <circle cx="3" cy="3" r="2" fill={LINE} />
@@ -260,7 +260,7 @@ export function AmoebaLoader() {
     );
   return (
     <div className="flex h-full items-center justify-center" role="status" aria-label="読み込み中">
-      <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true">
+      <svg width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} aria-hidden="true" className="pl-neon">
         <defs>
           {/* ぼかしてから濃いところだけ残す: 触手と体が水滴のようにつながる */}
           <filter id="gh-loader-goo" x="0" y="0" width={SIZE} height={SIZE} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
@@ -345,7 +345,7 @@ export function Seeking({ since, label = "窓口を探しています" }: { sinc
   const text = waited < 6 ? label : waited < 20 ? "サーバーが起きるのを待っています" : "まだ待っています（デプロイや再起動の途中かもしれません）";
   return (
     <div className="flex flex-col items-center justify-center gap-1.5 px-4 py-8" role="status" aria-live="polite">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" className="pl-neon">
         <defs>
           <filter id="gh-seek-goo" x="0" y="0" width={W} height={H} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
             <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="b" />
@@ -430,7 +430,7 @@ export function Beckon({ children }: { children: ReactNode }) {
   }, [line]);
   return (
     <div className="flex flex-1 flex-col items-center justify-end gap-1 px-4 pb-2 pt-6 text-center">
-      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+      <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} aria-hidden="true" className="pl-neon">
         <defs>
           <filter id="gh-beckon-goo" x="0" y="0" width={W} height={H} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
             <feGaussianBlur in="SourceGraphic" stdDeviation="2.6" result="b" />

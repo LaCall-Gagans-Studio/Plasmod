@@ -427,12 +427,12 @@ button:not(:disabled):active {
 /* 考え中の小さなアメーバ: 体がゆっくり形を変え、短い触手がゆれて、目がきょろきょろする */
 .pl-mini { position: relative; display: inline-block; width: 1.05em; height: 1em; vertical-align: -0.12em; margin-right: 0.35em; }
 .pl-mini-body {
-  position: absolute; inset: 0.08em 0.12em 0.08em 0.02em; background: #a3c93a;
+  position: absolute; inset: 0.08em 0.12em 0.08em 0.02em; background: var(--color-amoeba);
   border-radius: 58% 42% 50% 50% / 50% 56% 44% 50%;
   animation: pl-mini-morph 2.4s ease-in-out infinite;
 }
 .pl-mini-arm {
-  position: absolute; right: -0.12em; top: 0.38em; width: 0.42em; height: 0.2em; border-radius: 999px; background: #a3c93a;
+  position: absolute; right: -0.12em; top: 0.38em; width: 0.42em; height: 0.2em; border-radius: 999px; background: var(--color-amoeba);
   transform-origin: 0 50%; animation: pl-mini-arm 1.6s ease-in-out infinite;
 }
 .pl-mini-eye {
@@ -451,18 +451,31 @@ button:not(:disabled):active {
   55%, 85% { background: radial-gradient(circle at 38% 58%, #0d0d0f 0 38%, #f3f1ec 40%); }
 }
 @media (prefers-reduced-motion: reduce) { .pl-mini-body, .pl-mini-arm, .pl-mini-eye { animation: none; } }
-/* 小さなアメーバ: Cobalt は線で描いた青（基本の決まりより後に置く） */
+/* 小さなアメーバ: Cobalt は線で描く（基本の決まりより後に置く） */
 :root[data-look="new"] .pl-mini-body {
   background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--color-lime);
+  box-shadow: inset 0 0 0 1.5px var(--color-amoeba);
 }
 :root[data-look="new"] .pl-mini-arm {
-  background: var(--color-lime);
+  background: var(--color-amoeba);
   height: 1.5px;
   top: 0.45em;
 }
 :root[data-look="new"] .pl-mini-eye {
-  background: radial-gradient(circle at 60% 50%, var(--color-lime) 0 40%, transparent 44%);
+  background: radial-gradient(circle at 60% 50%, var(--color-amoeba) 0 40%, transparent 44%);
+}
+
+/* アメーバの色: Moss・Cobalt ともネオンの黄（サイバーパンク）。暗い地では光をにじませ、明るい地では黒い縁で輪郭を立てる */
+:root {
+  --color-amoeba: #fcee0a;
+  --amoeba-neon: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / 0.45));
+}
+:root[data-theme="dark"] {
+  --amoeba-neon: drop-shadow(0 0 3px rgb(252 238 10 / 0.75)) drop-shadow(0 0 12px rgb(252 238 10 / 0.35));
+}
+.pl-neon,
+.pl-mini {
+  filter: var(--amoeba-neon);
 }
 
 /* スマホでキーボードが開いている間、チャット画面の上のカードと下のバーをにゅっと畳む（閉じたら戻る）。幅の広い画面では何もしない */

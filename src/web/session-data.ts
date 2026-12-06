@@ -1,6 +1,7 @@
 // セッションのデータ: 一覧・会話・未読・クレジット・覚えておく値
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ChatMessage, ClaudeLimits, HermesMessage, HistoryCursor, NousCredits, OlderPage, RuntimeKind, SessionInfo, SessionView, Snapshot } from "../shared/types";
+import type { ChatMessage, ClaudeLimits, HermesMessage, HistoryCursor, ModelEntry, NousCredits, OlderPage, RuntimeKind, SessionInfo, SessionView, Snapshot } from "../shared/types";
+import { CLAUDE_AGENT } from "../shared/types";
 import { checkReply } from "./perf";
 import { profileOf } from "./ui";
 
@@ -237,6 +238,51 @@ export function useClaudeLimits(agent: string) {
     };
   }, [agent]);
   return limits;
+}
+
+/** 新しいセッションで使うモデルと考える深さ（effort）。effort は既定（未設定）なら null */
+export interface AgentModel {
+  model: string;
+  provider: string | null;
+  effort: string | null;
+}
+
+/** /api/system/models の一覧から、そのエージェントの「次のセッション」のモデルを引く。Claude Code は会話の方 */
+export function agentModel(entries: ModelEntry[], agent: string): AgentModel | null {
+  const e = entries.find((m) => m.key === (agent === CLAUDE_AGENT ? "dev:chat" : `hermes:${agent}`));
+  if (!e || e.error || !e.current || e.current === "?") return null;
+  const parts = e.current.split(" · ");
+  const model = parts.length > 1 ? parts.slice(1).join(" · ") : e.current;
+  return { model, provider: parts.length > 1 ? parts[0] : null, effort: e.effort?.current || null };
+}
+
+let modelCache: { at: number; p: Promise<ModelEntry[]> } | null = null;
+/** 一覧は仲介を呼ぶので、1分は同じものを使い回す（切り替えたあとは1分以内に追いつく） */
+function loadModels(): Promise<ModelEntry[]> {
+  if (modelCache && Date.now() - modelCache.at < 60_000) return modelCache.p;
+  const p = getJson<ModelEntry[]>("/api/system/models").catch((e) => {
+    modelCache = null;
+    throw e;
+  });
+  modelCache = { at: Date.now(), p };
+  return p;
+}
+
+/** 新しいセッションの相手が使うモデル。取れなければ null（何も出さない） */
+export function useAgentModel(agent: string | null): AgentModel | null {
+  const [m, setM] = useState<AgentModel | null>(null);
+  useEffect(() => {
+    setM(null);
+    if (!agent) return;
+    let alive = true;
+    loadModels()
+      .then((l) => alive && setM(Array.isArray(l) ? agentModel(l, agent) : null))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [agent]);
+  return m;
 }
 
 export interface LimitItem {
