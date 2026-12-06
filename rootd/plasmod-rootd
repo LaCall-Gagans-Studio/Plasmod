@@ -9,8 +9,9 @@
   - 依頼の中身（スクリプト全文と添付）は受け取った時点で root 所有の場所（state/requests/ID/）にコピーし、
     title・reason・timeout・スクリプトと添付の SHA-256 を束ねた digest を取る。実行するのはそのコピーだけ。
   - 承認は「ID + digest + 本人確認」。digest が合わなければ（＝見せた内容と違えば）承認しない。
-  - 本人確認はパスワードか指紋（パスキー）。どちらを使うかは設定（auth.json の method）で、ここ（root）が決める。
-    指紋は、ブラウザなら WebAuthn、APK なら Android Keystore の鍵（指紋でしか使えない）で、ここが出した
+  - 本人確認はパスワードか生体認証（指紋・顔。登録した鍵）。ここ（root）はどちらも受け、どちらを使うかは端末ごとに画面で選ぶ
+    （生体認証が使えない端末でも、パスワードで通せるように）。
+    生体認証は、ブラウザなら WebAuthn、APK なら Android Keystore の鍵（強い生体認証でしか使えない）で、ここが出した
     1 回きりの問題（challenge）に署名してもらい、登録してある公開鍵で確かめる。秘密の鍵はサーバーに来ない。
   - パスワードの変更・方式の切り替え・指紋の登録と削除は app.sock だけで受け、依頼（表）にはしない。値はどこにも残さない。
   - パスワードは root だけが読める scrypt のハッシュで保存し、照合はここ（root）でやる。ログにも出さない。
@@ -709,8 +710,8 @@ class Engine:
             return self._summary(m)
 
     def check_owner(self, auth, by, rid=None):
-        """本人確認。方式（パスワード / 指紋）は auth.json で決まり、もう一方は受けない。
-        間違いは方式によらず数え、5 回で 15 分ロック。合えば失敗の数を戻す。self.lock の中で呼ぶ"""
+        """本人確認。登録した鍵の返事（生体認証）はいつでも受ける。パスワードは、方式が passkey（生体認証だけ）のときは受けない。
+        どちらで来るかは端末ごとの選択（画面）で決まる。間違いは方式によらず数え、5 回で 15 分ロック。合えば失敗の数を戻す。self.lock の中で呼ぶ"""
         if isinstance(auth, str):
             auth = {"password": auth}
         if not isinstance(auth, dict):
@@ -719,9 +720,7 @@ class Engine:
         if lk["locked_until"]:
             raise Refuse("本人確認を間違えすぎたため、ロック中", "locked", locked_until=lk["locked_until"])
         method = self.owner.load()["method"]
-        if method == "passkey":
-            if not auth.get("passkey"):
-                raise Refuse("いまの本人確認は指紋。指紋で確かめること", "use_passkey")
+        if auth.get("passkey"):
             try:
                 kid = self.owner.verify(auth["passkey"])
             except Refuse as e:
@@ -731,10 +730,10 @@ class Engine:
                 raise
             self.audit("passkey_ok", id=rid, by=by, key=kid)
         else:
+            if method == "passkey":
+                raise Refuse("いまは生体認証（指紋・顔）だけ。登録した端末で確かめること", "use_passkey")
             password = auth.get("password")
             if not isinstance(password, str) or not password or len(password) > MAX_PASSWORD_LEN:
-                if auth.get("passkey"):
-                    raise Refuse("いまの本人確認はパスワード", "use_password")
                 raise Refuse("パスワードを入れること", "bad_password_input")
             try:
                 with open(self.cfg.passwd_file) as f:
@@ -796,7 +795,7 @@ class Engine:
             if not any(k["id"] == kid for k in st["keys"]):
                 raise Refuse("その鍵は無い", "not_found")
             if st["method"] == "passkey" and len(st["keys"]) <= 1:
-                raise Refuse("本人確認が指紋のあいだは、最後の鍵は消せない。先にパスワードに切り替えること", "last_key")
+                raise Refuse("生体認証だけの設定のあいだは、最後の鍵は消せない。先にパスワードも受けるように戻すこと", "last_key")
             self.check_owner(auth, by)
             st = self.owner.load()  # 確認で last_used_at が変わっている
             st["keys"] = [k for k in st["keys"] if k["id"] != kid]
@@ -811,7 +810,7 @@ class Engine:
             st = self.owner.load()
             if method == "passkey":
                 if not st["keys"]:
-                    raise Refuse("先に指紋を登録すること", "no_passkey")
+                    raise Refuse("先に生体認証（指紋・顔）の鍵を登録すること", "no_passkey")
                 if not passkey_supported():
                     raise Refuse("この VPS には python3-cryptography が無いので、指紋は使えない", "passkey_unavailable")
             if method == "password" and not os.path.exists(self.cfg.passwd_file):
@@ -822,7 +821,7 @@ class Engine:
                 st["method"] = method
                 self.owner.save(st)
                 self.audit("auth_method", by=by, method=method)
-                self.notifier.send("本人確認の方式を変えました", "指紋" if method == "passkey" else "パスワード", 4, ("lock",), "/#/settings?tab=security")
+                self.notifier.send("本人確認の方式を変えました", "生体認証だけ" if method == "passkey" else "端末ごと（パスワードも受ける）", 4, ("lock",), "/#/settings?tab=security")
         return self.security_info()
 
     def approve(self, rid, digest, auth, by):
@@ -1925,7 +1924,7 @@ def set_password(cfg: Config):
 
 
 def set_method_cli(cfg: Config, method):
-    """端末（root）からの非常口: 指紋の端末をなくしたときにパスワードへ戻す"""
+    """端末（root）からの非常口: 生体認証の端末をなくしたときに、パスワードも受けるように戻す"""
     if os.geteuid() != 0:
         raise SystemExit("root で実行すること")
     if method not in METHODS:

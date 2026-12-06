@@ -27,8 +27,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * 指紋での本人確認（root 作業の承認など）。WebView では WebAuthn（パスキー）が tailnet の住所で使えないので、
- * Android Keystore に「指紋を通したときだけ使える」鍵を作り、plasmod-rootd が出した問題に署名する。
+ * 生体認証（指紋・顔）での本人確認（root 作業の承認など）。WebView では WebAuthn（パスキー）が tailnet の住所で使えないので、
+ * Android Keystore に「強い生体認証（指紋か Class 3 の顔）を通したときだけ使える」鍵を作り、plasmod-rootd が出した問題に署名する。
  * 秘密の鍵は端末の外に出ない（Keystore から取り出せない）。サーバーに渡るのは公開鍵と署名だけ。
  * 署名するのは画面が渡したバイト列で、画面（owner-auth.tsx）は「plasmod-owner-auth\0 + 問題」だけを渡す。
  * 結果は window.__plasmodBio({id, ok, signature?, error?}) で知らせる。呼べるのは、設定したサーバーのページだけ。
@@ -46,12 +46,38 @@ public class BiometricBridge {
         this.web = web;
     }
 
-    /** Android 11 以上で、強い生体認証（指紋など）が登録済みのとき */
+    /** Android 11 以上で、強い生体認証（指紋・Class 3 の顔）が登録済みのとき */
     @JavascriptInterface
     public boolean available() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !allowedPage()) return false;
         BiometricManager m = activity.getSystemService(BiometricManager.class);
         return m != null && m.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS;
+    }
+
+    /**
+     * この端末の「強い生体認証」の中身: {fingerprint, face, setting}。
+     * 鍵は BIOMETRIC_STRONG（Class 3）で守るので、指紋と、Class 3 の顔（Pixel 8 以降など）のどちらでも通る。
+     * カメラだけの顔認証（Class 2）は Keystore の鍵を開けられないので、ここには入らない。
+     * setting は端末が出す名前（Android 12 以上。例「指紋認証と顔認証」）。無ければ空
+     */
+    @JavascriptInterface
+    public String kinds() {
+        JSONObject o = new JSONObject();
+        try {
+            android.content.pm.PackageManager pm = activity.getPackageManager();
+            o.put("fingerprint", pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FINGERPRINT));
+            o.put("face", Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_FACE));
+            String setting = "";
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && allowedPage()) {
+                BiometricManager m = activity.getSystemService(BiometricManager.class);
+                CharSequence s = m == null ? null : m.getStrings(BiometricManager.Authenticators.BIOMETRIC_STRONG).getSettingName();
+                if (s != null) setting = s.toString();
+            }
+            o.put("setting", setting);
+        } catch (Exception ignored) {
+            // 分からなければ空
+        }
+        return o.toString();
     }
 
     /** この端末にある鍵: [{alias, publicKey(SPKI DER の base64)}] */
@@ -75,7 +101,7 @@ public class BiometricBridge {
         return out.toString();
     }
 
-    /** 新しい鍵を作る。使うたびに指紋が要り、指紋を登録し直すと使えなくなる */
+    /** 新しい鍵を作る。使うたびに生体認証が要り、指紋・顔を登録し直すと使えなくなる */
     @JavascriptInterface
     public String enroll() {
         try {
@@ -107,7 +133,7 @@ public class BiometricBridge {
         }
     }
 
-    /** 指紋を求めて、data（base64）に署名する */
+    /** 生体認証（指紋・顔）を求めて、data（base64）に署名する */
     @JavascriptInterface
     public void sign(String reqId, String alias, String dataB64, String title) {
         main.post(() -> {
@@ -127,7 +153,7 @@ public class BiometricBridge {
                 s = Signature.getInstance("SHA256withECDSA");
                 s.initSign(key);
             } catch (KeyPermanentlyInvalidatedException e) {
-                emit(reqId, null, "端末の指紋が変わったので、この鍵はもう使えない。設定のセキュリティで登録し直すこと");
+                emit(reqId, null, "端末の指紋・顔の登録が変わったので、この鍵はもう使えない。設定のセキュリティで登録し直すこと");
                 return;
             } catch (Exception e) {
                 emit(reqId, null, "鍵を使えなかった（" + e.getClass().getSimpleName() + "）");
@@ -154,9 +180,9 @@ public class BiometricBridge {
 
                 @Override
                 public void onAuthenticationError(int code, CharSequence msg) {
-                    emit(reqId, null, msg == null ? "指紋を確かめられなかった" : msg.toString());
+                    emit(reqId, null, msg == null ? "生体認証で確かめられなかった" : msg.toString());
                 }
-                // onAuthenticationFailed（指が合わない）はプロンプトが続けるので、ここでは何もしない
+                // onAuthenticationFailed（指・顔が合わない）はプロンプトが続けるので、ここでは何もしない
             });
         });
     }

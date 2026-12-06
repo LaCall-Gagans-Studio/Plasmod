@@ -1,10 +1,13 @@
-// 本人確認（root 作業の承認・設定の変更）。方式はパスワードか指紋で、どちらを使うかは plasmod-rootd（root）が決める。
+// 本人確認（root 作業の承認・設定の変更）。方式はパスワードか生体認証（指紋・顔）。
+// どちらを使うかは端末ごとに選ぶ（この端末の localStorage）。plasmod-rootd（root）はどちらも受ける。
+// ただし rootd の方式が passkey（「生体認証だけ」）のときは、どの端末も生体認証になる。
 // パスワードはこの端末のメモリに一瞬あるだけ（保存しない・URL にもログにも出さない）。
-// 指紋は plasmod-rootd が出した 1 回きりの問題に、端末の鍵で署名して返す。秘密の鍵は端末の外に出ない:
-//   - APK: Android Keystore の鍵（指紋を通したときだけ使える）。window.PlasmodBiometric（MainActivity が渡す）
-//   - ブラウザ: WebAuthn（パスキー）
+// 生体認証は plasmod-rootd が出した 1 回きりの問題に、端末の鍵で署名して返す。秘密の鍵は端末の外に出ない:
+//   - APK: Android Keystore の鍵（強い生体認証＝指紋か Class 3 の顔を通したときだけ使える）。window.PlasmodBiometric（MainActivity が渡す）
+//   - ブラウザ: WebAuthn（パスキー。Face ID・Windows Hello の顔・指紋など、端末が持つもの）
 import { useEffect, useSyncExternalStore } from "react";
 
+/** password = パスワードを入れる / passkey = 生体認証（指紋・顔）。rootd の方式としては passkey =「生体認証だけ」 */
 export type AuthMethod = "password" | "passkey";
 
 export interface PasskeyInfo {
@@ -37,8 +40,14 @@ export function loadSecurity(force = false): Promise<void> {
   if (loading && !force) return loading;
   loading = fetch("/api/root/security", { cache: "no-store" })
     .then((r) => r.json())
-    .then((b: { ok?: boolean } & SecurityInfo) => {
-      if (b.ok) setSecurityInfo(b);
+    .then(async (b: { ok?: boolean } & SecurityInfo) => {
+      if (!b.ok) return;
+      // まだ選んでいない端末で、この端末（APK）の鍵が登録済みなら、生体認証から始める（これまで指紋で通していた端末がそのまま使える）
+      if (readDevice() === null) {
+        const mine = await nativeKeyIds();
+        if (mine.some((id) => b.passkeys.some((k) => k.id === id))) setDeviceMethod("passkey");
+      }
+      setSecurityInfo(b);
     })
     .catch(() => {
       /* 読めなければパスワードのまま（rootd が違えば use_passkey で返ってくる） */
@@ -60,7 +69,54 @@ export function useSecurity(): SecurityInfo | null {
   return v;
 }
 
-export const useAuthMethod = (): AuthMethod => useSecurity()?.method ?? "password";
+// ---- この端末で使う方式（端末ごと）----
+const DEVICE_KEY = "plasmod-owner-auth-device";
+let device: AuthMethod | null | undefined;
+function readDevice(): AuthMethod | null {
+  if (device !== undefined) return device;
+  try {
+    const v = localStorage.getItem(DEVICE_KEY);
+    device = v === "password" || v === "passkey" ? v : null;
+  } catch {
+    device = null;
+  }
+  return device;
+}
+/** この端末の方式を決める（この端末にだけ残る。rootd には送らない） */
+export function setDeviceMethod(m: AuthMethod) {
+  device = m;
+  try {
+    localStorage.setItem(DEVICE_KEY, m);
+  } catch {
+    /* 残せなければ、開いているあいだだけ */
+  }
+  emit();
+}
+export const useDeviceMethod = (): AuthMethod | null =>
+  useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => readDevice(),
+  );
+
+/**
+ * 実際に使う方式。
+ * - rootd が「生体認証だけ」なら生体認証
+ * - 鍵が 1 つも無い・この端末で生体認証が使えないなら、パスワード
+ * - それ以外は、この端末で選んだもの（選んでいなければパスワード）
+ */
+export function effectiveMethod(info: Pick<SecurityInfo, "method" | "passkeys"> | null, device: AuthMethod | null, canBiometric: boolean): AuthMethod {
+  if (!info) return "password";
+  if (info.method === "passkey") return "passkey";
+  if (!info.passkeys.length || !canBiometric) return "password";
+  return device ?? "password";
+}
+
+export const canBiometricHere = () => hasNativeBiometric() || hasWebAuthn();
+
+export const useAuthMethod = (): AuthMethod => effectiveMethod(useSecurity(), useDeviceMethod(), canBiometricHere());
 
 // ---- 端末の鍵 ----
 interface NativeBio {
@@ -69,6 +125,7 @@ interface NativeBio {
   enroll(): string; // {alias, publicKey} か {error}
   sign(reqId: string, alias: string, dataB64: string, title: string): void;
   remove(alias: string): void;
+  kinds?(): string; // {fingerprint, face, setting}。古い APK には無い
 }
 declare global {
   interface Window {
@@ -86,6 +143,26 @@ const native = (): NativeBio | null => {
   }
 };
 export const hasNativeBiometric = () => native() !== null;
+
+/** 端末が教える生体認証の種類から、画面に出す名前を決める（純関数。テストから使う） */
+export function biometricName(k: { fingerprint?: boolean; face?: boolean; setting?: string } | null): string {
+  if (k?.setting) return k.setting;
+  if (k?.fingerprint && k?.face) return "指紋・顔";
+  if (k?.face) return "顔";
+  if (k?.fingerprint) return "指紋";
+  return "生体認証（指紋・顔）";
+}
+
+/** この端末で使う生体認証の名前。APK は端末に聞く。ブラウザは分からないので「生体認証」 */
+export function biometricLabel(): string {
+  const n = native();
+  if (!n) return "生体認証（指紋・顔）";
+  try {
+    return biometricName(n.kinds ? JSON.parse(n.kinds()) : { fingerprint: true });
+  } catch {
+    return "生体認証（指紋・顔）";
+  }
+}
 export const hasWebAuthn = () => typeof window !== "undefined" && !!window.PublicKeyCredential && !!navigator.credentials && window.isSecureContext;
 
 const b64u = (b: ArrayBuffer | Uint8Array) => {
@@ -125,7 +202,7 @@ function nativeSign(n: NativeBio, alias: string, data: Uint8Array, title: string
       if (r.id !== id) return prev?.(r);
       window.__plasmodBio = prev;
       if (r.ok && r.signature) resolve(fromB64(r.signature));
-      else reject(new Error(r.error || "指紋を確かめられなかった"));
+      else reject(new Error(r.error || "生体認証で確かめられなかった"));
     };
     let s = "";
     for (const x of data) s += String.fromCharCode(x);
@@ -153,7 +230,7 @@ async function getChallenge(): Promise<Challenge> {
   return b;
 }
 
-/** 指紋で、plasmod-rootd の問題に答える */
+/** 生体認証（指紋・顔）で、plasmod-rootd の問題に答える */
 async function passkeyProof(title: string): Promise<Record<string, unknown>> {
   const ch = await getChallenge();
   const c = fromB64(ch.challenge);
@@ -167,7 +244,11 @@ async function passkeyProof(title: string): Promise<Record<string, unknown>> {
   }
   const web = ch.keys.filter((k) => k.kind === "webauthn" && k.credential_id);
   if (!web.length || !hasWebAuthn())
-    throw new Error(n ? "この端末の指紋は登録されていない。設定のセキュリティで登録すること" : "このブラウザで使える指紋の鍵が無い");
+    throw new Error(
+      n
+        ? "この端末の生体認証は登録されていない。設定のセキュリティで登録するか、この端末をパスワードにすること"
+        : "このブラウザで使える生体認証の鍵が無い。設定のセキュリティで登録するか、この端末をパスワードにすること",
+    );
   const cred = (await navigator.credentials.get({
     publicKey: {
       challenge: c,
@@ -177,7 +258,7 @@ async function passkeyProof(title: string): Promise<Record<string, unknown>> {
       timeout: 60_000,
     },
   })) as PublicKeyCredential | null;
-  if (!cred) throw new Error("指紋を確かめられなかった");
+  if (!cred) throw new Error("生体認証で確かめられなかった");
   const res = cred.response as AuthenticatorAssertionResponse;
   const kid = web.find((k) => k.credential_id === b64u(cred.rawId))?.id;
   if (!kid) throw new Error("登録されていない鍵が使われた");
@@ -190,7 +271,7 @@ async function passkeyProof(title: string): Promise<Record<string, unknown>> {
   };
 }
 
-/** 送る本文に混ぜる本人確認。パスワードの方式ならそのまま、指紋ならここで指紋を求める */
+/** 送る本文に混ぜる本人確認。パスワードの方式ならそのまま、生体認証ならここで指紋・顔を求める。method は useAuthMethod / useOwnerSecret の値（端末ごと） */
 export async function ownerProof(method: AuthMethod, secret: string, title = "Plasmod の本人確認"): Promise<{ password?: string; passkey?: Record<string, unknown> }> {
   if (method === "passkey") return { passkey: await passkeyProof(title) };
   return { password: secret };
@@ -202,7 +283,7 @@ export function useOwnerSecret() {
   return { method, ready: (secret: string) => method === "passkey" || !!secret };
 }
 
-/** パスワードの欄。指紋の方式なら欄の代わりに一言だけ出す */
+/** パスワードの欄。生体認証の方式なら欄の代わりに一言だけ出す */
 export function SecretInput({
   value,
   onChange,
@@ -217,7 +298,7 @@ export function SecretInput({
   placeholder?: string;
 }) {
   const method = useAuthMethod();
-  if (method === "passkey") return <p className="m-0 text-[12px] text-mute">押すと指紋で確かめます</p>;
+  if (method === "passkey") return <p className="m-0 text-[12px] text-mute">押すと{biometricLabel()}で確かめます</p>;
   return (
     <input
       id={id}
@@ -236,16 +317,16 @@ export function SecretInput({
 
 // ---- 登録（設定のセキュリティから）----
 
-/** この端末（APK）の鍵を作って、指紋で問題に署名する。登録が済むまでは仮の鍵（失敗したら消す） */
+/** この端末（APK）の鍵を作って、生体認証で問題に署名する。登録が済むまでは仮の鍵（失敗したら消す） */
 export async function enrollNative(): Promise<{ register: Record<string, unknown>; cancel: () => void }> {
   const n = native();
-  if (!n) throw new Error("この端末では指紋が使えない");
+  if (!n) throw new Error("この端末では生体認証が使えない");
   const made = JSON.parse(n.enroll()) as { alias?: string; publicKey?: string; error?: string };
   if (!made.alias || !made.publicKey) throw new Error(made.error || "鍵を作れなかった");
   const alias = made.alias;
   try {
     const ch = await getChallenge();
-    const sig = await nativeSign(n, alias, withPrefix(fromB64(ch.challenge)), "指紋を登録する");
+    const sig = await nativeSign(n, alias, withPrefix(fromB64(ch.challenge)), "生体認証を登録する");
     return {
       register: { kind: "android", challenge_id: ch.challenge_id, public_key: b64u(fromB64(made.publicKey)), signature: b64u(sig) },
       cancel: () => n.remove(alias),
