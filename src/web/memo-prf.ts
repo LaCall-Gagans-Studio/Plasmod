@@ -7,6 +7,92 @@ import { b64d, b64e } from "../shared/memo-crypto";
 const buf = (u: Uint8Array) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength) as ArrayBuffer;
 const rand = (n: number) => crypto.getRandomValues(new Uint8Array(n));
 
+/** APK（Keystore）。WebView ではパスキー（PRF）が使えないので、端末の生体認証で包んだ秘密値を使う。credId は plasmod-memo- で始まる */
+interface NativeMemo {
+  available(): boolean;
+  memoEnroll(): string;
+  memoKeys(): string;
+  memoRemove(alias: string): void;
+  memoSeal(reqId: string, alias: string, secretB64: string, title: string): void;
+  memoOpen(reqId: string, alias: string, blobB64: string, title: string): void;
+}
+export const NATIVE_PREFIX = "plasmod-memo-";
+const nativeBridge = () => (typeof window === "undefined" ? undefined : (window as unknown as { PlasmodBiometric?: Partial<NativeMemo> }).PlasmodBiometric);
+const nativeMemo = (): NativeMemo | null => {
+  try {
+    const n = nativeBridge();
+    return n && typeof n.memoSeal === "function" && n.available?.() ? (n as NativeMemo) : null;
+  } catch {
+    return null;
+  }
+};
+/** APK の中だが、メモの指紋開錠に対応していない古い版 */
+export const nativeOutdated = () => {
+  try {
+    const n = nativeBridge();
+    return !!n && typeof n.memoSeal !== "function";
+  } catch {
+    return false;
+  }
+};
+export const nativeAvailable = () => nativeMemo() !== null;
+export const isNativeCred = (credId: string) => credId.startsWith(NATIVE_PREFIX);
+/** 指紋・顔で開く手段を、この端末で登録できるか */
+export const biometricUnlockAvailable = () => nativeAvailable() || (!nativeBridge() && prfAvailable());
+/** 鍵束にある指紋・顔の包みを、この端末で使えるか（Keystore の鍵はその端末にだけある） */
+export function prfUsable(credId: string): boolean {
+  const n = nativeMemo();
+  if (!isNativeCred(credId)) return prfAvailable();
+  if (!n) return false;
+  try {
+    return (JSON.parse(n.memoKeys()) as string[]).includes(credId);
+  } catch {
+    return false;
+  }
+}
+
+let seq = 0;
+const bytesToB64 = (u: Uint8Array) => {
+  let s = "";
+  for (const x of u) s += String.fromCharCode(x);
+  return btoa(s);
+};
+function nativeCall(start: (id: string) => void): Promise<Uint8Array> {
+  const id = `m${Date.now()}-${++seq}`;
+  return new Promise((resolve, reject) => {
+    const w = window as unknown as { __plasmodBio?: (r: { id: string; ok: boolean; signature?: string; error?: string }) => void };
+    const prev = w.__plasmodBio;
+    w.__plasmodBio = (r) => {
+      if (r.id !== id) return prev?.(r);
+      w.__plasmodBio = prev;
+      if (r.ok && r.signature) resolve(Uint8Array.from(atob(r.signature), (c) => c.charCodeAt(0)));
+      else reject(new Error(r.error || "生体認証で確かめられなかった"));
+    };
+    start(id);
+  });
+}
+
+/** APK: Keystore の鍵を作り、新しい秘密値を包む。鍵束には包んだもの（iv + 暗号文）を salt として置く */
+export async function createNativeKey(): Promise<PrfResult> {
+  const n = nativeMemo();
+  if (!n) throw new PrfUnsupported("この端末では使えない");
+  const made = JSON.parse(n.memoEnroll()) as { alias?: string; error?: string };
+  if (!made.alias) throw new Error(made.error ?? "鍵を作れなかった");
+  const secret = rand(32);
+  try {
+    const blob = await nativeCall((id) => n.memoSeal(id, made.alias!, bytesToB64(secret), "秘密のメモを指紋・顔で開けるようにする"));
+    return { credId: made.alias, salt: blob, secret };
+  } catch (e) {
+    n.memoRemove(made.alias);
+    throw e;
+  }
+}
+
+/** この端末の Keystore の鍵を消す（鍵束から外すとき）。無ければ何もしない */
+export function removeNativeKey(credId: string) {
+  if (isNativeCred(credId)) nativeMemo()?.memoRemove(credId);
+}
+
 export const prfAvailable = () => typeof window !== "undefined" && !!window.PublicKeyCredential && !!navigator.credentials && window.isSecureContext;
 
 type PrfExt = { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
@@ -49,6 +135,11 @@ export async function createMemoPasskey(label: string): Promise<PrfResult> {
 }
 
 export async function getPrfSecret(credId: string, salt: Uint8Array): Promise<Uint8Array> {
+  if (isNativeCred(credId)) {
+    const n = nativeMemo();
+    if (!n) throw new PrfUnsupported("この端末では使えない");
+    return nativeCall((id) => n.memoOpen(id, credId, bytesToB64(salt), "秘密のメモを開く"));
+  }
   if (!prfAvailable()) throw new PrfUnsupported("この環境ではパスキーを使えない");
   const got = (await navigator.credentials.get({
     publicKey: {
