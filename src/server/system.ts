@@ -17,6 +17,15 @@ export const SUBSCRIPTION_MODELS: Record<string, string[]> = {
   "claude-subscription-directsdk-experimental": ["opus", "sonnet", "haiku"],
 };
 
+/** 内部の接続先IDは長いため、Claude サブスクの標準名だけを読みやすくする */
+function modelLabel(provider: string | null, model: string): string {
+  if (provider === "claude-subscription-directsdk-experimental") {
+    const name = ({ opus: "Opus", sonnet: "Sonnet", haiku: "Haiku" } as Record<string, string>)[model];
+    return `Claude ${name ?? model}`;
+  }
+  return `${provider ?? "?"} · ${model}`;
+}
+
 /** Hermes の考える深さ（agent.reasoning_effort）。接続先が対応していない深さは Hermes が近いものに丸める */
 export const HERMES_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"] as const;
 
@@ -292,18 +301,18 @@ export class SystemService {
         const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string; sources?: string[] }[]; effort?: string | null }>;
         for (const [profile, v] of Object.entries(r)) {
           if (claude && profile === CLAUDE_AGENT) continue;
-          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? `${c.provider} · ${c.model}`, note: [c.note, ...(c.sources ?? [])].filter(Boolean).join(" / "), current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
+          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? modelLabel(c.provider, c.model), note: [c.note, ...(c.sources ?? [])].filter(Boolean).join(" / "), current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
           // サブスク（directsdk など）は許可リストに無くても、同じ接続先のモデルを選べるようにする（料金は月額のまま）
           if (!("extras" in v) && v.current.provider && SUBSCRIPTION_MODELS[v.current.provider]) {
             for (const m of SUBSCRIPTION_MODELS[v.current.provider]) {
               if (v.choices.some((c) => c.provider === v.current.provider && c.model === m)) continue;
-              choices.push({ id: `sub:${m}`, label: `${v.current.provider.startsWith("claude") ? "claude" : v.current.provider} · ${m}`, note: "サブスク", current: m === v.current.model });
+              choices.push({ id: `sub:${m}`, label: modelLabel(v.current.provider, m), note: "サブスク", current: m === v.current.model });
             }
           }
           out.push({
             key: `hermes:${profile}`,
             name: this.names(profile),
-            current: v.current.model ? `${v.current.provider ?? "?"} · ${v.current.model}` : "?",
+            current: v.current.model ? modelLabel(v.current.provider, v.current.model) : "?",
             choices,
             // 古い仲介は effort を返さない（キーが無い）。そのときは出さない
             ...("effort" in v ? { effort: { current: v.effort ?? null, choices: [...HERMES_EFFORTS] } } : {}),
@@ -346,7 +355,7 @@ export class SystemService {
           out.push({
             id: a.id,
             kind: "hermes",
-            model: a.model.model ? `${a.model.provider ?? "?"} · ${a.model.model}` : "?",
+            model: a.model.model ? modelLabel(a.model.provider, a.model.model) : "?",
             soul: a.soul,
             files: Object.entries(a.files).map(([k, path]) => ({ label: LABEL[k] ?? k, root: "hermes" as const, path })),
             skills: a.skills.map((x) => ({ ...x, root: "hermes" as const })),

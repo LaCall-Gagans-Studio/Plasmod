@@ -110,6 +110,19 @@ describe("システム", () => {
     await expect(svc.setEffort("hermes:../x", "high")).rejects.toThrow();
   });
 
+  test("Claudeサブスクの自動候補と現在モデルは全プロファイルで読みやすい名前になる", async () => {
+    const provider = "claude-subscription-directsdk-experimental";
+    const svc = new SystemService(null as never, async () => JSON.stringify({ strategy: {
+      current: { provider, model: "sonnet" },
+      choices: [{ provider, model: "sonnet" }, { provider, model: "opus", label: "Claude Opus" }, { provider, model: "haiku" }], extras: [],
+    }, legacy: { current: { provider, model: "haiku" }, choices: [] } }), [], (id) => id);
+    const models = await svc.models();
+    expect(models[0]!.current).toBe("Claude Sonnet");
+    expect(models[0]!.choices.map((c) => c.label)).toEqual(["Claude Sonnet", "Claude Opus", "Claude Haiku"]);
+    expect(models[1]!.current).toBe("Claude Haiku");
+    expect(models[1]!.choices.map((c) => c.label)).toEqual(["Claude Opus", "Claude Sonnet", "Claude Haiku"]);
+  });
+
   test("新しい仲介で絞った候補に、サーバーが購読候補を足し戻さない", async () => {
     const svc = new SystemService(null as never, async () => JSON.stringify({ reki: {
       current: { provider: "claude-subscription-directsdk-experimental", model: "opus" },
