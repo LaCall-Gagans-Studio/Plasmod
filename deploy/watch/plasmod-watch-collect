@@ -6,7 +6,8 @@
 秘密は出さない（鍵・トークンらしい文字列は伏せる）。メール・Beeper の中身は集めない。
 
   its.md       アプリの判断の速さ・通知の再送・エラー、カンバンの所要時間・止まり・失敗、
-               エージェントの使用量と費用、cron の結果、自動デプロイ、サービスの再起動・失敗、サーバーの負荷
+               エージェントの使用量と費用、cron の結果、自動デプロイ、サービスの再起動・失敗、
+               Hermes のプラグインの版（入っている版と GitHub の最新）、サーバーの負荷
   strategy.md  メモ・注釈・判断に書いたコメント、
                動いた時間帯、チャットの題名（最初の一言だけ）、カンバンで頼んだこと
 
@@ -295,10 +296,81 @@ def its_host():
     return lines
 
 
+VERSION_RE = re.compile(r"""^version:\s*["']?([^"'\s#]+)""", re.M)
+GITHUB_RE = re.compile(r"github\.com[/:]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?(?:/tree/[^/#]+/([^#?]+))?(?:#(.+))?$")
+
+
+def fetch_text(url, timeout=10):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "plasmod-watch-collect"}), timeout=timeout) as r:
+        return r.read(200_000).decode("utf-8", "replace")
+
+
+def plugin_version(path):
+    try:
+        m = VERSION_RE.search(open(path, encoding="utf-8", errors="replace").read(20_000))
+    except OSError:
+        return None
+    return m.group(1) if m else None
+
+
+def plugin_upstream(row):
+    """インストールの記録（plugins/.install-metadata.json の1行）から GitHub の owner/repo と subdir"""
+    if not isinstance(row, dict):
+        return None
+    cat = row.get("catalog") if isinstance(row.get("catalog"), dict) else {}
+    for src in (row.get("source"), cat.get("repo")):
+        m = GITHUB_RE.search(str(src or "").strip().rstrip("/"))
+        if m:
+            sub = (m.group(3) or m.group(4) or row.get("subdir") or cat.get("subdir") or "").strip("/")
+            return m.group(1), m.group(2), sub
+    return None
+
+
+def its_plugins():
+    """プロファイルごとに入れたプラグイン（plugins/*）の版と、取ってきた元（GitHub の既定ブランチ）の版"""
+    found = {}  # (名前, 版, 元) → [プロファイル]
+    for prof, home in profiles().items():
+        pdir = os.path.join(home, "plugins")
+        try:
+            meta = json.load(open(os.path.join(pdir, ".install-metadata.json"), encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            meta = {}
+        for y in sorted(glob.glob(os.path.join(pdir, "*", "plugin.yaml"))):
+            name = os.path.basename(os.path.dirname(y))
+            row = meta.get(name) if isinstance(meta, dict) else None
+            up = plugin_upstream(row)
+            pinned = bool(isinstance(row, dict) and row.get("pinned"))
+            found.setdefault((name, plugin_version(y) or "?", up, pinned), []).append(prof)
+    latest = {}
+    lines = []
+    for (name, ver, up, pinned), profs in sorted(found.items(), key=lambda x: (x[0][0], x[0][1])):
+        if up is None:
+            lines.append(f"- {name} {ver}（{'・'.join(profs)}）・取ってきた元の記録なし（最新か分からない）")
+            continue
+        if up not in latest:
+            owner, repo, sub = up
+            try:
+                latest[up] = plugin_version_text(fetch_text(
+                    f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{sub + '/' if sub else ''}plugin.yaml"))
+            except Exception as e:  # noqa: BLE001 — 取れなくても他は出す
+                latest[up] = f"取れなかった（{mask(type(e).__name__, 40)}）"
+        new = latest[up]
+        mark = "同じ" if new == ver else ("新しい版あり" if new and not new.startswith("取れ") else "?")
+        lines.append(f"- {name} {ver}（{'・'.join(profs)}）・元 {up[0]}/{up[1]}{'/' + up[2] if up[2] else ''} の最新 {new or '?'} → {mark}"
+                     f"{'・commit に固定' if pinned else ''}")
+    return lines
+
+
+def plugin_version_text(text):
+    m = VERSION_RE.search(text or "")
+    return m.group(1) if m else None
+
+
 def build_its():
     head = [f"# ITS 用の週次データ（{jst(SINCE)}〜{jst(NOW)}、{DAYS}日）", ""]
     parts = [("アプリ（Plasmod）の使われ方", its_app), ("サービスのログ", its_service), ("カンバン", its_kanban),
-             ("エージェントの使用量と費用", its_usage), ("cron", its_cron), ("自動デプロイ", its_deploy), ("サーバー", its_host)]
+             ("エージェントの使用量と費用", its_usage), ("cron", its_cron), ("自動デプロイ", its_deploy),
+             ("Hermes のプラグインの版", its_plugins), ("サーバー", its_host)]
     out = head
     for t, f in parts:
         out += section(t, f)

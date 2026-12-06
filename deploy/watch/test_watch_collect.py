@@ -87,6 +87,26 @@ class WatchCollectTest(unittest.TestCase):
         self.assertIn("2.75, 3.10", t)
         self.assertNotIn("abcdefghijklmnop", t)
 
+    def test_plugins(self):
+        hh = os.path.join(self.dir, "hermes")
+        for prof, ver in (("", "0.3.3"), ("profiles/auditor/", "0.5.0")):
+            d = os.path.join(hh, prof, "plugins", "claude-x")
+            os.makedirs(d)
+            open(os.path.join(d, "plugin.yaml"), "w").write(f"name: claude-x\nversion: {ver}\n")
+            json.dump({"claude-x": {"source": "https://github.com/Org/plugins.git#claude-x", "pinned": True}},
+                      open(os.path.join(hh, prof, "plugins", ".install-metadata.json"), "w"))
+        os.makedirs(os.path.join(hh, "plugins", "local-only"))
+        open(os.path.join(hh, "plugins", "local-only", "plugin.yaml"), "w").write('version: "1.2"\n')
+        urls = []
+        self.m.fetch_text = lambda url, timeout=10: urls.append(url) or "name: claude-x\nversion: 0.5.0\n"
+        t = "\n".join(self.m.its_plugins())
+        self.assertEqual(urls, ["https://raw.githubusercontent.com/Org/plugins/HEAD/claude-x/plugin.yaml"])  # 同じ元は1回
+        self.assertIn("claude-x 0.3.3（default）・元 Org/plugins/claude-x の最新 0.5.0 → 新しい版あり・commit に固定", t)
+        self.assertIn("claude-x 0.5.0（auditor）・元 Org/plugins/claude-x の最新 0.5.0 → 同じ", t)
+        self.assertIn("local-only 1.2（default）・取ってきた元の記録なし", t)
+        self.m.fetch_text = lambda url, timeout=10: (_ for _ in ()).throw(OSError("offline"))
+        self.assertIn("取れなかった（OSError）", "\n".join(self.m.its_plugins()))
+
     def test_strategy(self):
         t = self.m.build_strategy()
         self.assertIn("旅の準備", t)
