@@ -1,4 +1,4 @@
-// メモの ```json の箱。JSON を木にして見せる（折りたたみ・色分け・コピー）。DOM だけで作り、枠（iframe）は使わない。
+// メモの ```json の箱。JSON を、左に項目名・右に値の二列の読み物にして見せる（折りたたみ・コピー付き）。DOM だけで作り、枠（iframe）は使わない。
 // 値は textContent で入れるので、JSON の中の文字列が HTML として解釈されることはない。
 
 export type JsonParse = { ok: true; value: unknown } | { ok: false; message: string };
@@ -95,7 +95,7 @@ type Kind = "string" | "number" | "boolean" | "null" | "array" | "object";
 export const kindOf = (v: unknown): Kind =>
   v === null ? "null" : Array.isArray(v) ? "array" : typeof v === "object" ? "object" : (typeof v as "string" | "number" | "boolean");
 
-/** 閉じているときに出す要約（{3} / [5]） */
+/** 閉じているときに出す要約（3 件 / 3 項目） */
 export const summaryOf = (v: unknown): string => {
   if (Array.isArray(v)) return `${v.length} 件`;
   if (v && typeof v === "object") return `${Object.keys(v).length} 項目`;
@@ -107,11 +107,18 @@ export const pathOf = (parent: string, key: string | number): string =>
   typeof key === "number" ? `${parent}[${key}]` : /^[A-Za-z_$][\w$]*$/.test(key) ? (parent ? `${parent}.${key}` : key) : `${parent}[${JSON.stringify(key)}]`;
 
 /** 深さがこの値より下は、最初は閉じておく */
-const OPEN_DEPTH = 2;
+const OPEN_DEPTH = 3;
 /** 項目がこの数を超える入れ物は、最初は閉じておく */
 const OPEN_ITEMS = 40;
+/** 短い値だけの配列は、この数まで「タグ」で並べる */
+const CHIP_MAX = 30;
+const CHIP_LEN = 24;
+/** カードの見出しに使う項目名（先に見つかったもの） */
+const TITLE_KEYS = ["name", "title", "label", "名前", "名称", "タイトル", "件名", "id"];
 
 type Copy = (text: string, done: (ok: boolean) => void) => void;
+type Fold = { setOpen: (open: boolean) => void };
+type Ctx = { copy: Copy; folds: Fold[] };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) => {
   const n = document.createElement(tag);
@@ -142,82 +149,145 @@ function button(label: string, aria: string, copy: Copy | null, text: () => stri
   return b;
 }
 
-type NodeApi = { el: HTMLElement; setOpen: (open: boolean) => void };
+const isContainer = (v: unknown) => v !== null && typeof v === "object";
+const isEmpty = (v: unknown) => (Array.isArray(v) ? v.length === 0 : Object.keys(v as object).length === 0);
+const plainText = (v: unknown) => (typeof v === "string" ? v : String(v));
 
-function renderNode(value: unknown, key: string | number | null, path: string, depth: number, copy: Copy, all: NodeApi[]): HTMLElement {
+/** 葉（文字・数・真偽・null）の見た目。引用符は付けない */
+function leaf(value: unknown): HTMLElement {
   const kind = kindOf(value);
-  const row = el("div", "jb-node");
-  const head = el("div", "jb-row");
-  const keyEl = (): HTMLElement | null => {
-    if (key === null) return null;
-    const k = el("span", typeof key === "number" ? "jb-idx" : "jb-key", typeof key === "number" ? String(key) : JSON.stringify(key));
-    return k;
-  };
-  const copyBtn = (text: () => string, aria: string) => button("コピー", aria, copy, text);
+  if (kind === "string") return value === "" ? el("span", "jb-empty", "（空）") : el("span", "jb-str", value as string);
+  if (kind === "null") return el("span", "jb-empty", "なし");
+  if (kind === "boolean") return el("span", `jb-bool ${value ? "is-true" : "is-false"}`, String(value));
+  return el("span", "jb-num", String(value));
+}
 
-  if (kind !== "array" && kind !== "object") {
-    const k = keyEl();
-    if (k) head.append(k, el("span", "jb-punct", ": "));
-    const shown = kind === "string" ? JSON.stringify(value) : String(value);
-    head.append(el("span", `jb-${kind}`, shown));
-    const actions = el("span", "jb-actions");
-    actions.append(copyBtn(() => (kind === "string" ? (value as string) : String(value)), "値をコピー"));
-    head.append(actions);
-    row.append(head);
-    return row;
-  }
+function actionsFor(path: string, value: unknown, ctx: Ctx): HTMLElement {
+  const a = el("span", "jb-actions");
+  if (path) a.append(button("場所", "場所をコピー", ctx.copy, () => path));
+  a.append(isContainer(value) ? button("コピー", "この部分をコピー", ctx.copy, () => prettyJson(value)) : button("コピー", "値をコピー", ctx.copy, () => plainText(value)));
+  return a;
+}
 
-  const isArr = kind === "array";
-  const entries: [string | number, unknown][] = isArr ? (value as unknown[]).map((v, i) => [i, v]) : Object.entries(value as object);
-  const [open, close] = isArr ? ["[", "]"] : ["{", "}"];
-  const toggle = el("button", "jb-toggle") as HTMLButtonElement;
-  toggle.type = "button";
-  toggle.addEventListener("mousedown", (e) => e.preventDefault());
-  const k = keyEl();
-  const sum = el("span", "jb-sum", `${open} ${summaryOf(value)} ${close}`);
-  const body = el("div", "jb-children");
-  const tail = el("div", "jb-row jb-tail", close);
-  head.append(toggle);
-  if (k) head.append(k, el("span", "jb-punct", ": "));
-  head.append(el("span", "jb-punct", open), sum);
-  const actions = el("span", "jb-actions");
-  if (path) actions.append(button("場所", "場所をコピー", copy, () => path));
-  actions.append(copyBtn(() => prettyJson(value), "この部分をコピー"));
-  head.append(actions);
+/** 押した行だけ、操作（場所・コピー）を出したままにする（触る端末では hover が無いため） */
+let picked: HTMLElement | null = null;
+const select = (n: HTMLElement) => {
+  picked?.classList.remove("is-picked");
+  picked = picked === n ? null : n;
+  picked?.classList.add("is-picked");
+};
 
+const chevron = () => {
+  const t = el("button", "jb-toggle", "›");
+  t.type = "button";
+  t.addEventListener("mousedown", (e) => e.preventDefault());
+  return t;
+};
+
+/** 折りたたみの仕組み。開くまで中の DOM は作らない */
+function makeFold(value: unknown, path: string, depth: number, ctx: Ctx, root: HTMLElement, toggle: HTMLButtonElement, sum: HTMLElement, host: HTMLElement) {
+  const count = Array.isArray(value) ? value.length : Object.keys(value as object).length;
   let built = false;
   const setOpen = (o: boolean) => {
     if (o && !built) {
       built = true;
-      for (const [ck, cv] of entries) body.append(renderNode(cv, ck, pathOf(path, ck), depth + 1, copy, all));
+      host.append(block(value, path, depth + 1, ctx));
     }
-    row.classList.toggle("is-open", o);
-    toggle.textContent = o ? "▾" : "▸";
+    root.classList.toggle("is-open", o);
     toggle.setAttribute("aria-expanded", String(o));
     toggle.setAttribute("aria-label", o ? "たたむ" : "ひらく");
     sum.hidden = o;
-    body.hidden = !o;
-    tail.hidden = !o;
+    host.hidden = !o;
   };
   toggle.addEventListener("click", (e) => {
     e.preventDefault();
-    setOpen(!row.classList.contains("is-open"));
+    e.stopPropagation();
+    setOpen(!root.classList.contains("is-open"));
   });
-  if (entries.length === 0) {
-    toggle.disabled = true;
-    toggle.textContent = "";
-    sum.textContent = `${open}${close}`;
-    body.hidden = tail.hidden = true;
-    row.append(head, body, tail);
+  ctx.folds.push({ setOpen });
+  setOpen(depth < OPEN_DEPTH && count <= OPEN_ITEMS);
+}
+
+/** 入れ物の中身: オブジェクトは二列の表、配列はタグ・箇条書き・カード */
+function block(value: unknown, path: string, depth: number, ctx: Ctx): HTMLElement {
+  if (!Array.isArray(value)) {
+    const grid = el("div", "jb-grid");
+    for (const [k, v] of Object.entries(value as object)) grid.append(item(k, v, pathOf(path, k), depth, ctx));
+    return grid;
+  }
+  const chips = value.length > 0 && value.length <= CHIP_MAX && value.every((v) => !isContainer(v) && v !== "" && v !== null && String(v).length <= CHIP_LEN && !String(v).includes("\n"));
+  if (chips) {
+    const wrap = el("div", "jb-chips");
+    for (const v of value) wrap.append(el("span", `jb-chip is-${kindOf(v)}`, plainText(v)));
+    return wrap;
+  }
+  const list = el("div", "jb-list");
+  value.forEach((v, i) => list.append(entry(v, i, pathOf(path, i), depth, ctx)));
+  return list;
+}
+
+/** 二列の1行: 左に項目名、右に値 */
+function item(key: string, value: unknown, path: string, depth: number, ctx: Ctx): HTMLElement {
+  const row = el("div", "jb-item");
+  const k = el("div", "jb-k");
+  const v = el("div", "jb-v");
+  const label = el("span", "jb-label", key);
+  label.title = key;
+  if (!isContainer(value) || isEmpty(value)) {
+    k.append(label);
+    v.append(isContainer(value) ? el("span", "jb-empty", "（なし）") : leaf(value));
+    row.append(k, v, actionsFor(path, value, ctx));
+    row.addEventListener("click", () => select(row));
     return row;
   }
-  all.push({ el: row, setOpen });
-  row.append(head, body, tail);
-  setOpen(depth < OPEN_DEPTH && entries.length <= OPEN_ITEMS);
+  row.classList.add("is-group");
+  const toggle = chevron();
+  const sum = el("span", "jb-count", summaryOf(value));
+  const host = el("div", "jb-nest");
+  k.append(toggle, label, sum);
+  v.append(host);
+  makeFold(value, path, depth, ctx, row, toggle, sum, host);
+  k.addEventListener("click", () => {
+    select(row);
+    toggle.click();
+  });
+  row.append(k, v, actionsFor(path, value, ctx));
   return row;
 }
 
-/** JSON の箱の中身（道具の列＋木）を作る。読めなければ、理由と元の文字を出す */
+/** 配列の1つ分: 葉は箇条書き、入れ物はカード */
+function entry(value: unknown, index: number, path: string, depth: number, ctx: Ctx): HTMLElement {
+  if (!isContainer(value)) {
+    const li = el("div", "jb-li");
+    li.append(el("span", "jb-bullet", "•"), leaf(value), actionsFor(path, value, ctx));
+    li.addEventListener("click", () => select(li));
+    return li;
+  }
+  const card = el("div", "jb-card");
+  const head = el("div", "jb-card-head");
+  const toggle = chevron();
+  const sum = el("span", "jb-count", summaryOf(value));
+  const host = el("div", "jb-card-body");
+  const title = !Array.isArray(value) ? TITLE_KEYS.map((t) => (value as Record<string, unknown>)[t]).find((t) => typeof t === "string" && t !== "") : undefined;
+  head.append(toggle, el("span", "jb-no", String(index + 1)));
+  if (typeof title === "string") head.append(el("span", "jb-title", title));
+  head.append(sum, actionsFor(path, value, ctx));
+  card.append(head, host);
+  if (isEmpty(value)) {
+    toggle.disabled = true;
+    sum.textContent = "（なし）";
+    host.hidden = true;
+    return card;
+  }
+  makeFold(value, path, depth, ctx, card, toggle, sum, host);
+  head.addEventListener("click", () => {
+    select(head);
+    toggle.click();
+  });
+  return card;
+}
+
+/** JSON の箱の中身（道具の列＋二列の本文）を作る。読めなければ、理由と元の文字を出す */
 export function renderJsonBox(source: string, copy: Copy): HTMLElement {
   const root = el("div", "jb");
   const r = parseJson(source);
@@ -231,52 +301,95 @@ export function renderJsonBox(source: string, copy: Copy): HTMLElement {
     root.append(bar, el("pre", "jb-raw", source));
     return root;
   }
-  const kind = kindOf(r.value);
-  const all: NodeApi[] = [];
-  const tree = el("div", "jb-tree");
-  tree.append(renderNode(r.value, null, "", 0, copy, all));
-  bar.append(el("span", "jb-badge", "JSON"), el("span", "jb-msg", kind === "array" || kind === "object" ? `${kind === "array" ? "配列" : "オブジェクト"} ・ ${summaryOf(r.value)}` : kind));
+  const ctx: Ctx = { copy, folds: [] };
+  const body = el("div", "jb-body");
+  const v = r.value;
+  if (isContainer(v)) body.append(isEmpty(v) ? el("span", "jb-empty", "（なし）") : block(v, "", 0, ctx));
+  else body.append(leaf(v));
+  bar.append(el("span", "jb-msg", isContainer(v) ? summaryOf(v) : ""));
   const actions = el("span", "jb-actions is-bar");
-  if (all.length) {
+  if (ctx.folds.length) {
     actions.append(
-      button("すべてひらく", "すべてひらく", null, () => "", () => { for (let i = 0; i < all.length; i++) all[i].setOpen(true); }),
-      button("すべてたたむ", "すべてたたむ", null, () => "", () => { for (let i = 1; i < all.length; i++) all[i].setOpen(false); }),
+      button("すべてひらく", "すべてひらく", null, () => "", () => { for (const f of ctx.folds) f.setOpen(true); }),
+      button("すべてたたむ", "すべてたたむ", null, () => "", () => { for (const f of ctx.folds) f.setOpen(false); }),
     );
   }
-  actions.append(button("1行でコピー", "1行にしてコピー", copy, () => compactJson(r.value)), button("整形してコピー", "整形してコピー", copy, () => prettyJson(r.value)));
+  actions.append(button("コピー", "整形してコピー", copy, () => prettyJson(v)));
   bar.append(actions);
-  root.append(bar, tree);
+  root.append(bar, body);
   return root;
 }
 
+const SANS = "var(--font-sans)";
+// 操作は、その行にポインタが乗った時・触った時だけ出す（入れ子の外側の行では出さない）
+const SHOW = [
+  ".jb-item:not(.is-group):hover > .jb-actions",
+  ".jb-item.is-group > .jb-k:hover ~ .jb-actions",
+  ".jb-li:hover > .jb-actions",
+  ".jb-card-head:hover > .jb-actions",
+  ".is-picked > .jb-actions",
+  ".jb-item:focus-within > .jb-actions",
+].map((r) => `.cm-lp-jbox ${r}`).join(", ");
+
 /** 箱の見た目（CodeMirror の theme に混ぜる） */
 export const jsonBoxTheme = {
-  ".cm-lp-jbox": { margin: "0.5em 0", border: "1px solid var(--color-line)", borderRadius: "10px", overflow: "hidden", backgroundColor: "var(--color-panel)", fontFamily: "var(--font-mono)", fontSize: "0.84em" },
-  ".cm-lp-jbox .jb-bar": { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5em", padding: "6px 10px", borderBottom: "1px solid var(--color-line)", backgroundColor: "var(--color-chip)", fontFamily: "system-ui, 'Noto Sans JP', sans-serif" },
-  ".cm-lp-jbox .jb-badge": { padding: "0 0.6em", borderRadius: "999px", fontSize: "0.85em", fontWeight: "700", letterSpacing: "0.04em", color: "var(--color-blue)", backgroundColor: "var(--color-blue-soft)" },
+  ".cm-lp-jbox": { margin: "0.6em 0", border: "1px solid var(--color-line)", borderRadius: "14px", overflow: "hidden", backgroundColor: "var(--color-panel)", fontFamily: SANS, fontSize: "0.94em", lineHeight: "1.7", color: "var(--color-ink)" },
+  // 上の道具の列は目立たせない
+  ".cm-lp-jbox .jb-bar": { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.5em", padding: "6px 12px", borderBottom: "1px solid var(--color-line)", backgroundColor: "var(--color-panel-2)", minHeight: "34px" },
+  ".cm-lp-jbox .jb-badge": { padding: "0 0.6em", borderRadius: "999px", fontSize: "0.82em", fontWeight: "700", color: "var(--color-blue)", backgroundColor: "var(--color-blue-soft)" },
   ".cm-lp-jbox .jb-badge.is-error": { color: "var(--color-red-ink)", backgroundColor: "var(--color-red-soft)" },
-  ".cm-lp-jbox .jb-msg": { flex: "1 1 auto", minWidth: "0", color: "var(--color-mute)", fontSize: "0.9em" },
-  ".cm-lp-jbox .jb-actions": { display: "inline-flex", gap: "4px", marginLeft: "auto", opacity: "0", transition: "opacity .12s" },
-  ".cm-lp-jbox .jb-actions.is-bar": { opacity: "1", flexWrap: "wrap" },
-  ".cm-lp-jbox .jb-row:hover > .jb-actions, .cm-lp-jbox .jb-row:focus-within > .jb-actions": { opacity: "1" },
-  "@media (hover: none)": { ".cm-lp-jbox .jb-actions": { opacity: "1" } },
-  ".cm-lp-jbox .jb-btn": { border: "1px solid var(--color-line-2)", borderRadius: "6px", padding: "0 0.6em", minHeight: "22px", fontFamily: "system-ui, 'Noto Sans JP', sans-serif", fontSize: "0.82em", lineHeight: "1.6", color: "var(--color-ink-2)", backgroundColor: "var(--color-panel)", cursor: "pointer" },
+  ".cm-lp-jbox .jb-msg": { flex: "1 1 auto", minWidth: "0", color: "var(--color-mute)", fontSize: "0.82em", letterSpacing: "0.02em" },
+  ".cm-lp-jbox .jb-actions": { display: "inline-flex", gap: "4px", flex: "none", opacity: "0", transition: "opacity .12s" },
+  ".cm-lp-jbox .jb-actions.is-bar": { opacity: "1", flexWrap: "wrap", marginLeft: "auto" },
+  [SHOW]: { opacity: "1" },
+  ".cm-lp-jbox .jb-btn": { border: "1px solid transparent", borderRadius: "999px", padding: "0 0.75em", minHeight: "22px", fontFamily: SANS, fontSize: "0.78em", lineHeight: "1.6", color: "var(--color-mute)", backgroundColor: "var(--color-chip)", cursor: "pointer" },
+  ".cm-lp-jbox .jb-btn:hover": { color: "var(--color-ink)", borderColor: "var(--color-line-2)" },
   ".cm-lp-jbox .jb-btn.is-done": { color: "var(--color-lime-ink)", backgroundColor: "var(--color-lime-soft)", borderColor: "var(--color-lime-line)" },
-  ".cm-lp-jbox .jb-tree": { padding: "8px 10px", overflowX: "auto", lineHeight: "1.65" },
-  ".cm-lp-jbox .jb-children": { marginLeft: "0.55em", paddingLeft: "1.1em", borderLeft: "1px solid var(--color-line)" },
-  ".cm-lp-jbox .jb-row": { display: "flex", alignItems: "baseline", gap: "0.15em", minHeight: "1.65em" },
-  ".cm-lp-jbox .jb-tail": { paddingLeft: "1.6em", color: "var(--color-mute)" },
-  ".cm-lp-jbox .jb-toggle": { width: "1.4em", flex: "none", border: "0", background: "transparent", color: "var(--color-mute)", cursor: "pointer", padding: "0" },
-  ".cm-lp-jbox .jb-toggle:disabled": { cursor: "default" },
-  ".cm-lp-jbox .jb-node > .jb-row:not(:has(.jb-toggle))": { paddingLeft: "1.4em" },
-  ".cm-lp-jbox .jb-key": { color: "var(--color-blue)" },
-  ".cm-lp-jbox .jb-idx": { color: "var(--color-mute)" },
-  ".cm-lp-jbox .jb-punct": { color: "var(--color-mute)" },
-  ".cm-lp-jbox .jb-sum": { color: "var(--color-mute)", fontStyle: "italic", marginLeft: "0.3em" },
-  ".cm-lp-jbox .jb-string": { color: "var(--color-lime-ink)", overflowWrap: "anywhere", whiteSpace: "pre-wrap" },
-  ".cm-lp-jbox .jb-number": { color: "var(--color-orange-ink)" },
-  ".cm-lp-jbox .jb-boolean": { color: "var(--color-orange)", fontWeight: "700" },
-  ".cm-lp-jbox .jb-null": { color: "var(--color-mute)", fontStyle: "italic" },
-  ".cm-lp-jbox .jb-raw": { margin: "0", padding: "8px 10px", overflowX: "auto", color: "var(--color-ink-2)", whiteSpace: "pre-wrap" },
+  ".cm-lp-jbox .jb-body": { padding: "6px 14px 8px", overflowX: "auto" },
+  // 二列: 左は項目名、右は値
+  ".cm-lp-jbox .jb-grid": { display: "flex", flexDirection: "column" },
+  ".cm-lp-jbox .jb-item": { position: "relative", display: "grid", gridTemplateColumns: "minmax(5.5em, 10em) minmax(0, 1fr)", columnGap: "1.1em", padding: "7px 0", borderTop: "1px solid var(--color-line)" },
+  ".cm-lp-jbox .jb-grid > .jb-item:first-child": { borderTop: "0" },
+  ".cm-lp-jbox .jb-item > .jb-actions": { position: "absolute", top: "6px", right: "0", backgroundColor: "var(--color-panel)", boxShadow: "-8px 0 8px var(--color-panel)" },
+  ".cm-lp-jbox .jb-k": { display: "flex", alignItems: "baseline", gap: "0.2em", minWidth: "0", color: "var(--color-mute)", fontSize: "0.86em", fontWeight: "600", letterSpacing: "0.02em" },
+  ".cm-lp-jbox .jb-label": { overflowWrap: "anywhere" },
+  ".cm-lp-jbox .jb-v": { minWidth: "0" },
+  // 入れ物は、見出しの下に二列の小さな節として開く
+  ".cm-lp-jbox .jb-item.is-group": { display: "block" },
+  ".cm-lp-jbox .jb-item.is-group > .jb-k": { alignItems: "center", gap: "0.45em", cursor: "pointer", color: "var(--color-ink-2)" },
+  ".cm-lp-jbox .jb-nest": { margin: "5px 0 0 0.55em", paddingLeft: "0.95em", borderLeft: "2px solid var(--color-line)" },
+  ".cm-lp-jbox .jb-nest .jb-item": { padding: "5px 0" },
+  ".cm-lp-jbox .jb-toggle": { flex: "none", width: "1.1em", height: "1.4em", border: "0", background: "transparent", color: "var(--color-mute)", cursor: "pointer", padding: "0", fontSize: "1.15em", lineHeight: "1", transition: "transform .12s", textAlign: "center" },
+  ".cm-lp-jbox .jb-toggle:disabled": { visibility: "hidden" },
+  ".cm-lp-jbox .is-open > .jb-k > .jb-toggle, .cm-lp-jbox .is-open > .jb-card-head > .jb-toggle": { transform: "rotate(90deg)" },
+  ".cm-lp-jbox .jb-count": { display: "inline-block", padding: "0 0.65em", borderRadius: "999px", fontSize: "0.8em", color: "var(--color-mute)", backgroundColor: "var(--color-chip)" },
+  // 値
+  ".cm-lp-jbox .jb-str": { whiteSpace: "pre-wrap", overflowWrap: "anywhere", color: "var(--color-ink)" },
+  ".cm-lp-jbox .jb-num": { fontVariantNumeric: "tabular-nums", color: "var(--color-orange-ink)", fontWeight: "600" },
+  ".cm-lp-jbox .jb-bool": { display: "inline-block", padding: "0 0.65em", borderRadius: "999px", fontSize: "0.82em", fontWeight: "700" },
+  ".cm-lp-jbox .jb-bool.is-true": { color: "var(--color-lime-ink)", backgroundColor: "var(--color-lime-soft)" },
+  ".cm-lp-jbox .jb-bool.is-false": { color: "var(--color-mute)", backgroundColor: "var(--color-chip)" },
+  ".cm-lp-jbox .jb-empty": { color: "var(--color-mute)", opacity: "0.75", fontSize: "0.9em" },
+  // 配列
+  ".cm-lp-jbox .jb-chips": { display: "flex", flexWrap: "wrap", gap: "5px", padding: "2px 0" },
+  ".cm-lp-jbox .jb-chip": { padding: "0 0.75em", borderRadius: "999px", fontSize: "0.88em", color: "var(--color-ink-2)", backgroundColor: "var(--color-chip)", overflowWrap: "anywhere" },
+  ".cm-lp-jbox .jb-chip.is-number": { color: "var(--color-orange-ink)", backgroundColor: "var(--color-orange-soft)", fontVariantNumeric: "tabular-nums" },
+  ".cm-lp-jbox .jb-chip.is-boolean": { color: "var(--color-lime-ink)", backgroundColor: "var(--color-lime-soft)" },
+  ".cm-lp-jbox .jb-list": { display: "flex", flexDirection: "column", gap: "8px", padding: "2px 0" },
+  ".cm-lp-jbox .jb-li": { position: "relative", display: "flex", alignItems: "baseline", gap: "0.6em" },
+  ".cm-lp-jbox .jb-li > .jb-actions": { position: "absolute", top: "0", right: "0", backgroundColor: "var(--color-panel)", boxShadow: "-8px 0 8px var(--color-panel)" },
+  ".cm-lp-jbox .jb-bullet": { flex: "none", color: "var(--color-line-2)" },
+  ".cm-lp-jbox .jb-card": { border: "1px solid var(--color-line)", borderRadius: "10px", backgroundColor: "var(--color-panel-2)" },
+  ".cm-lp-jbox .jb-card-head": { display: "flex", alignItems: "center", gap: "0.5em", padding: "6px 10px", cursor: "pointer" },
+  ".cm-lp-jbox .jb-card-head > .jb-actions": { marginLeft: "auto" },
+  ".cm-lp-jbox .jb-card-body .jb-item": { padding: "6px 0" },
+  ".cm-lp-jbox .jb-no": { flex: "none", minWidth: "1.6em", padding: "0 0.5em", borderRadius: "999px", textAlign: "center", fontSize: "0.78em", fontWeight: "700", fontVariantNumeric: "tabular-nums", color: "var(--color-blue)", backgroundColor: "var(--color-blue-soft)" },
+  ".cm-lp-jbox .jb-title": { fontWeight: "700", overflowWrap: "anywhere", minWidth: "0" },
+  ".cm-lp-jbox .jb-card-body": { padding: "0 12px 6px", borderTop: "1px solid var(--color-line)" },
+  ".cm-lp-jbox .jb-raw": { margin: "0", padding: "10px 14px", overflowX: "auto", color: "var(--color-ink-2)", whiteSpace: "pre-wrap", fontFamily: "var(--font-mono)", fontSize: "0.88em" },
+  "@media (max-width: 560px)": {
+    ".cm-lp-jbox .jb-item": { gridTemplateColumns: "minmax(4.5em, 6.5em) minmax(0, 1fr)", columnGap: "0.8em" },
+    ".cm-lp-jbox .jb-body": { padding: "4px 10px 6px" },
+  },
   ".cm-lp-jbox-edit": { display: "block", width: "100%", minHeight: "32px", borderTop: "1px solid var(--color-line)", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent" },
 };
