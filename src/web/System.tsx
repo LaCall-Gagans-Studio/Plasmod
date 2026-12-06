@@ -850,7 +850,8 @@ function SpeechPicker() {
         ))}
       </div>
     </div>
-    {(list ?? []).map((e) => <SpeechKey key={e.id} e={e} onChange={setList} />)}
+    {/* キーの欄は、いま選んでいるエンジンの分だけ出す */}
+    {(list ?? []).filter((e) => e.id === engine).map((e) => <SpeechKey key={e.id} e={e} onChange={setList} />)}
     </div>
   );
 }

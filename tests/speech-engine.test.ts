@@ -2,17 +2,17 @@ import { describe, expect, test } from "bun:test";
 import { config } from "../src/server/config";
 import { createApp } from "../src/server/app";
 import { Store } from "../src/server/store";
-import { amivoice, amivoiceText, type KeyStore, recognizeSpeech, removeKey, saveKey, speechEngines, testKey, validKey, withStoredKeys } from "../src/server/speech";
+import { amivoice, amivoiceText, aqua, aquaText, typeless, typelessText, type KeyStore, recognizeSpeech, removeKey, saveKey, speechEngines, testKey, validKey, withStoredKeys } from "../src/server/speech";
 import { encodeWav, remoteDictation, Segmenter } from "../src/web/recorder-dictation";
 
-const cfgWith = (o: Partial<typeof config> = {}) => ({ ...config, amivoiceKey: "", ...o });
+const cfgWith = (o: Partial<typeof config> = {}) => ({ ...config, amivoiceKey: "", aquaKey: "", typelessKey: "", ...o });
 const RATE = 16000;
 const tone = (sec: number, amp: number) => Float32Array.from({ length: Math.round(sec * RATE) }, (_, i) => amp * Math.sin(i / 5));
 const frames = (a: Float32Array, n = 1600) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, (i + 1) * n));
 
 describe("AmiVoice の中継（サーバー）", () => {
   test("キーが無いと使えない一覧になり、認識は 503", async () => {
-    expect(speechEngines(cfgWith())).toEqual([{ id: "amivoice", label: "AmiVoice", available: false, source: "none", tail: "" }]);
+    expect(speechEngines(cfgWith())).toEqual(["amivoice", "aqua", "typeless"].map((id, i) => ({ id, label: ["AmiVoice", "Aqua Voice", "Typeless"][i], available: false, source: "none", tail: "" })));
     expect(speechEngines(cfgWith({ amivoiceKey: "k" }))[0].available).toBe(true);
     await expect(recognizeSpeech("amivoice", new Uint8Array(10), cfgWith())).rejects.toMatchObject({ status: 503 });
     await expect(recognizeSpeech("nope", new Uint8Array(10), cfgWith())).rejects.toMatchObject({ status: 400 });
@@ -212,5 +212,69 @@ describe("キーの保存・削除の本人確認", () => {
     const app = createApp({ ...cfgWith(), allowedLogins: [EMAIL], devNoAuth: false, tailscaleSelfIps: [] }, {} as never, new Store(":memory:"), ".", {});
     const r = await app.request("/api/speech/engines/amivoice/key", { method: "PUT", headers: { "Content-Type": "application/json", ...ME }, body: JSON.stringify({ key: "KEYKEYKEY-123456", password: "x" }) }, tailscaleEnv());
     expect([403, 404]).toContain(r.status);
+  });
+});
+
+describe("Aqua Voice / Typeless", () => {
+  const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status });
+  test("Aqua: dictations に Bearer・WAV・言語を送り、text を返す。キーは本文に載せない", async () => {
+    let url = "", init: RequestInit | undefined;
+    const f = (async (u: string, i: RequestInit) => ((url = u), (init = i), json({ text: " こんにちは。 " }))) as unknown as typeof fetch;
+    expect(await aqua.recognize(new Uint8Array([1, 2]), cfgWith({ aquaKey: "AQ-KEY", speechLang: "ja" }), f)).toBe("こんにちは。");
+    expect(url).toBe("https://api.aquavoice.com/v1/dictations");
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Bearer AQ-KEY");
+    const form = init?.body as FormData;
+    expect(form.get("operation")).toBe("dictate");
+    expect(form.get("language")).toBe("ja");
+    expect(form.get("audio")).toBeInstanceOf(Blob);
+    expect([...form.keys()]).not.toContain("key");
+    await aqua.recognize(new Uint8Array([1]), cfgWith({ aquaKey: "AQ-KEY", speechLang: "auto" }), f);
+    expect((init?.body as FormData).has("language")).toBe(false);
+  });
+  test("Aqua: 失敗の読み分け。接続テストは /me（音声を送らない）", async () => {
+    expect(() => aquaText(401, null)).toThrow("キーが正しくない");
+    expect(() => aquaText(402, null)).toThrow("billing");
+    expect(() => aquaText(503, null)).toThrow("HTTP 503");
+    expect(aquaText(200, {})).toBe("");
+    const urls: string[] = [];
+    const ok = (async (u: string) => (urls.push(u), json({ id: "usr_1" }))) as unknown as typeof fetch;
+    await testKey("aqua", cfgWith({ aquaKey: "AQ-KEY" }), ok);
+    expect(urls).toEqual(["https://api.aquavoice.com/v1/me"]);
+    await expect(testKey("aqua", cfgWith({ aquaKey: "AQ-KEY" }), (async () => json({}, 401)) as unknown as typeof fetch)).rejects.toMatchObject({ status: 401 });
+  });
+  test("Typeless: Token・model・WAV を送り、result.transcript を返す", async () => {
+    let url = "", init: RequestInit | undefined;
+    const f = (async (u: string, i: RequestInit) => ((url = u), (init = i), json({ status: "success", result: { transcript: "明日の会議は十時です。" } }))) as unknown as typeof fetch;
+    expect(await typeless.recognize(new Uint8Array([1, 2]), cfgWith({ typelessKey: "tls_sk_X", typelessModel: "typeless-1.0-lite" }), f)).toBe("明日の会議は十時です。");
+    expect(url).toBe("https://api.typelessapi.com/v1/transcribe");
+    expect((init?.headers as Record<string, string>).Authorization).toBe("Token tls_sk_X");
+    const form = init?.body as FormData;
+    expect(form.get("model")).toBe("typeless-1.0-lite");
+    expect(form.get("language")).toBe("ja");
+    expect(form.get("audio")).toBeInstanceOf(Blob);
+  });
+  test("Typeless: エラーの code を読み分ける。接続テストは無音を 1 回送る", async () => {
+    expect(() => typelessText(401, { error: { code: "INVALID_API_KEY" } })).toThrow("キーが正しくない");
+    expect(() => typelessText(402, { error: { code: "INSUFFICIENT_BALANCE" } })).toThrow("残高");
+    expect(() => typelessText(403, { error: { code: "ACCOUNT_SUSPENDED" } })).toThrow("止まっている");
+    expect(() => typelessText(500, null)).toThrow("HTTP 500");
+    let n = 0;
+    const ok = (async () => (n++, json({ status: "success", result: { transcript: "" } }))) as unknown as typeof fetch;
+    await testKey("typeless", cfgWith({ typelessKey: "tls_sk_X" }), ok);
+    expect(n).toBe(1);
+    await expect(testKey("typeless", cfgWith({ typelessKey: "tls_sk_X" }), (async () => json({ status: "error", error: { code: "INVALID_API_KEY" } }, 401)) as unknown as typeof fetch)).rejects.toMatchObject({ status: 401 });
+  });
+  test("画面から入れたキーは、エンジンごとに別々に保存される", () => {
+    const m = new Map<string, string>();
+    const s: KeyStore = { get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, v), delete: (k) => void m.delete(k) };
+    saveKey("aqua", "AQUAKEY-111111", s);
+    saveKey("typeless", "tls_sk_222222", s);
+    const eff = withStoredKeys(cfgWith(), s);
+    expect([eff.aquaKey, eff.typelessKey, eff.amivoiceKey]).toEqual(["AQUAKEY-111111", "tls_sk_222222", ""]);
+    const list = speechEngines(cfgWith(), s);
+    expect(list.map((e) => [e.id, e.available, e.tail])).toEqual([["amivoice", false, ""], ["aqua", true, "1111"], ["typeless", true, "2222"]]);
+    expect(JSON.stringify(list)).not.toContain("AQUAKEY");
+    removeKey("aqua", s);
+    expect(speechEngines(cfgWith(), s)[1].available).toBe(false);
   });
 });
