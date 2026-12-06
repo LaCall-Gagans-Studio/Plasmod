@@ -15,7 +15,7 @@ export function memosRoutes({ app, memos }: RouteContext) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new MemoError("不正なメモID", 400);
     return id;
   };
-  type MemoBody = { title?: unknown; body?: unknown; project?: unknown; tags?: unknown; baseUpdatedAt?: unknown; parentId?: unknown; headerImage?: unknown };
+  type MemoBody = { title?: unknown; body?: unknown; project?: unknown; tags?: unknown; baseUpdatedAt?: unknown; parentId?: unknown; headerImage?: unknown; secret?: unknown };
   const memoInput = (b: MemoBody) => ({
     title: typeof b.title === "string" ? b.title : undefined,
     body: typeof b.body === "string" ? b.body : undefined,
@@ -23,6 +23,21 @@ export function memosRoutes({ app, memos }: RouteContext) {
     tags: Array.isArray(b.tags) ? (b.tags as string[]) : undefined,
     headerImage: typeof b.headerImage === "string" || b.headerImage === null ? b.headerImage : undefined,
     baseUpdatedAt: typeof b.baseUpdatedAt === "number" ? b.baseUpdatedAt : undefined,
+    secret: typeof b.secret === "boolean" ? b.secret : undefined,
+  });
+  // 鍵束（E2EE のマスター鍵を、メモパスワード・回復コード・指紋で包んだもの）。サーバーは中身を読めない
+  app.get("/api/memo-keyring", (c) => {
+    if (!memos) return c.json({ ok: false, error: "メモは使えない" }, 404);
+    return c.json(memos.keyring() ?? { keyring: null, updatedAt: 0 });
+  });
+  app.put("/api/memo-keyring", async (c) => {
+    try {
+      if (!memos) throw new MemoError("メモは使えない", 404);
+      const b = await c.req.json<{ keyring?: unknown; baseUpdatedAt?: unknown }>().catch(() => ({}) as { keyring?: unknown; baseUpdatedAt?: unknown });
+      return c.json(memos.putKeyring(b.keyring, typeof b.baseUpdatedAt === "number" ? b.baseUpdatedAt : undefined));
+    } catch (e) {
+      return memoFail(c, e);
+    }
   });
   app.get("/api/memos-sync", (c) => {
     if (!memos) return c.json({ ok: false, error: "メモは使えない" }, 404);
