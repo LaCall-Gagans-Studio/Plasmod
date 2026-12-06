@@ -1,6 +1,6 @@
 // root 作業の承認（plasmod-rootd）。依頼の中身を全文見て、パスワードを入れたときだけ root が実行する。
 // パスワードはこの端末のメモリに一瞬あるだけ（保存しない・URL にもログにも出さない）。照合は root 側。
-import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
+import { biometricLabel, ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { Glyph, IconButton } from "./sheet";
 import { ing } from "./dots";
 import { useEffect, useRef, useState } from "react";
@@ -334,7 +334,7 @@ function RootDetail({ id }: { id: string }) {
                   void approve();
                 }}
               >
-                <label className="text-[13px] font-bold" htmlFor="rootpw">{method === "passkey" ? "指紋で" : "パスワードを入れて"}承認すると、上の内容がそのまま root で実行されます</label>
+                <label className="text-[13px] font-bold" htmlFor="rootpw">{method === "passkey" ? `${biometricLabel()}で` : "パスワードを入れて"}承認すると、上の内容がそのまま root で実行されます</label>
                 <SecretInput id="rootpw" value={pw} onChange={setPw} className="rounded-lg border border-line-2 bg-ground px-3 py-2 text-[15px]" />
                 <div className="flex gap-2">
                   <button type="submit" disabled={busy || !ready(pw)} className="flex-1 rounded-lg bg-ink px-3 py-2.5 text-sm font-bold text-paper disabled:opacity-40">承認して実行</button>

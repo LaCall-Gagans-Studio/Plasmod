@@ -348,14 +348,40 @@ class Security(Base):
         p3 = self.android_proof(k, kid)
         self.now[0] += g.CHALLENGE_TTL + 1
         self.assertEqual(call(self.as_, {"op": "approve", "id": r2["id"], "digest": r2["digest"], "passkey": p3})["code"], "stale_passkey")
-        # 最後の鍵は、指紋のあいだは消せない
+        # 最後の鍵は、生体認証だけのあいだは消せない
         self.assertEqual(call(self.as_, {"op": "passkey_delete", "key_id": kid, "passkey": self.android_proof(k, kid)})["code"], "last_key")
-        # パスワードに戻すのも指紋で
+        # パスワードも受けるように戻すのも生体認証で
         self.assertEqual(call(self.as_, {"op": "auth_method", "method": "password", "password": PW})["code"], "use_passkey")
         back = call(self.as_, {"op": "auth_method", "method": "password", "passkey": self.android_proof(k, kid)})
         self.assertEqual(back["method"], "password")
         self.assertTrue(call(self.as_, {"op": "passkey_delete", "key_id": kid, "password": PW})["ok"])
         self.assertEqual(call(self.as_, {"op": "security"})["passkeys"], [])
+
+    def test_per_device_both_accepted_while_method_is_password(self):
+        """端末ごと: 方式が password のあいだは、生体認証の端末もパスワードの端末も通る"""
+        k, spki = _ec_key()
+        kid = self.register_android(k, spki)["registered"]
+        self.assertEqual(call(self.as_, {"op": "security"})["method"], "password")
+        # 生体認証の端末
+        r = self.submit()
+        ok = call(self.as_, {"op": "approve", "id": r["id"], "digest": r["digest"], "passkey": self.android_proof(k, kid), "by": "owner"})
+        self.assertTrue(ok["ok"], ok)
+        self.assertEqual(self.finish(r["id"])["status"], "done")
+        # 生体認証が使えない端末（パスワード）
+        r2 = self.submit()
+        self.assertTrue(self.approve(r2, PW)["ok"])
+        self.assertEqual(self.finish(r2["id"])["status"], "done")
+        # 違う鍵の署名は失敗に数える（方式が password でも）
+        other, _ = _ec_key()
+        r3 = self.submit()
+        bad = call(self.as_, {"op": "approve", "id": r3["id"], "digest": r3["digest"], "passkey": self.android_proof(other, kid)})
+        self.assertEqual((bad["code"], bad["remaining"]), ("bad_passkey", 4))
+        # パスワードを空で送っても、生体認証の返事が無ければパスワードを求める
+        self.assertEqual(call(self.as_, {"op": "approve", "id": r3["id"], "digest": r3["digest"]})["code"], "bad_password_input")
+        # 生体認証の端末からでも、鍵の登録やパスワード変更ができる
+        k2, spki2 = _ec_key()
+        self.assertTrue(self.register_android(k2, spki2, {"passkey": self.android_proof(k, kid)})["ok"])
+        self.assertTrue(call(self.as_, {"op": "password_change", "passkey": self.android_proof(k, kid), "new_password": "another password 123"})["ok"])
 
     def test_android_register_needs_owner_and_possession(self):
         k, spki = _ec_key()
