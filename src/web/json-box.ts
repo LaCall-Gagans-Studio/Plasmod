@@ -368,54 +368,57 @@ export function renderJsonBox(source: string, copy: Copy): HTMLElement {
   return root;
 }
 
+
 const J = ".cm-lp-jbox";
 const SANS = "var(--font-sans)";
 const MONO = "var(--font-mono)";
 // 角の丸みは、旧版（Moss）はやわらかく、新版（Cobalt）は小さな角。styles.css の --radius-* に従う（無いときは Tailwind の既定）
-const R_BOX = "var(--radius-2xl, 1rem)";
-const R_MID = "var(--radius-xl, 0.75rem)";
 const R_SM = "var(--radius-md, 0.375rem)";
 const R_PILL = "var(--radius-pill, 9999px)";
+// 項目名と値のあいだをつなぐ細い横線（表の罫線のかわり）
+const LEADER = { content: '""', flex: "1 1 1.2em", minWidth: "0.8em", height: "0", alignSelf: "flex-start", marginTop: "0.82em", borderBottom: "1px solid var(--color-line)" };
 // 場所のボタンは、その行にポインタが乗ったときだけ出す
 const PATH_SHOW = [".jb-item:not(.is-group):hover", ".jb-item.is-group > .jb-k:hover", ".jb-li:hover", ".jb-card-head:hover"].map((r) => `${J} ${r} .jb-path`).join(", ");
 
-/** 箱の見た目（CodeMirror の theme に混ぜる）。Moss / Cobalt の違いは、色と --radius-* と、styles.css の「json の箱」の上書きで出す */
+/** 箱の見た目（CodeMirror の theme に混ぜる）。枠・背景・影・罫線は持たず、メモの文章の続きとして置く。項目名と値は細い横線でつなぐ。Moss / Cobalt の違いは、色と --radius-* と、styles.css の「json の箱」の上書きで出す */
 export const jsonBoxTheme = {
-  [J]: { margin: "0.8em 0", border: "1px solid var(--color-line)", borderRadius: R_BOX, overflow: "hidden", backgroundColor: "var(--color-panel)", fontFamily: SANS, fontSize: "1.02em", lineHeight: "1.6", color: "var(--color-ink)", boxShadow: "0 1px 2px rgb(23 23 26 / 0.04), 0 10px 24px -14px rgb(23 23 26 / 0.18)" },
-  // 道具の列: 左に件数、右は枠のない文字のボタン
-  [`${J} .jb-bar`]: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25em 0.9em", padding: "7px 14px", borderBottom: "1px solid var(--color-line)", backgroundColor: "var(--color-panel-2)", minHeight: "38px" },
+  [J]: { margin: "0.4em 0", padding: "0", fontFamily: SANS, fontSize: "1em", lineHeight: "1.6", color: "var(--color-ink)" },
+  // 道具の列: 左に件数、右は枠のない小さな文字のボタン（ふだんは薄い）
+  [`${J} .jb-bar`]: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "0.25em 0.9em", padding: "0 0 4px" },
   [`${J} .jb-badge`]: { padding: "0 0.65em", borderRadius: R_PILL, fontSize: "0.78em", fontWeight: "700", letterSpacing: "0.04em", color: "var(--color-red-ink)", backgroundColor: "var(--color-red-soft)" },
   [`${J} .jb-msg`]: { flex: "1 1 auto", minWidth: "0", color: "var(--color-mute)", fontSize: "0.8em", fontWeight: "600", letterSpacing: "0.05em" },
-  [`${J} .jb-tools`]: { display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "2px", marginLeft: "auto" },
+  [`${J} .jb-tools`]: { display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "2px", marginLeft: "auto", opacity: "0.55", transition: "opacity .15s" },
+  [`${J}:hover .jb-tools, ${J} .jb-tools:focus-within`]: { opacity: "1" },
   [`${J} .jb-tbtn`]: { border: "0", borderRadius: R_SM, padding: "2px 8px", fontFamily: SANS, fontSize: "0.8em", fontWeight: "600", color: "var(--color-mute)", backgroundColor: "transparent", cursor: "pointer", transition: "color .12s, background-color .12s" },
   [`${J} .jb-tbtn:hover`]: { color: "var(--color-ink)", backgroundColor: "var(--color-chip)" },
   [`${J} .jb-tbtn.is-done`]: { color: "var(--color-lime-ink)" },
   [`${J} .jb-body`]: { padding: "0", overflowX: "auto" },
-  // 二列の表: 左は項目名、細い縦線、右は値
+  // 1行: 左に項目名、細い横線、右に値（区切りの線や背景は置かない）
   [`${J} .jb-grid`]: { display: "flex", flexDirection: "column" },
-  [`${J} .jb-item`]: { display: "grid", gridTemplateColumns: "minmax(6em, 11em) minmax(0, 1fr)", borderTop: "1px solid var(--color-line)" },
-  [`${J} .jb-body > .jb-grid > .jb-item:first-child, ${J} .jb-nest > .jb-grid > .jb-item:first-child, ${J} .jb-card-body > .jb-grid > .jb-item:first-child`]: { borderTop: "0" },
-  [`${J} .jb-k`]: { display: "flex", alignItems: "baseline", gap: "0.45em", minWidth: "0", padding: "11px 14px", backgroundColor: "var(--color-panel-2)", borderRight: "1px solid var(--color-line)", color: "var(--color-mute)", fontSize: "0.84em", fontWeight: "600", letterSpacing: "0.02em" },
+  [`${J} .jb-item`]: { display: "flex", alignItems: "flex-start", gap: "0.6em", padding: "3px 0" },
+  [`${J} .jb-k`]: { flex: "0 1 auto", display: "flex", alignItems: "baseline", gap: "0.45em", minWidth: "0", maxWidth: "45%", color: "var(--color-mute)", fontSize: "0.86em", fontWeight: "600", letterSpacing: "0.02em" },
   [`${J} .jb-label`]: { overflowWrap: "anywhere" },
-  [`${J} .jb-v`]: { display: "flex", alignItems: "baseline", gap: "0.7em", minWidth: "0", padding: "10px 12px 10px 16px", transition: "background-color .15s" },
-  [`${J} .jb-v > :first-child`]: { flex: "1 1 auto", minWidth: "0" },
+  [`${J} .jb-v`]: { flex: "1 1 0", display: "flex", alignItems: "flex-start", gap: "0.6em", minWidth: "0", borderRadius: R_SM, transition: "background-color .15s" },
+  [`${J} .jb-v::before`]: LEADER,
+  [`${J} .jb-v > :first-child`]: { flex: "0 1 auto", minWidth: "0", order: "1", maxWidth: "100%" },
+  [`${J} .jb-v > .jb-actions`]: { order: "2" },
   [`${J} .is-pressable`]: { cursor: "copy" },
   [`${J} .is-pressable:hover`]: { backgroundColor: "var(--color-panel-2)" },
   [`${J} .is-copied`]: { backgroundColor: "var(--color-lime-soft)" },
-  // 入れ物の節: 全幅の見出し行の下に、入れ子の表を細い案内線つきで開く
-  [`${J} .jb-item.is-group`]: { display: "block" },
-  [`${J} .jb-item.is-group > .jb-k`]: { alignItems: "center", borderRight: "0", cursor: "pointer", padding: "9px 12px 9px 10px", color: "var(--color-ink)", fontSize: "0.9em", fontWeight: "700" },
-  [`${J} .jb-item.is-group > .jb-k:hover`]: { backgroundColor: "var(--color-chip)" },
-  [`${J} .jb-item.is-group.is-open > .jb-k`]: { borderBottom: "1px solid var(--color-line)" },
-  [`${J} .jb-nest`]: { marginLeft: "18px", borderLeft: "1px solid var(--color-line-2)" },
-  [`${J} .jb-nest .jb-item`]: { gridTemplateColumns: "minmax(5em, 9.5em) minmax(0, 1fr)" },
+  // 入れ物の節: 見出し行の下に、入れ子の行を字下げして開く（線は引かない）
+  [`${J} .jb-item.is-group`]: { display: "block", padding: "6px 0 2px" },
+  [`${J} .jb-item.is-group > .jb-k`]: { maxWidth: "none", alignItems: "center", cursor: "pointer", borderRadius: R_SM, color: "var(--color-ink)", fontSize: "0.92em", fontWeight: "700" },
+  [`${J} .jb-item.is-group > .jb-k:hover`]: { backgroundColor: "var(--color-panel-2)" },
+  [`${J} .jb-item.is-group > .jb-k::after`]: { ...LEADER, order: "3", marginTop: "0", alignSelf: "center" },
+  [`${J} .jb-item.is-group > .jb-k > .jb-actions`]: { order: "4", marginLeft: "0" },
+  [`${J} .jb-nest`]: { marginLeft: "0.7em", paddingLeft: "0.9em", paddingTop: "2px" },
   [`${J} .jb-toggle`]: { flex: "none", display: "inline-flex", alignItems: "center", justifyContent: "center", width: "1.4em", height: "1.4em", border: "0", borderRadius: R_SM, background: "transparent", color: "var(--color-mute)", cursor: "pointer", padding: "0", transition: "transform .14s" },
   [`${J} .jb-toggle:disabled`]: { visibility: "hidden" },
   [`${J} .is-open > .jb-k > .jb-toggle, ${J} .is-open > .jb-card-head > .jb-toggle`]: { transform: "rotate(90deg)", color: "var(--color-lime-ink)" },
   [`${J} .jb-count`]: { color: "var(--color-mute)", fontSize: "0.86em", fontWeight: "500", fontVariantNumeric: "tabular-nums" },
   // 操作（コピーのアイコン・場所）
   [`${J} .jb-actions`]: { display: "inline-flex", alignItems: "center", gap: "4px", flex: "none", marginLeft: "auto" },
-  [`${J} .jb-copy`]: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: "26px", height: "26px", margin: "-3px 0", border: "0", borderRadius: R_SM, background: "transparent", color: "var(--color-mute)", opacity: "0.5", cursor: "pointer", transition: "opacity .12s, color .12s, background-color .12s" },
+  [`${J} .jb-copy`]: { display: "inline-flex", alignItems: "center", justifyContent: "center", width: "26px", height: "26px", margin: "-2px 0", border: "0", borderRadius: R_SM, background: "transparent", color: "var(--color-mute)", opacity: "0.4", cursor: "pointer", transition: "opacity .12s, color .12s, background-color .12s" },
   [`${J} .jb-copy:hover, ${J} .is-pressable:hover .jb-copy, ${J} .jb-k:hover .jb-copy, ${J} .jb-card-head:hover .jb-copy`]: { opacity: "1", color: "var(--color-ink)" },
   [`${J} .jb-copy:hover`]: { backgroundColor: "var(--color-chip)" },
   [`${J} .jb-copy.is-done`]: { opacity: "1", color: "var(--color-lime-ink)" },
@@ -430,31 +433,33 @@ export const jsonBoxTheme = {
   [`${J} .jb-bool.is-false`]: { color: "var(--color-mute)" },
   [`${J} .jb-bool.is-false::before`]: { backgroundColor: "transparent", boxShadow: "inset 0 0 0 1.5px currentColor" },
   [`${J} .jb-empty`]: { color: "var(--color-mute)", opacity: "0.7", fontSize: "0.92em" },
-  // 配列
-  [`${J} .jb-chips`]: { display: "flex", flexWrap: "wrap", gap: "6px", padding: "11px 14px" },
-  [`${J} .jb-chip`]: { border: "1px solid var(--color-line)", borderRadius: R_PILL, padding: "0.1em 0.85em", fontFamily: SANS, fontSize: "0.92em", color: "var(--color-ink-2)", backgroundColor: "var(--color-panel-2)", cursor: "copy", overflowWrap: "anywhere", textAlign: "left", transition: "background-color .12s, border-color .12s" },
-  [`${J} .jb-chip:hover`]: { backgroundColor: "var(--color-chip)", borderColor: "var(--color-line-2)", color: "var(--color-ink)" },
+  // 配列: タグは枠なしのやわらかい面だけ。一覧は番号と値を並べるだけ
+  [`${J} .jb-chips`]: { display: "flex", flexWrap: "wrap", gap: "6px", padding: "4px 0" },
+  [`${J} .jb-chip`]: { border: "0", borderRadius: R_PILL, padding: "0.1em 0.85em", fontFamily: SANS, fontSize: "0.92em", color: "var(--color-ink-2)", backgroundColor: "var(--color-chip)", cursor: "copy", overflowWrap: "anywhere", textAlign: "left", transition: "background-color .12s, color .12s" },
+  [`${J} .jb-chip:hover`]: { backgroundColor: "var(--color-line)", color: "var(--color-ink)" },
   [`${J} .jb-chip.is-number`]: { fontFamily: MONO, fontVariantNumeric: "tabular-nums" },
-  [`${J} .jb-chip.is-done`]: { color: "var(--color-lime-ink)", backgroundColor: "var(--color-lime-soft)", borderColor: "var(--color-lime-line)" },
+  [`${J} .jb-chip.is-done`]: { color: "var(--color-lime-ink)", backgroundColor: "var(--color-lime-soft)" },
   [`${J} .jb-list`]: { display: "flex", flexDirection: "column" },
-  [`${J} .jb-li`]: { display: "flex", alignItems: "baseline", gap: "0.9em", padding: "10px 12px 10px 14px", borderTop: "1px solid var(--color-line)", transition: "background-color .15s" },
-  [`${J} .jb-list > .jb-li:first-child`]: { borderTop: "0" },
+  [`${J} .jb-li`]: { display: "flex", alignItems: "baseline", gap: "0.9em", padding: "3px 0", borderRadius: R_SM, transition: "background-color .15s" },
   [`${J} .jb-li > :nth-child(2)`]: { flex: "1 1 auto", minWidth: "0" },
   [`${J} .jb-no`]: { flex: "none", fontFamily: MONO, fontSize: "0.78em", fontWeight: "600", color: "var(--color-mute)", fontVariantNumeric: "tabular-nums", letterSpacing: "0.04em" },
-  [`${J} .jb-card`]: { borderTop: "1px solid var(--color-line)" },
-  [`${J} .jb-list > .jb-card:first-child`]: { borderTop: "0" },
-  [`${J} .jb-card-head`]: { display: "flex", alignItems: "center", gap: "0.6em", padding: "9px 12px 9px 10px", cursor: "pointer", backgroundColor: "var(--color-panel-2)", transition: "background-color .15s" },
-  [`${J} .jb-card-head:hover`]: { backgroundColor: "var(--color-chip)" },
-  [`${J} .jb-card.is-open > .jb-card-head`]: { borderBottom: "1px solid var(--color-line)" },
+  [`${J} .jb-card`]: { padding: "5px 0 2px" },
+  [`${J} .jb-card-head`]: { display: "flex", alignItems: "center", gap: "0.6em", cursor: "pointer", borderRadius: R_SM, transition: "background-color .15s" },
+  [`${J} .jb-card-head:hover`]: { backgroundColor: "var(--color-panel-2)" },
+  [`${J} .jb-card-body`]: { marginLeft: "0.7em", paddingLeft: "0.9em", paddingTop: "2px" },
   [`${J} .jb-title`]: { fontWeight: "700", overflowWrap: "anywhere", minWidth: "0" },
-  [`${J} .jb-raw`]: { margin: "0", padding: "12px 16px", overflowX: "auto", color: "var(--color-ink-2)", whiteSpace: "pre-wrap", fontFamily: MONO, fontSize: "0.88em" },
-  // 狭い画面: 項目名を値の上に積む
+  [`${J} .jb-raw`]: { margin: "0", padding: "4px 0", overflowX: "auto", color: "var(--color-ink-2)", whiteSpace: "pre-wrap", fontFamily: MONO, fontSize: "0.88em" },
+  // 狭い画面: 項目名を値の上に積む（横線はなし）
   "@media (max-width: 560px)": {
-    [`${J} .jb-item, ${J} .jb-nest .jb-item`]: { gridTemplateColumns: "minmax(0, 1fr)" },
-    [`${J} .jb-k`]: { padding: "9px 14px 0", backgroundColor: "transparent", borderRight: "0", fontSize: "0.78em" },
-    [`${J} .jb-item.is-group > .jb-k`]: { padding: "9px 12px 9px 10px", backgroundColor: "var(--color-panel-2)", fontSize: "0.9em" },
-    [`${J} .jb-v`]: { padding: "2px 12px 10px 14px" },
-    [`${J} .jb-nest`]: { marginLeft: "12px" },
+    [`${J} .jb-item`]: { flexDirection: "column", gap: "0" },
+    [`${J} .jb-k`]: { maxWidth: "100%", fontSize: "0.78em" },
+    [`${J} .jb-item.is-group`]: { flexDirection: "initial" },
+    [`${J} .jb-item.is-group > .jb-k`]: { fontSize: "0.92em" },
+    [`${J} .jb-v`]: { width: "100%" },
+    [`${J} .jb-v::before`]: { display: "none" },
+    [`${J} .jb-nest, ${J} .jb-card-body`]: { marginLeft: "0.4em", paddingLeft: "0.7em" },
   },
-  [`${J}-edit`]: { display: "block", width: "100%", minHeight: "34px", borderTop: "1px solid var(--color-line)", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent" },
+  // 「JSON を編集」: 箱の下に小さな文字だけ。ふだんは薄く、箱に触れると濃くなる
+  [`${J}-edit`]: { display: "block", marginLeft: "auto", minHeight: "26px", padding: "0 4px", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent", border: "0", opacity: "0.45", transition: "opacity .15s" },
+  [`${J}:hover ${J}-edit, ${J}-edit:focus-visible`]: { opacity: "1" },
 };
