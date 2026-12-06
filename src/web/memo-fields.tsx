@@ -195,6 +195,8 @@ const MD_KINDS: { kind: MdKind; mark: string; label: string }[] = [
   { kind: "heading", mark: "H", label: "見出し" },
   { kind: "quote", mark: "❝", label: "引用" },
   { kind: "code", mark: "</>", label: "コードブロック" },
+  { kind: "html", mark: "<>", label: "HTML の箱" },
+  { kind: "json", mark: "{}", label: "JSON の箱" },
   { kind: "hr", mark: "—", label: "区切り線" },
   { kind: "table", mark: "▦", label: "表" },
 ];

@@ -43,3 +43,19 @@ describe("メモの json の箱", () => {
     expect(widgets(s)).toContain("JsonBoxWidget");
   });
 });
+
+import { markdownEdit } from "../src/web/live-preview";
+describe("html / json の箱を入れる", () => {
+  test("何も選んでいなければ、箱を作ってカーソルを中に置く", () => {
+    const j = markdownEdit("", 0, 0, "json");
+    expect(j.insert).toBe("```json\n{}\n```");
+    expect(j.anchor).toBe("```json\n{".length);
+    const h = markdownEdit("前", 1, 1, "html");
+    expect(h.insert).toBe("\n```html\n\n```");
+    expect(h.anchor).toBe(1 + "\n```html\n".length);
+  });
+  test("選んだ文字は箱の中身になる", () => {
+    const e = markdownEdit('{"a":1}', 0, 7, "json");
+    expect(e.insert).toBe('```json\n{"a":1}\n```');
+  });
+});

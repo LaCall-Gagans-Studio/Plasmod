@@ -797,7 +797,7 @@ export function insertAtCursor(view: EditorView, text: string) {
 }
 
 /** メモの右下ボタンで入れられる Markdown の種類 */
-export type MdKind = "list" | "ol" | "check" | "heading" | "quote" | "code" | "hr" | "table";
+export type MdKind = "list" | "ol" | "check" | "heading" | "quote" | "code" | "html" | "json" | "hr" | "table";
 
 /** 行の頭につける印 */
 const LINE_PREFIX: Partial<Record<MdKind, string>> = { list: "- ", ol: "1. ", check: "- [ ] ", heading: "## ", quote: "> " };
@@ -864,9 +864,11 @@ export function markdownEdit(doc: string, from: number, to: number, kind: MdKind
   const sel = doc.slice(from, to);
   const head = from > 0 && doc[from - 1] !== "\n" ? "\n" : "";
   const tail = to < doc.length && doc[to] !== "\n" ? "\n" : "";
-  if (kind === "code") {
-    const open = `${head}\`\`\`\n`;
-    return { from, to, insert: `${open}${sel}\n\`\`\`${tail}`, anchor: from + open.length + sel.length };
+  if (kind === "code" || kind === "html" || kind === "json") {
+    const open = `${head}\`\`\`${kind === "code" ? "" : kind}\n`;
+    // 選んだ文字が無い html / json は、箱の中にカーソルを置く
+    const body = sel || (kind === "json" ? "{}" : "");
+    return { from, to, insert: `${open}${body}\n\`\`\`${tail}`, anchor: from + open.length + (sel ? sel.length : kind === "json" ? 1 : 0) };
   }
   if (kind === "hr") {
     // 文の行のすぐ下の --- は見出しになるので、上に空の行をはさむ
