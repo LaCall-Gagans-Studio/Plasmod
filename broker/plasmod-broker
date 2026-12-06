@@ -17,6 +17,7 @@
   media-read PATH            エージェントが出したファイルを、そのまま標準出力に出す（チャットで見る用。許可した場所の中だけ、15MB まで）
   usage                      プロファイルごとのトークン数・費用（直近5時間・7日・30日）
   balance PROFILE            Nous 以外（Venice・OpenRouter）の残高。プロファイルがいま使っている接続先を Hermes に解決させ、その接続先の残高だけを聞く。キーは出さない
+  claude-limits              Claude のサブスクの枠（5時間・週の使用率とリセット）。hermes ユーザーの Claude のログインで聞く。トークンは出さない。5分キャッシュ
   credits                    Nous のクレジット（月の枠・残り・有料モデルが使えるか）。金額と状態だけで、アカウントの情報は出さない
   models                     プロファイルごとの今のモデルと、選べるモデル（/etc/plasmod-models.json）
   set-model PROFILE INDEX    選べるモデルの INDEX 番目に切り替える（許可リストの外は選べない）
@@ -524,6 +525,94 @@ def balance(profile):
     if not PROFILE_RE.match(profile) or profile not in homes:
         die("そのプロファイルは無い")
     print(json.dumps(hermes_exec(BALANCE_CODE, {"HERMES_HOME": homes[profile]}, "残高の取得"), ensure_ascii=False))
+
+
+# Claude のサブスクの枠（5時間・週）。Hermes のプロファイルが claude-subscription で動くときは、hermes ユーザーの
+# Claude Code のログインで動いている。bridge（cc ユーザー）のログインは cc の Claude Code が動かないと更新されず切れるので、
+# Hermes のエージェントの枠はこちらのログインで聞く。トークンは決まった接続先にだけ送り、返事には載せない。更新はかけない
+CLAUDE_LIMITS_URL = "https://api.anthropic.com/api/oauth/usage"
+CLAUDE_LIMITS_TTL = 300  # 叩きすぎると 429 になるので5分は使い回す（失敗は1分）
+CLAUDE_LIMITS_CACHE = WORK_TMP + "/claude-limits.json"
+CLAUDE_LIMIT_LABELS = [
+    ("five_hour", "5時間"),
+    ("seven_day", "週（全モデル）"),
+    ("seven_day_opus", "週（Opus）"),
+    ("seven_day_sonnet", "週（Sonnet）"),
+    ("seven_day_oauth_apps", "週（外部アプリ）"),
+]
+
+
+def claude_oauth_token(now):
+    try:
+        with open(os.path.join(USER_HOME, ".claude", ".credentials.json"), encoding="utf-8") as f:
+            o = (json.load(f) or {}).get("claudeAiOauth") or {}
+    except (OSError, ValueError):
+        return None, "Hermes の Claude のログイン情報が読めない"
+    tok = o.get("accessToken")
+    if not tok:
+        return None, "Hermes の Claude にログインしていない"
+    exp = o.get("expiresAt")
+    if isinstance(exp, (int, float)) and exp / 1000 < now:
+        return None, "Hermes の Claude のログインの期限が切れている（次に Claude で動くと更新される）"
+    return tok, None
+
+
+def parse_claude_limits(d):
+    """/api/oauth/usage の返事から、枠ごとの使用率（%）とリセット時刻（epoch 秒）だけを取り出す（bridge と同じ形）"""
+    out = []
+    for key, label in CLAUDE_LIMIT_LABELS:
+        w = d.get(key) if isinstance(d, dict) else None
+        if not isinstance(w, dict) or not isinstance(w.get("utilization"), (int, float)):
+            continue
+        r = w.get("resets_at")
+        try:
+            resets = datetime.datetime.fromisoformat(str(r).replace("Z", "+00:00")).timestamp() if r else None
+        except ValueError:
+            resets = None
+        out.append({"key": key, "label": label, "percent": float(w["utilization"]), "resets_at": resets})
+    extra = d.get("extra_usage") if isinstance(d, dict) else None
+    ex = None
+    if isinstance(extra, dict) and extra.get("is_enabled"):
+        num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None  # noqa: E731
+        ex = {"used": num(extra.get("used_credits")), "limit": num(extra.get("monthly_limit")), "percent": num(extra.get("utilization"))}
+    return {"windows": out, "extra": ex}
+
+
+def fetch_claude_limits(tok):
+    import urllib.request
+    req = urllib.request.Request(CLAUDE_LIMITS_URL, headers={
+        "Authorization": "Bearer " + tok, "anthropic-beta": "oauth-2025-04-20",
+        "Accept": "application/json", "User-Agent": "claude-code/2.1.80"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode("utf-8", "replace"))
+
+
+def claude_limits(now=None, fetch=fetch_claude_limits):
+    now = now or time.time()
+    try:
+        with open(CLAUDE_LIMITS_CACHE, encoding="utf-8") as f:
+            c = json.load(f)
+        if now - c["at"] < (CLAUDE_LIMITS_TTL if not c["value"].get("error") else 60):
+            return c["value"]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    tok, err = claude_oauth_token(now)
+    if err:
+        value = {"error": err}
+    else:
+        try:
+            value = {**parse_claude_limits(fetch(tok)), "at": now}
+            if not value["windows"]:
+                value = {"error": "枠の情報が返ってこなかった"}
+        except Exception as e:  # noqa: BLE001 — 何が起きても使用量の表示は止めない
+            value = {"error": f"枠を取れなかった（{getattr(e, 'code', '') or type(e).__name__}）"}
+    with contextlib.suppress(OSError):
+        os.makedirs(WORK_TMP, mode=0o700, exist_ok=True)
+        tmp = CLAUDE_LIMITS_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"at": now, "value": value}, f)
+        os.replace(tmp, CLAUDE_LIMITS_CACHE)
+    return value
 
 
 # triage → todo。Hermes の CLI には手で仕分けるコマンドが無い（specify は AI に仕分けさせる）ので、
@@ -1096,6 +1185,8 @@ def main(argv):
         with contextlib.suppress(OSError):
             os.makedirs(WORK_TMP, mode=0o700, exist_ok=True)
         balance(rest[0])
+    elif op == "claude-limits" and not rest:
+        print(json.dumps(claude_limits(), ensure_ascii=False))
     elif op == "models" and not rest:
         models()
     elif op == "set-model" and len(rest) == 2:
