@@ -111,16 +111,52 @@ export class SystemService {
         ? this.broker("usage").then((s) => JSON.parse(s) as UsageSnapshot["hermes"], (e) => ({ _error: { error: String(e.message ?? e) } }))
         : Promise.resolve({}),
     ]);
+    // bridge（cc）の Claude のログインが切れていても、Hermes 側のログインで枠が取れればそちらを出す（同じアカウントの枠）
+    if (!("error" in claude) && (!claude.limits || "error" in claude.limits)) {
+      const h = await this.hermesClaudeLimits(force);
+      if (!("error" in h)) claude.limits = h;
+    }
     const value: UsageSnapshot = { claude, hermes, plans: this.plans, monthlyUsd: this.plans.reduce((a, p) => a + p.usd, 0), at: Date.now() };
     this.usageCache = { at: Date.now(), value };
     return value;
   }
 
-  /** Claude のサブスクの枠（5時間・週・追加利用の月の上限）。使用量と同じ bridge の値（60秒キャッシュを共用）。取れなければ { error } */
-  async claudeLimits(force = false): Promise<ClaudeLimits | { error: string }> {
-    const u = await this.usage(force);
-    if ("error" in u.claude) return { error: u.claude.error };
-    return u.claude.limits ?? { error: "bridge が古く、枠の情報を返していない" };
+  private hermesLimitsCache: { at: number; value: ClaudeLimits | { error: string } } | null = null;
+
+  /** hermes ユーザーの Claude のログインで聞いた枠（仲介の claude-limits。仲介にも5分のキャッシュがある）。取れなければ { error } */
+  async hermesClaudeLimits(force = false): Promise<ClaudeLimits | { error: string }> {
+    if (!force && this.hermesLimitsCache && Date.now() - this.hermesLimitsCache.at < 60_000) return this.hermesLimitsCache.value;
+    let value: ClaudeLimits | { error: string };
+    if (!this.broker) value = { error: "仲介が設定されていない" };
+    else {
+      try {
+        const r = JSON.parse(await this.broker("claude-limits")) as Partial<ClaudeLimits> & { error?: unknown };
+        if (typeof r?.error === "string") value = { error: r.error };
+        else if (Array.isArray(r?.windows)) value = { windows: r.windows, extra: r.extra ?? null, at: typeof r.at === "number" ? r.at : 0 };
+        else value = { error: "仲介が古く、枠の情報を返していない" };
+      } catch (e) {
+        value = { error: String(e instanceof Error ? e.message : e).slice(0, 200) };
+      }
+    }
+    this.hermesLimitsCache = { at: Date.now(), value };
+    return value;
+  }
+
+  /** Claude のサブスクの枠（5時間・週・追加利用の月の上限）。取れなければ { error }。
+   *  prefer: 開発エージェント（cc の Claude Code）は bridge、Claude のサブスクで動く Hermes のプロファイルは仲介（hermes ユーザーのログイン）を先に聞き、
+   *  取れなければもう片方を聞く。どちらも同じアカウントの枠なので、片方のログインが切れていても数字は同じものが出る */
+  async claudeLimits(force = false, prefer: "bridge" | "hermes" = "bridge"): Promise<ClaudeLimits | { error: string }> {
+    const fromBridge = async (): Promise<ClaudeLimits | { error: string }> => {
+      const u = await this.usage(force);
+      if ("error" in u.claude) return { error: u.claude.error };
+      return u.claude.limits ?? { error: "bridge が古く、枠の情報を返していない" };
+    };
+    const fromHermes = () => this.hermesClaudeLimits(force);
+    const [a, b] = prefer === "hermes" ? [fromHermes, fromBridge] : [fromBridge, fromHermes];
+    const first = await a();
+    if (!("error" in first)) return first;
+    const second = await b();
+    return "error" in second ? first : second;
   }
 
   /** Nous のクレジット。仲介が Hermes の中でアカウントの情報を読む（Nous に問い合わせるので5分はキャッシュ） */
