@@ -157,8 +157,8 @@ function CandidateRows({ profile, initial }: { profile: string; initial: Choice[
   const payload = { [profile]: rows.map(({ label, ...c }) => ({ ...c, ...(label?.trim() ? { label: label.trim() } : {}) })) };
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定から自動で出る候補に、ここで追加できる。追加候補の変更には root の本人確認が必要</p>
-      {rows.length === 0 && <div className="text-[12px] text-mute">このエージェント専用の追加候補は無い</div>}
+      <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定から自動で見つかるモデルとは別に、ここで選択肢を手動登録できる。変更には root の本人確認が必要</p>
+      {rows.length === 0 && <div className="text-[12px] text-mute">手動で登録したモデルはまだ無い</div>}
       {rows.map((c, i) => (
         <div key={i} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-1.5 rounded-lg bg-chip/50 p-1.5">
           <input value={c.provider} onChange={(e) => set(i, "provider", e.target.value)} placeholder="provider" aria-label="プロバイダー" autoCapitalize="off" spellCheck={false} className={`${field} font-mono`} />

@@ -405,12 +405,12 @@ function Agents({ snap }: { snap: Snapshot | null }) {
                     <h3 className="m-0 text-[12px] font-semibold text-ink-2">モデル</h3>
                     {a && a.kind !== "claude-code" && (
                       <button onClick={() => setEditing(editing === a.id ? null : a.id)} aria-expanded={editing === a.id} className="ml-auto min-h-8 rounded-pill px-2.5 text-[11.5px] text-blue">
-                        {editing === a.id ? "追加候補の編集をとじる" : "追加候補を編集"}
+                        {editing === a.id ? "手動登録の編集をとじる" : "手動登録モデルを編集"}
                       </button>
                     )}
                   </div>
                   {models === null && <div className="text-[12px] text-mute">読み込み中<Dots /></div>}
-                  <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定と追加候補から選べる。ここで選ぶと既定のモデルも変わり、次のセッション・次のカードから使う</p>
+                  <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定から見つかったモデルと、手動で登録したモデルから選べる。ここで選ぶと既定のモデルも変わり、次のセッション・次のカードから使う</p>
                   {models !== null && a && modelsOf(a).length === 0 && <div className="text-[12px] text-mute">モデル情報がまだ取得できていない</div>}
                   {a && modelsOf(a).map((m) => (
                     <div key={m.key} className="overflow-hidden rounded-xl border border-line-2">
@@ -503,7 +503,7 @@ function Agents({ snap }: { snap: Snapshot | null }) {
           </div>
         );
       })}
-      <p className="text-[11px] text-mute lg:col-span-2">カードを開くと、顔・名前・役割・色を変えられる。モデルは Hermes の設定と追加候補から選べる。人格・スキル・設定ファイルは読むだけ（変えるときはエージェントに頼む）。</p>
+      <p className="text-[11px] text-mute lg:col-span-2">カードを開くと、顔・名前・役割・色を変えられる。モデルは Hermes の設定から見つかったものと、手動で登録したものから選べる。人格・スキル・設定ファイルは読むだけ（変えるときはエージェントに頼む）。</p>
       {sheet && <FileSheet root={sheet.root} path={sheet.path} onClose={() => setSheet(null)} />}
     </div>
   );

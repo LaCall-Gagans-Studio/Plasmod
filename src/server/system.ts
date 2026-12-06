@@ -301,7 +301,7 @@ export class SystemService {
         const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string; sources?: string[] }[]; effort?: string | null }>;
         for (const [profile, v] of Object.entries(r)) {
           if (claude && profile === CLAUDE_AGENT) continue;
-          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? modelLabel(c.provider, c.model), note: [c.note, ...(c.sources ?? [])].filter(Boolean).join(" / "), current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
+          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? modelLabel(c.provider, c.model), note: [c.note, c.sources?.length ? `登録元：${[...new Set(c.sources.map((s) => s === "追加候補" ? "手動で登録" : s))].join("・")}` : ""].filter(Boolean).join(" ｜ "), current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
           // サブスク（directsdk など）は許可リストに無くても、同じ接続先のモデルを選べるようにする（料金は月額のまま）
           if (!("extras" in v) && v.current.provider && SUBSCRIPTION_MODELS[v.current.provider]) {
             for (const m of SUBSCRIPTION_MODELS[v.current.provider]) {
