@@ -18,6 +18,8 @@ import { CopyRef, toast } from "./touch";
 import { lookupIssue } from "./badges";
 import { claudeName, ownerName } from "./identity";
 import { CLAUDE_AGENT } from "../shared/types";
+import * as vault from "./memo-vault";
+import { KeySettings, SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
 
 /** 広い画面（lg 以上）でメモの左に出す一覧。同じプロジェクトのメモに切り替えられる（「すべて」にも） */
 function MemoSidePane({ current, project }: { current: number | null; project: string | null }) {
@@ -66,7 +68,7 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
               aria-current={m.id === current ? "page" : undefined}
               className={`flex flex-col rounded-md px-2.5 py-2 no-underline ${m.id === current ? "bg-chip text-ink" : "text-ink-2 hover:bg-chip/60"}`}
             >
-              <span className="truncate text-[13px] font-semibold">{m.title}</span>
+              <span className="truncate text-[13px] font-semibold">{m.secret ? "🔒 " : ""}{m.title}</span>
               <span className="flex items-center gap-2 text-[11px] text-mute">
                 <span className="min-w-0 flex-1 truncate">{m.excerpt !== m.title ? m.excerpt : ""}</span>
                 {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px]" />}
@@ -107,7 +109,7 @@ function ParentPicker({ self, onPick, onClose }: { self: number | null; onPick: 
           {list?.map((m) => (
             <li key={m.id}>
               <button onClick={() => onPick(m.id)} className="flex min-h-11 w-full items-center gap-2 border-t border-line text-left text-[13.5px]">
-                <span className="min-w-0 flex-1 truncate">{m.title}</span>
+                <span className="min-w-0 flex-1 truncate">{m.secret ? "🔒 " : ""}{m.title}</span>
                 <span className="flex-none font-mono text-[10.5px] text-mute">{memoRef(m.id)}</span>
               </button>
             </li>
@@ -154,6 +156,15 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   // アーカイブ以外のメモがあるものだけなので、それだけだとメモの無いプロジェクトを選べない
   const [allProjects, setAllProjects] = useState<string[]>([]);
   const archived = !!memo?.archivedAt;
+  // 秘密（E2EE）: 本文は暗号文でサーバーと端末の写しに置き、平文はこの画面のメモリだけ。鍵が閉じると本文を消す
+  const unlocked = useUnlocked();
+  const secret = !!memo?.secret;
+  const secretRef = useRef(false);
+  const memoCur = useRef<Memo | null>(null);
+  const [bodyOpen, setBodyOpen] = useState(true);
+  const bodyOpenRef = useRef(true);
+  const [sheet, setSheet] = useState<null | "setup" | "unlock" | "keys">(null);
+  const locked = secret && !bodyOpen;
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [children, setChildren] = useState<MemoSummary[]>([]);
   const [parentTitle, setParentTitle] = useState<string | null>(null);
@@ -174,10 +185,21 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
 
   const show = useCallback((m: Memo) => {
     setMemo(m);
-    const d = { title: m.title, body: m.body, project: m.project ?? "", tags: m.tags, headerImage: m.headerImage ?? "" };
-    latest.current = d;
-    savedJson.current = JSON.stringify(d);
-    setDraft(d);
+    memoCur.current = m;
+    secretRef.current = !!m.secret;
+    const apply = (body: string, open: boolean) => {
+      const d = { title: m.title, body, project: m.project ?? "", tags: m.tags, headerImage: m.headerImage ?? "" };
+      latest.current = d;
+      savedJson.current = JSON.stringify(d);
+      bodyOpenRef.current = open;
+      setBodyOpen(open);
+      setDraft(d);
+      setEditorKey((k) => k + 1);
+    };
+    if (!m.secret) return apply(m.body, true);
+    // 秘密のメモ: 鍵が開いていれば開く。閉じていれば本文は空のまま（開錠の欄を出す）
+    if (!vault.isUnlocked()) return apply("", false);
+    vault.decrypt(m.id, m.body).then((b) => apply(b, true), () => apply("", false));
   }, []);
 
   // 端末の写しをすぐ出す。つながっていて送っていない変更が無ければ、サーバーの版にする
@@ -268,7 +290,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   useEffect(() => {
     const view = viewRef.current;
     if (!view) return;
-    if (!highlight) return void view.dispatch({ effects: setAuthorship.of(null) });
+    if (!highlight || secretRef.current) return void view.dispatch({ effects: setAuthorship.of(null) });
     let alive = true;
     void (async () => {
       // 番号が付く前のメモは、この端末で手で書いたもの
@@ -327,12 +349,30 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     [],
   );
 
+  /** 秘密のメモを保存する。本文は暗号化して送り、返ってきた暗号文を写しにする */
+  const saveSecret = async (d: Draft): Promise<Memo> => {
+    const id = idRef.current;
+    const cur = memoCur.current;
+    if (id === null || id < 0 || !cur) throw new Error("先にメモを保存してください");
+    const body = await vault.encrypt(id, d.body);
+    let res: Response;
+    try {
+      res = await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: d.title, body, project: d.project.trim() || null, tags: d.tags, headerImage: d.headerImage.trim() || null, baseUpdatedAt: cur.updatedAt }) });
+    } catch {
+      throw new Error("秘密のメモは、つながっているときだけ保存できます（書いた内容はこの画面に残っています）");
+    }
+    const m = await json<Memo>(res);
+    await memoSync.adopt(m);
+    return m;
+  };
+
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     if (inflight.current) await inflight.current;
     const d = latest.current;
     if (!d) return;
+    if (secretRef.current && !bodyOpenRef.current) return;
     const snapshot = JSON.stringify(d);
     if (snapshot === savedJson.current) return setSave((s) => (s === "dirty" ? "saved" : s));
     if (idRef.current === null && !d.title.trim() && !d.body.trim()) return setSave("idle");
@@ -340,7 +380,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const run = (async () => {
       try {
         // まず端末に残す。サーバーへは同期で送る（電波が無くても失われない）
-        const m = await memoSync.save(idRef.current, { title: d.title, body: d.body, project: d.project.trim() || null, tags: d.tags, headerImage: d.headerImage.trim() || null, ...(idRef.current === null ? { parentId: newParent.current } : {}) });
+        // 秘密のメモは、暗号化してから直接送る（端末の待ち行列に平文も暗号文も置かない）。つながっていないと保存できない
+        const m = secretRef.current ? await saveSecret(d) : await memoSync.save(idRef.current, { title: d.title, body: d.body, project: d.project.trim() || null, tags: d.tags, headerImage: d.headerImage.trim() || null, ...(idRef.current === null ? { parentId: newParent.current } : {}) });
         if (idRef.current === null) {
           idRef.current = m.id;
           setId(m.id);
@@ -348,11 +389,12 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
         }
         savedJson.current = snapshot;
         setMemo(m);
-        setSave(JSON.stringify(latest.current) === snapshot ? "local" : "dirty");
+        memoCur.current = m;
+        setSave(JSON.stringify(latest.current) === snapshot ? (secretRef.current ? "saved" : "local") : "dirty");
         setError(null);
         void memoSync.run();
       } catch (e) {
-        setSave("error");
+        setSave((e as { status?: number }).status === 409 ? "conflict" : "error");
         setError(e instanceof Error ? e.message : String(e));
       }
     })();
@@ -363,6 +405,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
 
   const change = (patch: Partial<Draft>) => {
     if (!latest.current || memo?.archivedAt) return;
+    // 鍵が閉じている秘密のメモは、本文が空に見えているだけ。保存すると本文を消してしまうので書かせない
+    if (secretRef.current && !bodyOpenRef.current) return;
     latest.current = { ...latest.current, ...patch };
     setDraft(latest.current);
     if (save === "conflict") return;
@@ -380,6 +424,84 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       void flush();
     };
   }, [flush]);
+
+  // 鍵が閉じたら、画面の本文（平文）を消す。書いた分は、0.8 秒ごとの保存で先に送ってある
+  useEffect(() => {
+    if (unlocked || !secretRef.current || !bodyOpenRef.current) return;
+    const d = latest.current;
+    if (d) latest.current = { ...d, body: "" };
+    savedJson.current = JSON.stringify(latest.current);
+    bodyOpenRef.current = false;
+    setBodyOpen(false);
+    if (latest.current) setDraft(latest.current);
+    setEditorKey((k) => k + 1);
+  }, [unlocked]);
+
+  const openBody = async () => {
+    const m = memoCur.current;
+    if (!m) return;
+    try {
+      show(await json<Memo>(await fetch(`/api/memos/${m.id}`)));
+    } catch {
+      show(m);
+    }
+  };
+
+  /** 「E2EE & Lock」: 鍵の用意（初回はメモパスワードと回復コード）→ 確認 → 本文を暗号化して秘密にする */
+  const makeSecret = async () => {
+    setMenu(false);
+    if (idRef.current === null) return;
+    await flush();
+    await memoSync.run();
+    if (idRef.current < 0 || memoSync.status.offline || (await memoSync.isPending(idRef.current))) return void toast("秘密にするのは、保存が済んで、つながっているときにできる", "error");
+    try {
+      const ks = await vault.loadKeyring();
+      if (!ks.keyring) return setSheet("setup");
+      if (!vault.isUnlocked()) return setSheet("unlock");
+    } catch (e) {
+      return void toast(e instanceof Error ? e.message : String(e), "error");
+    }
+    await convertToSecret();
+  };
+
+  const convertToSecret = async () => {
+    const id = idRef.current;
+    const cur = memoCur.current;
+    const d = latest.current;
+    if (id === null || id < 0 || !cur || !d) return;
+    if (!confirm("このメモの本文を暗号化します。\n・題・ヘッダー画像・タグ・プロジェクト・日時は暗号化されません\n・いまの本文は、サーバーの履歴・検索の索引からも消えます（元に戻せません）\n・メモパスワードと回復コードの両方を失うと、本文は戻せません\n・AI（エージェント）には本文を読ませません\n\nよいですか？")) return;
+    try {
+      const body = await vault.encrypt(id, d.body);
+      const m = await json<Memo>(await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: true, body, baseUpdatedAt: cur.updatedAt }) }));
+      await memoSync.adopt(m);
+      memoCur.current = m;
+      secretRef.current = true;
+      setMemo(m);
+      toast("暗号化した");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
+  const unmakeSecret = async () => {
+    setMenu(false);
+    const id = idRef.current;
+    const cur = memoCur.current;
+    const d = latest.current;
+    if (id === null || !cur || !d || !bodyOpenRef.current) return;
+    if (!confirm("秘密をやめて、本文を暗号化せずに保存します。サーバー・検索・AI から本文が読めるようになります。よいですか？")) return;
+    try {
+      await flush();
+      const m = await json<Memo>(await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: false, body: latest.current?.body ?? d.body, baseUpdatedAt: memoCur.current?.updatedAt ?? cur.updatedAt }) }));
+      await memoSync.adopt(m);
+      memoCur.current = m;
+      secretRef.current = false;
+      setMemo(m);
+      toast("秘密をやめた");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
 
   const setArchived = async (archived: boolean) => {
     if (idRef.current === null) return;
@@ -491,6 +613,13 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                       {memo?.pinnedAt ? "ピン留めを外す" : "ピン留めする"}
                     </button>
                   )}
+                  {secret && unlocked && (
+                    <button role="menuitem" onClick={() => (setMenu(false), vault.lock())} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">ロックする（鍵を閉じる）</button>
+                  )}
+                  {secret && !archived && (
+                    <button role="menuitem" onClick={() => void unmakeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">秘密をやめる</button>
+                  )}
+                  <button role="menuitem" onClick={() => (setMenu(false), setSheet("keys"))} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">メモの鍵の設定</button>
                   <button role="menuitem" onClick={showHistory} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">履歴を見る</button>
                   <button role="menuitem" onClick={() => void setArchived(!archived)} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">
                     {archived ? "アーカイブから戻す" : "アーカイブする"}
@@ -523,7 +652,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                     viewRef.current?.focus();
                   }
                 }}
-                readOnly={archived}
+                readOnly={archived || locked}
                 rows={1}
                 placeholder="無題"
                 aria-label="題"
@@ -559,7 +688,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                   <input
                     value={draft.headerImage}
                     onChange={(e) => change({ headerImage: e.target.value })}
-                    readOnly={archived}
+                    readOnly={archived || locked}
                     inputMode="url"
                     placeholder="画像のリンク（https://…）"
                     aria-label="ヘッダー画像のリンク"
@@ -568,8 +697,21 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                 </div>
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><TagIcon />タグ</span>
-                  <TagField tags={draft.tags} onChange={(tags) => !archived && change({ tags })} suggestions={known?.tags.map((t) => t.name) ?? []} />
+                  <TagField tags={draft.tags} onChange={(tags) => !archived && !locked && change({ tags })} suggestions={known?.tags.map((t) => t.name) ?? []} />
                 </div>
+                {id !== null && id > 0 && !archived && (
+                  <div className="flex items-center gap-3">
+                    <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute">🔒 秘密</span>
+                    {secret ? (
+                      <>
+                        <span className="min-w-0 flex-1 text-ink-2">暗号化済み（{unlocked ? "開いています" : "ロック中"}）</span>
+                        {unlocked && <button onClick={() => vault.lock()} className="flex-none rounded-pill border border-line px-3 py-1 text-[12px] font-semibold text-ink-2">ロック</button>}
+                      </>
+                    ) : (
+                      <button onClick={() => void makeSecret()} className="flex-none rounded-pill border border-line px-3 py-1 text-[12px] font-semibold text-ink-2">E2EE &amp; Lock</button>
+                    )}
+                  </div>
+                )}
               </div>
 
               {memo && (
@@ -578,7 +720,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                 </div>
               )}
 
-              <div className="pt-4">
+              {locked && <UnlockPanel onUnlocked={() => void openBody()} />}
+              <div className={`pt-4 ${locked ? "hidden" : ""}`}>
                 <BodyEditor
                   key={`${initialId}:${archived}:${editorKey}`}
                   initial={draft.body}
@@ -666,7 +809,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
         </div>
 
         {/* Markdown の差し込み（押す＝リスト、長押し＝ほかの形）と音声入力。どちらもカーソルの位置に入れる */}
-        {draft && !archived && (
+        {draft && !archived && !locked && (
           <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
             <div className="pointer-events-auto flex items-center gap-2">
               <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} />
@@ -675,6 +818,28 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           </div>
         )}
       </div>
+
+      {sheet === "setup" && (
+        <SetupSheet
+          onClose={() => setSheet(null)}
+          onDone={() => {
+            setSheet(null);
+            void convertToSecret();
+          }}
+        />
+      )}
+      {sheet === "unlock" && (
+        <Sheet title="メモの鍵を開く" onClose={() => setSheet(null)}>
+          {secretWarning}
+          <UnlockPanel
+            onUnlocked={() => {
+              setSheet(null);
+              void convertToSecret();
+            }}
+          />
+        </Sheet>
+      )}
+      {sheet === "keys" && <KeySettings onClose={() => setSheet(null)} />}
 
       {pickingParent && <ParentPicker self={id} onPick={(p) => void changeParent(p)} onClose={() => setPickingParent(false)} />}
 
@@ -698,7 +863,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                     </summary>
                     <div className="pt-2 text-[11.5px] text-mute">{[e.project, ...e.tags.map((t) => `#${t}`)].filter(Boolean).join(" ")}</div>
                     <div className="pt-1 text-sm font-bold">{e.title}</div>
-                    <pre className="m-0 whitespace-pre-wrap pt-1 font-sans text-xs leading-relaxed text-ink-2">{e.body}</pre>
+                    <pre className="m-0 whitespace-pre-wrap pt-1 font-sans text-xs leading-relaxed text-ink-2">{secret ? "（秘密のメモの本文は、履歴に残しません）" : e.body}</pre>
                   </details>
                 </li>
               ))}

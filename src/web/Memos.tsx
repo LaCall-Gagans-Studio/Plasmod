@@ -45,7 +45,7 @@ function MemoNode({ m, kids, onChanged, depth = 0 }: { m: MemoSummary; kids: Map
       <div className="flex items-start" style={depth ? { paddingLeft: Math.min(depth, 4) * 16 } : undefined}>
         <MemoLink m={m} onChanged={onChanged} className="mx-2 flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg px-3 py-2.5 text-ink no-underline hover:bg-chip/70 active:bg-chip">
           <span className="flex items-baseline gap-3">
-            <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.title}</span>
+            <span className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{m.secret ? "🔒 " : ""}{m.title}</span>
             {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px] text-mute" />}
             <span className="flex-none text-[11px] tabular-nums text-mute">{ago(m.updatedAt)}</span>
           </span>
