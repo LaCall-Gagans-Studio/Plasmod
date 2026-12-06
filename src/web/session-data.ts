@@ -1,6 +1,6 @@
 // セッションのデータ: 一覧・会話・未読・クレジット・覚えておく値
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { ChatMessage, HermesMessage, HistoryCursor, NousCredits, OlderPage, RuntimeKind, SessionInfo, SessionView, Snapshot } from "../shared/types";
+import type { ChatMessage, ClaudeLimits, HermesMessage, HistoryCursor, NousCredits, OlderPage, RuntimeKind, SessionInfo, SessionView, Snapshot } from "../shared/types";
 import { checkReply } from "./perf";
 import { profileOf } from "./ui";
 
@@ -213,6 +213,56 @@ export function useCredits(enabled: boolean, agent: string) {
 }
 
 export const usd = (n: number) => `$${n.toFixed(2)}`;
+
+/** Claude のサブスクの枠（5時間・週・追加利用の月の上限）。サブスクで動くエージェントのときだけ値が入る */
+export function useClaudeLimits(agent: string) {
+  const [limits, setLimits] = useState<ClaudeLimits | { error: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    setLimits(null);
+    const load = () =>
+      getJson<ClaudeLimits | { error: string } | null>(`/api/system/claude-limits?agent=${encodeURIComponent(agent)}`)
+        .then((l) => alive && setLimits(l))
+        // 取れなかったときは前の値を残す（枠は急に変わらない）。初回なら何も出さない
+        .catch(() => undefined);
+    void load();
+    // 枠の元は bridge の5分キャッシュ。5分ごとと、画面に戻ったときに取り直す
+    const t = setInterval(load, 300_000);
+    const vis = () => document.visibilityState === "visible" && void load();
+    document.addEventListener("visibilitychange", vis);
+    return () => {
+      alive = false;
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", vis);
+    };
+  }, [agent]);
+  return limits;
+}
+
+export interface LimitItem {
+  key: string;
+  /** 短い名前（5時間・週・週 Opus・月の追加） */
+  label: string;
+  percent: number;
+  resets_at: number | null;
+  warn: boolean;
+}
+
+const SHORT: Record<string, string> = { five_hour: "5時間", seven_day: "週", seven_day_opus: "週 Opus", seven_day_sonnet: "週 Sonnet", seven_day_oauth_apps: "週 外部アプリ" };
+
+/** セッションの上に並べる枠。5時間と週（全モデル）は必ず、モデル別の週は使っているときだけ、月の追加利用は有効なときだけ */
+export function claudeLimitItems(l: ClaudeLimits): LimitItem[] {
+  const out: LimitItem[] = [];
+  for (const w of l.windows) {
+    if (!(w.key in SHORT)) continue;
+    if (w.key !== "five_hour" && w.key !== "seven_day" && w.percent <= 0) continue;
+    out.push({ key: w.key, label: SHORT[w.key], percent: w.percent, resets_at: w.resets_at, warn: w.percent >= 75 });
+  }
+  const ex = l.extra;
+  const p = ex ? (ex.percent ?? (ex.used !== null && ex.limit ? (ex.used / ex.limit) * 100 : null)) : null;
+  if (p !== null) out.push({ key: "extra", label: "月の追加", percent: p, resets_at: null, warn: p >= 75 });
+  return out;
+}
 
 /** 使った額と月の枠（無ければ null） */
 export function creditsUsed(c: NousCredits): { used: number; cap: number; ratio: number } | null {

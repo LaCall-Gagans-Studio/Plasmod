@@ -1,6 +1,6 @@
 // システム（TASK-165・166）: 使用量・モデルの切り替え・VPS のファイル閲覧。
 // 開発エージェント側（cc）は plasmod-bridge、Hermes 側（hermes）は仲介を通す。どちらも鍵・.env などは向こう側で拒否する。
-import type { AgentInfo, CronJob, FsList, FsRead, ModelEntry, NousCredits, Schedules, TimerInfo, UsageSnapshot, VpsStatus } from "../shared/types";
+import type { AgentInfo, ClaudeLimits, CronJob, FsList, FsRead, ModelEntry, NousCredits, Schedules, TimerInfo, UsageSnapshot, VpsStatus } from "../shared/types";
 import { CLAUDE_AGENT, isSubscriptionProvider } from "../shared/types";
 import type { BridgeClient } from "./bridge";
 import { type HostReader, readVps, realHost } from "./vps";
@@ -114,6 +114,13 @@ export class SystemService {
     const value: UsageSnapshot = { claude, hermes, plans: this.plans, monthlyUsd: this.plans.reduce((a, p) => a + p.usd, 0), at: Date.now() };
     this.usageCache = { at: Date.now(), value };
     return value;
+  }
+
+  /** Claude のサブスクの枠（5時間・週・追加利用の月の上限）。使用量と同じ bridge の値（60秒キャッシュを共用）。取れなければ { error } */
+  async claudeLimits(force = false): Promise<ClaudeLimits | { error: string }> {
+    const u = await this.usage(force);
+    if ("error" in u.claude) return { error: u.claude.error };
+    return u.claude.limits ?? { error: "bridge が古く、枠の情報を返していない" };
   }
 
   /** Nous のクレジット。仲介が Hermes の中でアカウントの情報を読む（Nous に問い合わせるので5分はキャッシュ） */
