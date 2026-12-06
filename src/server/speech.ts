@@ -48,8 +48,69 @@ export const amivoice: SpeechAdapter = {
 
 export const ADAPTERS: SpeechAdapter[] = [amivoice];
 
-export function speechEngines(cfg: Config) {
-  return ADAPTERS.map((a) => ({ id: a.id, label: a.label, available: a.configured(cfg) }));
+/** 画面から入れたキー（DB）を、環境変数より優先して設定に重ねる。無ければ環境変数のまま */
+export interface KeyStore {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  delete(key: string): void;
+}
+const KEY_FIELD: Record<string, "amivoiceKey"> = { amivoice: "amivoiceKey" };
+const dbKey = (id: string) => `speech_key_${id}`;
+
+export function withStoredKeys(cfg: Config, store: KeyStore): Config {
+  const out = { ...cfg };
+  for (const [id, field] of Object.entries(KEY_FIELD)) out[field] = store.get(dbKey(id)) || cfg[field];
+  return out;
+}
+
+/** 一覧。キーそのものは返さない（末尾 4 文字だけ） */
+export function speechEngines(cfg: Config, store?: KeyStore) {
+  return ADAPTERS.map((a) => {
+    const saved = store?.get(dbKey(a.id)) ?? "";
+    const eff = store ? withStoredKeys(cfg, store) : cfg;
+    return {
+      id: a.id,
+      label: a.label,
+      available: a.configured(eff),
+      source: saved ? ("app" as const) : a.configured(cfg) ? ("env" as const) : ("none" as const),
+      tail: saved.length >= 12 ? saved.slice(-4) : "",
+    };
+  });
+}
+
+export function validKey(raw: unknown): string {
+  const k = typeof raw === "string" ? raw.trim() : "";
+  if (k.length < 8 || k.length > 200 || !/^[\x21-\x7e]+$/.test(k)) throw new SpeechError("キーの形が正しくない（半角英数字と記号、8〜200 文字）", 400);
+  return k;
+}
+
+export function saveKey(id: string, raw: unknown, store: KeyStore) {
+  if (!KEY_FIELD[id]) throw new SpeechError("知らない音声認識", 400);
+  store.set(dbKey(id), validKey(raw));
+}
+
+export function removeKey(id: string, store: KeyStore) {
+  if (!KEY_FIELD[id]) throw new SpeechError("知らない音声認識", 400);
+  store.delete(dbKey(id));
+}
+
+/** 無音の短い WAV を 1 回だけ送って、キーが通るか確かめる（認証エラー以外は通ったとみなす） */
+export async function testKey(id: string, cfg: Config, f?: typeof fetch): Promise<void> {
+  const silent = new Uint8Array(44 + 16000 * 2);
+  const v = new DataView(silent.buffer);
+  [..."RIFF"].forEach((c, i) => v.setUint8(i, c.charCodeAt(0)));
+  v.setUint32(4, silent.length - 8, true);
+  [..."WAVEfmt "].forEach((c, i) => v.setUint8(8 + i, c.charCodeAt(0)));
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true);
+  v.setUint32(28, 32000, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  [..."data"].forEach((c, i) => v.setUint8(36 + i, c.charCodeAt(0)));
+  v.setUint32(40, 32000, true);
+  await recognizeSpeech(id, silent, cfg, f);
 }
 
 /** 1 回に受ける音声の大きさ。16kHz・16bit なら 60 秒で約 2MB */

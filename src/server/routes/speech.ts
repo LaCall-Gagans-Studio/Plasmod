@@ -1,16 +1,51 @@
-// 音声入力: 使える音声認識の一覧と、録った音声を文字にする口
+// 音声入力: 使える音声認識の一覧、キーの登録・削除・確認、録った音声を文字にする口
+import { type Context } from "hono";
 import type { RouteContext } from "./context";
-import { recognizeSpeech, SpeechError, speechEngines } from "../speech";
+import { AppSettings } from "../profiles";
+import { type KeyStore, recognizeSpeech, removeKey, saveKey, SpeechError, speechEngines, testKey, withStoredKeys } from "../speech";
 
-export function speechRoutes({ app, cfg }: RouteContext) {
-  app.get("/api/speech/engines", (c) => c.json(speechEngines(cfg)));
+export function speechRoutes({ app, cfg, store }: RouteContext) {
+  const keys = (): KeyStore => {
+    const s = new AppSettings(store.db);
+    return { get: (k) => s.get(k), set: (k, v) => s.set(k, v), delete: (k) => void store.db.query("DELETE FROM app_settings WHERE key = ?").run(k) };
+  };
+  const fail = (c: Context, e: unknown) => {
+    if (e instanceof SpeechError) return c.json({ ok: false, error: e.message }, e.status as 400);
+    return c.json({ ok: false, error: "音声認識に失敗した" }, 500);
+  };
+  app.get("/api/speech/engines", (c) => c.json(speechEngines(cfg, keys())));
+  // キーは書き込み専用。返事にもログにも出さない
+  app.put("/api/speech/engines/:id/key", async (c) => {
+    try {
+      const body = await c.req.json<{ key?: unknown }>().catch(() => ({}) as { key?: unknown });
+      saveKey(c.req.param("id"), body.key, keys());
+      return c.json({ ok: true, engines: speechEngines(cfg, keys()) });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  app.delete("/api/speech/engines/:id/key", (c) => {
+    try {
+      removeKey(c.req.param("id"), keys());
+      return c.json({ ok: true, engines: speechEngines(cfg, keys()) });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
+  app.post("/api/speech/engines/:id/test", async (c) => {
+    try {
+      await testKey(c.req.param("id"), withStoredKeys(cfg, keys()));
+      return c.json({ ok: true });
+    } catch (e) {
+      return fail(c, e);
+    }
+  });
   app.post("/api/speech/recognize", async (c) => {
     try {
-      const text = await recognizeSpeech(c.req.query("engine") ?? "", new Uint8Array(await c.req.arrayBuffer()), cfg);
+      const text = await recognizeSpeech(c.req.query("engine") ?? "", new Uint8Array(await c.req.arrayBuffer()), withStoredKeys(cfg, keys()));
       return c.json({ ok: true, text });
     } catch (e) {
-      if (e instanceof SpeechError) return c.json({ ok: false, error: e.message }, e.status as 400);
-      return c.json({ ok: false, error: "音声認識に失敗した" }, 500);
+      return fail(c, e);
     }
   });
 }

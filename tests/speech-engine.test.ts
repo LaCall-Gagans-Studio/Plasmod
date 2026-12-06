@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { config } from "../src/server/config";
 import { createApp } from "../src/server/app";
 import { Store } from "../src/server/store";
-import { amivoice, amivoiceText, recognizeSpeech, speechEngines } from "../src/server/speech";
+import { amivoice, amivoiceText, type KeyStore, recognizeSpeech, removeKey, saveKey, speechEngines, testKey, validKey, withStoredKeys } from "../src/server/speech";
 import { encodeWav, remoteDictation, Segmenter } from "../src/web/recorder-dictation";
 
 const cfgWith = (o: Partial<typeof config> = {}) => ({ ...config, amivoiceKey: "", ...o });
@@ -12,7 +12,7 @@ const frames = (a: Float32Array, n = 1600) => Array.from({ length: Math.ceil(a.l
 
 describe("AmiVoice の中継（サーバー）", () => {
   test("キーが無いと使えない一覧になり、認識は 503", async () => {
-    expect(speechEngines(cfgWith())).toEqual([{ id: "amivoice", label: "AmiVoice", available: false }]);
+    expect(speechEngines(cfgWith())).toEqual([{ id: "amivoice", label: "AmiVoice", available: false, source: "none", tail: "" }]);
     expect(speechEngines(cfgWith({ amivoiceKey: "k" }))[0].available).toBe(true);
     await expect(recognizeSpeech("amivoice", new Uint8Array(10), cfgWith())).rejects.toMatchObject({ status: 503 });
     await expect(recognizeSpeech("nope", new Uint8Array(10), cfgWith())).rejects.toMatchObject({ status: 400 });
@@ -99,5 +99,48 @@ describe("サーバー経由の音声入力の流れ", () => {
     d.start();
     await new Promise((r) => setTimeout(r, 10));
     expect(got).toEqual(["マイクが許可されていない"]);
+  });
+});
+
+describe("画面から入れるキー", () => {
+  const mem = (): KeyStore & { m: Map<string, string> } => {
+    const m = new Map<string, string>();
+    return { m, get: (k) => m.get(k) ?? null, set: (k, v) => void m.set(k, v), delete: (k) => void m.delete(k) };
+  };
+  test("形の確認。空・短い・空白入りは受けない", () => {
+    expect(validKey("  abcdefgh12345678  ")).toBe("abcdefgh12345678");
+    for (const bad of ["", "short", "with space inside", "日本語のキーですよ12345", 5, null]) expect(() => validKey(bad)).toThrow();
+  });
+  test("保存したキーは環境変数より優先。一覧には末尾 4 文字だけ。消すと環境変数に戻る", () => {
+    const s = mem();
+    const env = cfgWith({ amivoiceKey: "ENVKEY-0000-ZZZZ" });
+    saveKey("amivoice", "APPKEY-1111-WXYZ", s);
+    expect(withStoredKeys(env, s).amivoiceKey).toBe("APPKEY-1111-WXYZ");
+    const [e] = speechEngines(env, s);
+    expect(e).toMatchObject({ available: true, source: "app", tail: "WXYZ" });
+    expect(JSON.stringify(speechEngines(env, s))).not.toContain("APPKEY");
+    removeKey("amivoice", s);
+    expect(withStoredKeys(env, s).amivoiceKey).toBe("ENVKEY-0000-ZZZZ");
+    expect(speechEngines(env, s)[0]).toMatchObject({ source: "env", tail: "" });
+    expect(() => saveKey("nope", "abcdefgh1234", s)).toThrow();
+  });
+  test("接続テスト: キーが通れば成功、認証エラーなら 401", async () => {
+    const ok = (async () => new Response(JSON.stringify({ text: "", code: "o", message: "x" }))) as unknown as typeof fetch;
+    const bad = (async () => new Response(JSON.stringify({ text: "", code: "-", message: "illegal" }))) as unknown as typeof fetch;
+    await testKey("amivoice", cfgWith({ amivoiceKey: "k1234567" }), ok);
+    await expect(testKey("amivoice", cfgWith({ amivoiceKey: "k1234567" }), bad)).rejects.toMatchObject({ status: 401 });
+  });
+  test("口: 入れる・一覧・消す。返事のどこにもキーは出ない。キーの形が悪いと 400", async () => {
+    const app = createApp({ ...cfgWith(), devNoAuth: true }, {} as never, new Store(":memory:"), ".", {});
+    const put = (key: string) => app.request("/api/speech/engines/amivoice/key", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
+    expect((await put("bad")).status).toBe(400);
+    const r = await put("SECRETKEY-123456789");
+    expect(r.status).toBe(200);
+    const text = await r.text();
+    expect(text).not.toContain("SECRETKEY");
+    expect(JSON.parse(text).engines[0]).toMatchObject({ available: true, source: "app", tail: "6789" });
+    expect(await (await app.request("/api/speech/engines")).text()).not.toContain("SECRETKEY");
+    const del = await app.request("/api/speech/engines/amivoice/key", { method: "DELETE" });
+    expect(JSON.parse(await del.text()).engines[0]).toMatchObject({ available: false, source: "none" });
   });
 });

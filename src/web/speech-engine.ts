@@ -10,6 +10,10 @@ export interface EngineInfo {
   label: string;
   /** サーバーにキーが入っていて使える */
   available: boolean;
+  /** キーの出どころ。app=画面から入れた／env=サーバーの環境変数／none=未設定 */
+  source?: "app" | "env" | "none";
+  /** 画面から入れたキーの末尾 4 文字（全体は返ってこない） */
+  tail?: string;
 }
 
 export function speechEngine(): string {
@@ -46,3 +50,14 @@ export async function loadEngines(): Promise<EngineInfo[]> {
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return (await res.json()) as EngineInfo[];
 }
+
+async function keyCall(id: string, method: "PUT" | "DELETE" | "POST", body?: unknown, path = "key"): Promise<EngineInfo[] | null> {
+  const res = await fetch(`/api/speech/engines/${encodeURIComponent(id)}/${path}`, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+  const j = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; engines?: EngineInfo[] } | null;
+  if (!res.ok || !j?.ok) throw new Error(j?.error ?? `HTTP ${res.status}`);
+  return j.engines ?? null;
+}
+
+export const saveEngineKey = (id: string, key: string) => keyCall(id, "PUT", { key });
+export const removeEngineKey = (id: string) => keyCall(id, "DELETE");
+export const testEngineKey = (id: string) => keyCall(id, "POST", undefined, "test");
