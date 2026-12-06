@@ -431,6 +431,9 @@ class JsonBoxWidget extends WidgetType {
   toDOM(view: EditorView) {
     const wrap = document.createElement("div");
     wrap.className = "cm-lp-jbox";
+    wrap.contentEditable = "false";
+    // 箱の中を触っても（文字・余白・枠の上でも）カーソルを入れず、元の文字を開かない。開くのは「JSON を編集」だけ。HTML の箱と同じ
+    wrap.addEventListener("mousedown", (e) => e.preventDefault());
     const box = renderJsonBox(this.source, (text, done) => void writeClipboard(text).then(done));
     // 木の大きさが変わる（開閉）たびに、エディタに高さを測り直させる
     new ResizeObserver(() => view.requestMeasure()).observe(box);
