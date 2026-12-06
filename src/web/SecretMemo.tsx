@@ -191,9 +191,10 @@ export function KeySettings({ onClose }: { onClose: () => void }) {
             </div>
           ))}
           <button
-            disabled={busy || !cur || !prfAvailable()}
+            disabled={busy || !prfAvailable()}
             onClick={() =>
               void act(async () => {
+                if (!cur) throw new Error("上の「いまのメモパスワード」を入れてから押してください");
                 const label = (navigator.userAgent.match(/\(([^;)]+;[^;)]+)/)?.[1] ?? "この端末").slice(0, 40);
                 const r = await createMemoPasskey(label);
                 await vault.enrollPrf(current(), r.credId, r.secret, r.salt, label);
