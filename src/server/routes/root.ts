@@ -2,7 +2,7 @@
 import { type Context } from "hono";
 import { requireRootLogin } from "../auth";
 import { AllowlistError, cleanLogins, cleanModels, loginsScript, modelsScript } from "../allowlists";
-import { validRootId } from "../root";
+import { ownerAuth, rootStatus, validRootId } from "../root";
 import { applyHeldCommand } from "../deploy-held";
 import type { RouteContext } from "./context";
 
@@ -15,20 +15,6 @@ export function rootRoutes({ app, cfg, store, rootd, system, deployHeld }: Route
     return next();
   });
   const rootFail = (c: Context, e: unknown) => c.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, 500);
-  const rootStatus = (r: { code?: string }) =>
-    r.code === "locked"
-      ? 429
-      : ["bad_password", "no_password", "bad_passkey", "use_passkey", "use_password", "forbidden"].includes(r.code ?? "")
-        ? 403
-        : r.code === "not_found"
-          ? 404
-          : 409;
-  // 本人確認: パスワードか指紋の返事（どちらを使うかは plasmod-rootd が決める）。中身はここでは見ない・残さない
-  const ownerAuth = (body: Record<string, unknown>) => {
-    const password = typeof body.password === "string" && body.password ? body.password : undefined;
-    const passkey = body.passkey && typeof body.passkey === "object" && !Array.isArray(body.passkey) ? body.passkey : undefined;
-    return password || passkey ? { password, passkey } : null;
-  };
   const by = (c: Context) => String(c.get("loginName" as never) ?? "");
   app.get("/api/root/requests", async (c) => {
     if (!rootd) return c.json({ ok: false, error: "plasmod-rootd は使えない" }, 404);

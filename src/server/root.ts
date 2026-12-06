@@ -51,3 +51,21 @@ export class RootClient {
 
 const ID_RE = /^[0-9]{14}-[0-9a-f]{6}$/;
 export const validRootId = (id: string) => ID_RE.test(id);
+
+/** 本人確認: パスワードか指紋の返事（どちらを使うかは plasmod-rootd が決める）。中身はここでは見ない・残さない */
+export function ownerAuth(body: Record<string, unknown>) {
+  const password = typeof body.password === "string" && body.password ? body.password : undefined;
+  const passkey = body.passkey && typeof body.passkey === "object" && !Array.isArray(body.passkey) ? body.passkey : undefined;
+  return password || passkey ? { password, passkey } : null;
+}
+
+/** plasmod-rootd の返事の code を HTTP の状態にする */
+export function rootStatus(r: { code?: string }) {
+  return r.code === "locked"
+    ? 429
+    : ["bad_password", "no_password", "bad_passkey", "use_passkey", "use_password", "forbidden"].includes(r.code ?? "")
+      ? 403
+      : r.code === "not_found"
+        ? 404
+        : 409;
+}

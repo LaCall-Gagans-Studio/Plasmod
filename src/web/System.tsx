@@ -19,6 +19,8 @@ import { fetchRetry } from "./api";
 import { PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
+import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
+import { DEVICE_ENGINE, type EngineInfo, loadEngines, removeEngineKey, saveEngineKey, testEngineKey, useSpeechEngine } from "./speech-engine";
 import { VpsChart } from "./VpsChart";
 import { Allowlists, ModelCandidates } from "./Allowlists";
 import { Security } from "./Security";
@@ -818,6 +820,95 @@ function AboutApp() {
 }
 
 
+/** 音声入力: 端末標準と、サーバー経由の音声認識 API（AmiVoice など）を切り替える。選んだものは次にマイクを押したときから効く */
+function SpeechPicker() {
+  const [engine, setEngine] = useSpeechEngine();
+  const [list, setList] = useState<EngineInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    loadEngines().then(setList, () => setFailed(true));
+  }, []);
+  const options: EngineInfo[] = [{ id: DEVICE_ENGINE, label: "端末標準", available: true }, ...(list ?? [])];
+  const current = options.find((o) => o.id === engine);
+  const note = failed
+    ? t("一覧を読めなかった")
+    : current && !current.available
+      ? t("サーバーにキーが入っていない")
+      : engine === DEVICE_ENGINE
+        ? t("端末の音声認識（話しながら表示）")
+        : t("話の区切りごとに文字になる");
+  return (
+    <div className="mx-4 mb-3 flex flex-col rounded-xl border border-line bg-panel text-[13px]">
+    <div className="flex min-h-11 flex-wrap items-center gap-2 px-3.5 py-1.5">
+      <span>{t("音声入力")}</span>
+      <span className={`text-[11px] ${current && !current.available ? "text-orange-ink" : "text-mute"}`} role="status">{note}</span>
+      <div className="ml-auto flex gap-1" role="radiogroup" aria-label={t("音声入力")}>
+        {options.map((o) => (
+          <button key={o.id} role="radio" aria-checked={engine === o.id} onClick={() => setEngine(o.id)} className={`min-h-8 rounded-pill px-3 text-xs ${engine === o.id ? "bg-ink font-bold text-paper" : `border border-line-2 ${o.available ? "text-ink-2" : "text-mute"}`}`}>
+            {tr(o.label)}
+          </button>
+        ))}
+      </div>
+    </div>
+    {(list ?? []).map((e) => <SpeechKey key={e.id} e={e} onChange={setList} />)}
+    </div>
+  );
+}
+
+/** 音声認識 API のキーの登録・差し替え・削除・確認。キーはサーバーに保存し、画面には末尾 4 文字しか戻らない */
+function SpeechKey({ e, onChange }: { e: EngineInfo; onChange: (l: EngineInfo[]) => void }) {
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [secret, setSecret] = useState("");
+  const { method, ready } = useOwnerSecret();
+  const needProof = e.proof !== false;
+  const run = async (fn: () => Promise<EngineInfo[] | null>, ok: string) => {
+    setBusy(true);
+    try {
+      const l = await fn();
+      if (l) onChange(l);
+      toast(ok);
+      return true;
+    } catch (err) {
+      toast(err instanceof Error ? err.message : String(err), "error");
+      return false;
+    } finally {
+      setSecret("");
+      setBusy(false);
+    }
+  };
+  const proof = () => (needProof ? ownerProof(method, secret, `${e.label} ${t("キー")}`) : Promise.resolve({}));
+  const state = e.source === "app" ? `${t("登録済み")} ••••${e.tail ?? ""}` : e.source === "env" ? t("サーバーの設定で入っている") : t("未登録");
+  const btn = "min-h-8 rounded-pill border border-line-2 px-3 text-xs text-ink-2 disabled:opacity-40";
+  return (
+    <form
+      aria-label={`${e.label} ${t("キー")}`}
+      className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-2"
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        void run(async () => saveEngineKey(e.id, value, await proof()), t("キーを保存した")).then((ok) => ok && setValue(""));
+      }}
+    >
+      <span className="text-[12px] font-semibold">{e.label} {t("キー")}</span>
+      <span className="text-[11px] text-mute" role="status">{state}</span>
+      <input
+        type="password"
+        value={value}
+        onChange={(x) => setValue(x.target.value)}
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={e.source === "app" ? t("新しいキーに差し替える") : t("API キーを貼る")}
+        aria-label={`${e.label} ${t("キー")}`}
+        className="min-h-8 min-w-0 flex-1 basis-40 rounded-lg border border-line-2 bg-transparent px-2 font-mono text-xs"
+      />
+      {needProof && <div className="flex basis-full items-center"><SecretInput value={secret} onChange={setSecret} className="min-h-8 w-full rounded-lg border border-line-2 bg-transparent px-2 text-xs" /></div>}
+      <button type="submit" disabled={busy || !value.trim() || (needProof && !ready(secret))} className={`${btn} font-bold`}>{t("保存")}</button>
+      <button type="button" disabled={busy || !e.available} onClick={() => void run(() => testEngineKey(e.id).then(() => null), t("キーは使えた"))} className={btn}>{t("確認")}</button>
+      {e.source === "app" && <button type="button" disabled={busy || (needProof && !ready(secret))} onClick={() => void run(async () => removeEngineKey(e.id, await proof()), t("キーを削除した"))} className={btn}>{t("削除")}</button>}
+    </form>
+  );
+}
+
 function General() {
   return (
     <div className="flex flex-col gap-3 pb-6 pt-2.5">
@@ -825,6 +916,7 @@ function General() {
       <LookPicker />
       <ThemePicker />
       <LangPicker />
+      <SpeechPicker />
       <PushSection />
       <AboutApp />
     </div>
