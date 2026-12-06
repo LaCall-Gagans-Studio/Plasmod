@@ -188,6 +188,25 @@
   font-weight: 700;
 }
 /* 小さなアメーバ（dots.tsx）: 新版は線で描いた青 */
+/* メモの json の箱（json-box.ts）: Moss は基本の形のまま。Cobalt は影をやめ、見出しを大文字・字間広めの青にして、線と小さな角で締める */
+:root[data-look="new"] .cm-lp-jbox {
+  box-shadow: none;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-k .jb-label {
+  letter-spacing: 0.04em;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-item.is-group > .jb-k {
+  color: var(--color-label);
+  font-size: 0.78em;
+  letter-spacing: 0.1em;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-item.is-group > .jb-k .jb-label {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+:root[data-look="new"] .cm-lp-jbox .jb-msg {
+  text-transform: uppercase;
+}
 
 
 html,
