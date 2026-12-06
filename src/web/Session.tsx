@@ -8,7 +8,7 @@ import { Avatar, Icon, ago, profileOf } from "./ui";
 import { Sheet, SheetCard } from "./sheet";
 import type { AgentProfile, SessionInfo } from "../shared/types";
 import { DEFAULT_TEAM, DEFAULT_TEAMS, offlineAgents, teamOfProfile, type Team } from "../shared/types";
-import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, useHideCron, useSessions, useView, useCredits, useClaudeLimits, useOlder, NAME, LAST_AGENT, lastSessionKey, recall, remember, useChatUnread, CHAT_TEAM } from "./session-data";
+import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, useHideCron, useSessions, useView, useCredits, useClaudeLimits, useOlder, useAgentModel, NAME, LAST_AGENT, lastSessionKey, recall, remember, useChatUnread, CHAT_TEAM } from "./session-data";
 import { ClaudeLimitsLine, CreditsLine, ViewBody } from "./SessionBody";
 import { Composer } from "./Composer";
 import { useLongPress } from "./touch";
@@ -133,8 +133,9 @@ function HeroAmoeba({ p, color, size }: { p?: AgentProfile; color: string; size:
 }
 
 /** 新しいセッションの画面いっぱいに出す「だれと始まるか」の表示。相手の色を背景に敷いて、取り違えを防ぐ */
-function NewWithHero({ p, name, compact = false, team }: { p?: AgentProfile; name: string; compact?: boolean; team?: Team }) {
+function NewWithHero({ p, agent, name, compact = false, team }: { p?: AgentProfile; agent: string | null; name: string; compact?: boolean; team?: Team }) {
   const c = p?.color ?? "var(--color-line-2)";
+  const m = useAgentModel(agent);
   return (
     <div
       role="status"
@@ -154,6 +155,12 @@ function NewWithHero({ p, name, compact = false, team }: { p?: AgentProfile; nam
         <span className="text-[11px] font-semibold tracking-[0.18em] text-mute">NEW SESSION</span>
         <span className={`${compact ? "text-[19px]" : "text-[24px]"} font-bold leading-tight text-ink`}>{name}と始める</span>
         {p?.role && <span className="text-[12px] text-ink-2">{p.role}</span>}
+        {m && (
+          <span aria-label="モデル" title={m.provider ?? undefined} className="flex max-w-full items-center gap-1.5 font-mono text-[11px] text-mute">
+            <span className="truncate">{m.model}</span>
+            {m.effort && <span className="flex-none rounded-pill border border-line-2 px-1.5 leading-4">effort {m.effort}</span>}
+          </span>
+        )}
       </div>
       <span className="font-sans text-[12px] text-mute">下から最初の一言を送ると始まる</span>
     </div>
@@ -482,7 +489,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
           )}
           {error && <div className="p-4 text-[12.5px] text-orange-ink">{error}</div>}
           {!fresh && sessions && sessions.length === 0 && outgoing.length === 0 && <Beckon>まだセッションがない。下から話しかけると始まる</Beckon>}
-          {fresh && outgoing.length === 0 && <NewWithHero p={who} name={target ? NAME(snap, target) : ""} compact team={curTeam} />}
+          {fresh && outgoing.length === 0 && <NewWithHero p={who} agent={target} name={target ? NAME(snap, target) : ""} compact team={curTeam} />}
           {(latest || outgoing.length > 0) && <ViewBody
               who={who}
               view={latest ? view : null}
@@ -716,7 +723,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
         ) : outgoing.length > 0 ? (
           <ViewBody who={who} view={null} outgoing={outgoing} />
         ) : (
-          <NewWithHero p={who} name={NAME(snap, agent)} team={curTeam} />
+          <NewWithHero p={who} agent={agent} name={NAME(snap, agent)} team={curTeam} />
         )}
 
         <div className="border-t border-line p-3 pb-[max(env(safe-area-inset-bottom),18px)]" style={!current && who ? { boxShadow: `inset 0 3px 0 0 ${who.color}` } : undefined}>
