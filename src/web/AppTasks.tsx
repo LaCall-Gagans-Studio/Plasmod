@@ -12,6 +12,7 @@ import { Icon, Nav, RAIL } from "./ui";
 import { BUCKETS, BUCKET_CLS, STATUS_LABEL, UNDONE_LABEL, OPEN, STATUS_DOT, dueBucket, topLevel, TaskNode } from "./TaskRow";
 import { TaskDetail } from "./TaskDetail";
 import { Skeleton } from "./loading";
+import { DEFAULT_STALE_RULE, STALE_STATUSES, staleDays } from "../shared/stale";
 
 function hashParams(): URLSearchParams {
   return new URLSearchParams(location.hash.split("?")[1] ?? "");
@@ -82,6 +83,8 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   const showApprovals = params.get("approvals") === "1";
   const tag = params.get("tag");
   const byDue = params.get("sort") === "due";
+  // 滞留だけ（開いているもののうち、状態ごとのしきい値の日数より前から動いていないもの）。Undone・BackLog・Todo・AI-Driven と組み合わせる
+  const onlyStale = params.get("stale") === "1" && scope !== "done";
   const [q, setQ] = useState("");
   const [list, setList] = useState<AppTaskList | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +96,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   useEffect(() => {
     const p = new URLSearchParams();
     p.set("status", scope === "open" ? OPEN.join(",") : scope);
+    if (onlyStale) p.set("stale", "1");
     if (project !== null) p.set("project", project);
     if (tag) p.set("tag", tag);
     if (showApprovals) p.set("approvals", "1");
@@ -108,7 +112,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
       q ? 200 : 0,
     );
     return () => clearTimeout(t);
-  }, [scope, project, tag, q, bump, snap, showApprovals]);
+  }, [scope, project, tag, q, bump, snap, showApprovals, onlyStale]);
   useEffect(() => taskSync.onEvent((e) => e.type === "synced" && reload()), [reload]);
 
   const go = (k: string, v: string | null, keepId = true) => {
@@ -139,8 +143,14 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
   };
 
   // 期限順なら期限で区切る。そうでなければ Undone は状態ごとに区切る（BackLog → Todo → AI-Driven）
-  const all = list?.tasks ?? [];
-  const groups: { key: string; label?: string; cls?: string; dot?: string; tasks: AppTask[] }[] = byDue
+  const staleRule = list?.stale?.rule ?? DEFAULT_STALE_RULE;
+  // 滞留のときは、端末の写し（オフライン・送っていない変更）から来たものもここで同じ基準に揃える
+  const all = onlyStale ? (list?.tasks ?? []).filter((t) => staleDays(t, staleRule) !== null).sort((a, b) => a.updatedAt - b.updatedAt) : (list?.tasks ?? []);
+  // 札の件数は今の状態の絞り込みに合わせる（Undone なら3つの合計）
+  const staleTotal = STALE_STATUSES.filter((s) => scope === "open" || scope === s).reduce((a, s) => a + (list?.stale?.counts[s] ?? 0), 0);
+  const groups: { key: string; label?: string; cls?: string; dot?: string; tasks: AppTask[] }[] = onlyStale
+    ? STALE_STATUSES.filter((s) => staleRule[s] > 0).map((s) => ({ key: s, label: `${STATUS_LABEL[s]} · ${staleRule[s]}日以上動きなし`, cls: "text-orange-ink", dot: STATUS_DOT[s], tasks: all.filter((t) => t.status === s) })).filter((g) => g.tasks.length)
+    : byDue
     ? BUCKETS.map((b) => ({ key: b, label: b, cls: BUCKET_CLS[b], tasks: all.filter((t) => dueBucket(t.due) === b) })).filter((g) => g.tasks.length)
     : scope === "open"
       ? (["inbox", "todo", "doing"] as AppTaskStatus[]).map((s) => ({ key: s, label: STATUS_LABEL[s], dot: STATUS_DOT[s], tasks: all.filter((t) => t.status === s) })).filter((g) => g.tasks.length)
@@ -169,7 +179,12 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="探す" className="w-full min-w-0 flex-1 bg-transparent text-[13.5px] text-ink outline-none placeholder:text-mute" />
           </label>
           {scope === "done" && <ChipToggle on={showApprovals} onClick={() => go("approvals", showApprovals ? null : "1", false)}>承認も表示</ChipToggle>}
-          <ChipToggle on={byDue} onClick={() => go("sort", byDue ? null : "due", false)}>期限順</ChipToggle>
+          {scope !== "done" && (
+            <ChipToggle on={onlyStale} onClick={() => go("stale", onlyStale ? null : "1", false)}>
+              滞留{staleTotal > 0 && <span className={`ml-1 tabular-nums ${onlyStale ? "" : "text-orange-ink"}`}>{staleTotal}</span>}
+            </ChipToggle>
+          )}
+          {!onlyStale && <ChipToggle on={byDue} onClick={() => go("sort", byDue ? null : "due", false)}>期限順</ChipToggle>}
           <IconButton name="calendar" label="タスクカレンダー" href="#/calendar" tone="chip" size={16} className="!size-8" />
         </div>
       </div>
@@ -204,7 +219,12 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
       <div className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-6">
         {error && <div className="mx-4 mt-2 rounded-lg bg-orange-soft px-3 py-2 text-xs text-orange-ink" role="alert">{error}</div>}
         {!list && !error && <Skeleton />}
-        {list && list.tasks.length === 0 && <div className="px-6 pt-12 text-center text-sm text-mute">{q || project !== null ? "当てはまるタスクはありません" : `${scope === "open" ? UNDONE_LABEL : STATUS_LABEL[scope]} のタスクはありません`}</div>}
+        {onlyStale && list && (
+          <div className="mx-4 mt-2 rounded-lg bg-chip/60 px-3 py-1.5 text-[11.5px] text-mute">
+            最後に動いてから {STALE_STATUSES.filter((s) => staleRule[s] > 0).map((s) => `${STATUS_LABEL[s]} ${staleRule[s]}日`).join("・") || "（しきい値なし）"} を過ぎたもの。長く動いていない順
+          </div>
+        )}
+        {list && all.length === 0 && <div className="px-6 pt-12 text-center text-sm text-mute">{onlyStale ? "滞留しているタスクはありません" : q || project !== null ? "当てはまるタスクはありません" : `${scope === "open" ? UNDONE_LABEL : STATUS_LABEL[scope]} のタスクはありません`}</div>}
         <SyncLine onSynced={reload} />
         {groups.map((g) => (
           <section key={g.key} className="pt-3">
@@ -217,7 +237,7 @@ export function TasksScreen({ snap, id }: { snap: Snapshot | null; id: number | 
             <ul className="m-0 list-none p-0">
               {/* 探しているときは、当たったサブタスクを親に隠さない */}
               {(q.trim() ? g.tasks : topLevel(g.tasks, list?.tasks)).map((t) => (
-                <TaskNode key={t.id} t={t} selectedId={id} href={(x) => listHref(lp, x.id)} onToggle={toggle} onChanged={reload} snap={snap} />
+                <TaskNode key={t.id} t={t} selectedId={id} href={(x) => listHref(lp, x.id)} onToggle={toggle} onChanged={reload} snap={snap} staleRule={staleRule} />
               ))}
             </ul>
           </section>

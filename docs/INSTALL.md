@@ -62,6 +62,7 @@ Android アプリは [Releases](../../../releases) から入れて、最初の�
 | `PLASMOD_GITHUB_TOKEN`・`PLASMOD_GITHUB_OWNER` | 開発の画面で PR を見るとき（読み取り専用のトークン） |
 | `PLASMOD_GITHUB_MERGE_TOKEN`・`PLASMOD_MERGE_METHOD` | 画面の承認でアプリがマージするとき（下の「マージの承認」）。方法は `merge`（既定）・`squash`・`rebase` |
 | `PLASMOD_TASK_PREFIX` | タスク番号の頭（既定 `TASK`） |
+| `PLASMOD_STALE_DAYS` | タスクの「滞留」とみなす日数（最後に動いてから）。既定 `doing=1,todo=14,inbox=7`。書かない状態は既定のまま、`0` でその状態は見ない |
 
 ## 切り替えられるモデル（`/etc/plasmod-models.json`）
 

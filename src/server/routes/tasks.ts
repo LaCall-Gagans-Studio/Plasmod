@@ -54,7 +54,7 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
     if (!tasks) return c.json({ ok: false, error: "タスクは使えない" }, 404);
     const status = (c.req.query("status") ?? "").split(",").map(statusOf).filter((s): s is TaskStatus => !!s);
     const project = c.req.query("project");
-    return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")) }));
+    return c.json(tasks.view({ status: status.length ? status : undefined, q: (c.req.query("q") ?? "").slice(0, 200), project: project === undefined ? null : project, tag: c.req.query("tag") || null, hideDoneApprovals: c.req.query("approvals") !== "1", dueFrom: dayParam(c.req.query("dueFrom")), dueTo: dayParam(c.req.query("dueTo")), stale: c.req.query("stale") === "1", staleRule: cfg.staleRule }));
   });
   app.get("/api/apptasks-by-kanban/:id", (c) => {
     const t = tasks?.byKanban(c.req.param("id"));

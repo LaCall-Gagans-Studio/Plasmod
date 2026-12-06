@@ -14,6 +14,7 @@ import { SearchIndex } from "./search";
 import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, type MirrorInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
 import { localDay, tzOffsetMs } from "../shared/time";
+import { DAY_MS, STALE_STATUSES, type StaleRule, type StaleStatus } from "../shared/stale";
 
 export * from "./task-model";
 
@@ -739,9 +740,16 @@ export class TaskStore {
   }
 
   /** 状態の絞り込み以外（プロジェクト・元・語）の条件 */
-  private filters(opts: { source?: string; q?: string; project?: string | null; tag?: string | null; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string }) {
+  private filters(opts: { source?: string; q?: string; project?: string | null; tag?: string | null; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; stale?: { rule: StaleRule; now: number } }) {
     const where: string[] = [];
     const args: (string | number)[] = [];
+    // 滞留: 状態ごとのしきい値より前から動いていないもの（しきい値 0 の状態は当たらない）
+    if (opts.stale) {
+      const { rule, now } = opts.stale;
+      const on = STALE_STATUSES.filter((s) => rule[s] > 0);
+      where.push(on.length ? `(${on.map(() => "(t.status = ? AND t.updated_at <= ?)").join(" OR ")})` : "0");
+      for (const s of on) args.push(s, now - rule[s] * DAY_MS);
+    }
     // 片付いた承認依頼は記録なので、Done の一覧では既定で見せない（まだカードの承認依頼は残す）
     if (opts.hideDoneApprovals) where.push("NOT (t.source = 'perm' AND t.status = 'done')");
     if (opts.tag) {
@@ -774,7 +782,7 @@ export class TaskStore {
     return { where, args };
   }
 
-  list(opts: { status?: (TaskStatus | typeof LEGACY_DISMISSED)[]; source?: string; q?: string; project?: string | null; tag?: string | null; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; limit?: number } = {}): Task[] {
+  list(opts: { status?: (TaskStatus | typeof LEGACY_DISMISSED)[]; source?: string; q?: string; project?: string | null; tag?: string | null; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; stale?: { rule: StaleRule; now: number }; limit?: number } = {}): Task[] {
     const { where, args } = this.filters(opts);
     const wanted = opts.status ?? OPEN;
     const statuses = wanted.filter((s): s is TaskStatus => (TASK_STATUSES as string[]).includes(s));
@@ -787,16 +795,21 @@ export class TaskStore {
       this.db
         .query(
           `SELECT t.*, p.name AS project, ${TAGS}, ${OPEN_CHILDREN} FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE ${where.join(" AND ")}
-           ORDER BY CASE WHEN t.due IS NULL THEN 1 ELSE 0 END, t.due, t.updated_at DESC LIMIT ${limit}`,
+           ORDER BY ${opts.stale ? "t.updated_at, t.id" : "CASE WHEN t.due IS NULL THEN 1 ELSE 0 END, t.due, t.updated_at DESC"} LIMIT ${limit}`,
         )
         .all(...args) as Row[]
     ).map(toTask);
   }
 
-  /** 画面の一覧: タスクと、状態ごとの件数・プロジェクトごとの件数（開いているもの） */
-  view(opts: { status?: TaskStatus[]; q?: string; project?: string | null; tag?: string | null; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string }): AppTaskList {
+  /**
+   * 画面の一覧: タスクと、状態ごとの件数・プロジェクトごとの件数（開いているもの）・滞留の件数。
+   * stale のときは滞留だけを、長く動いていない順に返す（counts は絞り込まないときと同じ）
+   */
+  view(opts: { status?: TaskStatus[]; q?: string; project?: string | null; tag?: string | null; hideDoneApprovals?: boolean; dueFrom?: string; dueTo?: string; stale?: boolean; staleRule?: StaleRule }, now = Date.now()): AppTaskList {
+    const { stale: onlyStale, staleRule, ...rest } = opts;
+    const rule = staleRule ?? config.staleRule;
     // 期日の範囲を指定したとき（カレンダー）は、その範囲のものを多めに返す。件数の集計は範囲に関係なく出す
-    const tasks = this.list({ ...opts, limit: opts.dueFrom || opts.dueTo ? 500 : 300 });
+    const tasks = this.list({ ...rest, ...(onlyStale ? { stale: { rule, now } } : {}), limit: opts.dueFrom || opts.dueTo ? 500 : 300 });
     const { where, args } = this.filters({ q: opts.q, project: opts.project, tag: opts.tag, hideDoneApprovals: opts.hideDoneApprovals });
     const rows = this.db
       .query(`SELECT t.status AS status, COUNT(*) AS n FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id ${where.length ? `WHERE ${where.join(" AND ")}` : ""} GROUP BY t.status`)
@@ -809,6 +822,12 @@ export class TaskStore {
          WHERE t.status IN ('inbox','todo','doing') GROUP BY p.id ORDER BY count DESC, name`,
       )
       .all() as { name: string; count: number }[];
-    return { tasks, counts, projects };
+    const sf = this.filters({ q: opts.q, project: opts.project, tag: opts.tag, stale: { rule, now } });
+    const staleRows = this.db
+      .query(`SELECT t.status AS status, COUNT(*) AS n FROM tasks t LEFT JOIN memo_projects p ON p.id = t.project_id WHERE ${sf.where.join(" AND ")} GROUP BY t.status`)
+      .all(...sf.args) as { status: StaleStatus; n: number }[];
+    const staleCounts = Object.fromEntries(STALE_STATUSES.map((s) => [s, 0])) as Record<StaleStatus, number>;
+    for (const r of staleRows) staleCounts[r.status] = r.n;
+    return { tasks, counts, projects, stale: { rule, counts: staleCounts } };
   }
 }

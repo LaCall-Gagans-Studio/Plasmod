@@ -128,6 +128,8 @@ stateDiagram-v2
 
 BackLog・Todo・AI-Driven をまとめた絞り込みが Undone。
 
+**滞留**: 開いているタスクのうち、最後に動いてから（`updated_at`）状態ごとの日数を過ぎたもの（既定 AI-Driven 1日・Todo 14日・BackLog 7日、`PLASMOD_STALE_DAYS` で変える）。タスクの一覧の「滞留」で絞ると、状態ごとに長く動いていない順に並び、行に「n日 動きなし」が出る。状態の意味や件数の数え方は変えない（見え方だけ）。
+
 ### タスクの元
 
 | 元 | どう入るか |

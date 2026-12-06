@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type AgentProfile, CLAUDE_AGENT, DEFAULT_TEAMS, type Team } from "../shared/types";
+import { parseStaleRule } from "../shared/stale";
 
 const env = (k: string, d = "") => process.env[k] ?? d;
 
@@ -94,6 +95,8 @@ export const config = {
   memoAgents: env("PLASMOD_MEMO_AGENTS", "cc=dev,hermes=hermes"),
   /** マージされた PR の「Closes TASK-N」で、取り込んだタスクを済みにする（PLASMOD_GITHUB_TOKEN があるときだけ）。止めるなら 0 */
   taskCloseByPr: env("PLASMOD_TASK_CLOSE_BY_PR", "1") === "1",
+  /** タスクの滞留とみなす日数（最後に動いてから）。例: doing=1,todo=14,inbox=7（書かない状態は既定、0 で見ない） */
+  staleRule: parseStaleRule(env("PLASMOD_STALE_DAYS")),
 };
 
 export type Config = typeof config;
