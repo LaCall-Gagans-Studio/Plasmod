@@ -147,14 +147,17 @@ function UsageChart({ rows, days, mode, snap }: { rows: UsageRow[]; days: string
                     <div className="truncate text-[12.5px] font-bold">{p.name}</div>
                     <div className="flex items-center gap-1 text-[10.5px] text-mute">
                       {r.subscription && <span className="flex-none rounded bg-lime-soft px-1 font-semibold text-lime-ink">サブスク</span>}
-                      <span className="truncate font-mono">{r.model || "—"}</span>
+                      <span className="truncate font-mono" title={r.topModel ? `30日でいちばん使ったのは ${r.topModel}` : undefined}>
+                        {r.model || "—"}
+                        {r.topModel && <span className="text-mute/80">（30日の最多: {r.topModel}）</span>}
+                      </span>
                     </div>
                   </div>
                 </div>
                 <div className="flex h-10 items-end gap-px" role="img" aria-label={`${p.name}: 30日で ${f(r.total)}`}>
                   {r.values.map((v, i) => (
                     <div key={days[i]} title={`${label(days[i])}: ${f(v)}`} className="flex h-full flex-1 items-end rounded-sm bg-line/50">
-                      {v > 0 && <div className="w-full rounded-sm" style={{ height: `${Math.max(6, (v / (max || 1)) * 100)}%`, background: p.color, opacity: r.subscription && mode === "cost" ? 0.55 : 1 }} />}
+                      {v > 0 && <div className="w-full rounded-sm" style={{ height: `${Math.max(6, (v / (max || 1)) * 100)}%`, background: p.color, opacity: mode === "cost" && (r.subValues[i] ?? 0) >= v ? 0.55 : 1 }} />}
                     </div>
                   ))}
                 </div>
