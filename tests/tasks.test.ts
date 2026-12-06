@@ -116,7 +116,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.upsert(mail({ eventAt: 3000 }), "hermes/default", 3000)).toMatchObject({ action: "reopened", task: { status: "inbox", doneReason: null } });
   });
 
-  test("カンバンをタスクに写す: 進行中は AI-Driven で1件、完了で Done、消えたら猶予のあと Done。オーナー宛て・止まった・消したものは写さない", () => {
+  test("カンバンをタスクに写す: 進行中は AI-Driven で1件、完了で Done、消えたら猶予のあと BackLog。オーナー宛て・止まった・消したものは写さない", () => {
     const s = fresh();
     const card = (id: string, status: string, over: Record<string, unknown> = {}) => ({ id, title: `作業 ${id}`, body: "本文", status, assignee: "dev", created_by: "default", ...over });
     const board = [card("a", "running"), card("b", "blocked"), card("c", "done"), card("d", "ready", { assignee: "owner" }), card("e", "archived")];
@@ -132,7 +132,7 @@ describe("タスクの登録（同じ元は1件）", () => {
     const f = s.byKanban("f")!;
     expect(s.syncKanban([], 10_000 + 60_000)).toBe(0); // 猶予の内は閉じない
     expect(s.syncKanban([], 10_000 + 11 * 60_000)).toBe(1);
-    expect(s.get(f.id)?.status).toBe("done");
+    expect(s.get(f.id)?.status).toBe("inbox"); // 片付いたのか分からないので、オーナーが見る（2026-12-06〜。前は Done）
 
     s.syncKanban([card("g", "running")], 20_000);
     s.remove(s.byKanban("g")!.id, "app", 21_000);
@@ -206,6 +206,65 @@ describe("タスクの登録（同じ元は1件）", () => {
     expect(s.syncKanban([{ id: "t_abc", status: "done", result: "下書きを作った" }], 4000)).toBe(1);
     expect(s.get(task.id)!.status).toBe("done");
     expect(s.events(task.id)[0].text).toContain("下書きを作った");
+  });
+
+  test("カードにつながらない AI-Driven は、6時間で BackLog に戻り、記録に残る。カードにつないだものは戻さない", () => {
+    const s = fresh();
+    const H = 3_600_000;
+    const a = s.upsert(mail(), "x", 1000).task;
+    s.setStatusBy(a.id, "doing", "", "hermes/default", 2000);
+    const b = s.upsert(mail({ key: "thread-2", title: "山田工業 見積", status: "doing" }), "x", 3000).task;
+    expect(b.status).toBe("doing");
+    const c = s.upsert(mail({ key: "thread-3", title: "佐藤 契約書" }), "x", 1000).task;
+    s.linkKanban(c.id, "t_c", "acct", "", "app", 2000);
+    expect(s.expireDoing(2000 + 6 * H - 1)).toBe(0); // 期限の前は動かさない
+    expect(s.syncKanban([{ id: "t_c", status: "running" }], 2000 + 6 * H)).toBe(1); // a だけ（b はまだ）
+    expect(s.get(a.id)!.status).toBe("inbox");
+    expect(s.get(b.id)!.status).toBe("doing");
+    expect(s.events(a.id)[0]).toMatchObject({ kind: "reopen", author: "auto" });
+    expect(s.events(a.id)[0].text).toContain("6 時間");
+    expect(s.expireDoing(3000 + 6 * H)).toBe(1);
+    expect(s.get(b.id)!.status).toBe("inbox");
+    expect(s.get(c.id)!.status).toBe("doing"); // カードにつないだものは TTL の対象外
+    expect(s.expireDoing(3000 + 7 * H)).toBe(0); // 2度は戻さない
+  });
+
+  test("止まった（blocked）・一覧から消えたカードの AI-Driven は BackLog に戻る。todo に戻ったカードはそのまま", () => {
+    const s = fresh();
+    const mk = (key: string, kid: string) => {
+      const t = s.upsert(mail({ key, title: `件 ${key}` }), "x", 1000).task;
+      return s.linkKanban(t.id, kid, "dev", "", "app", 2000);
+    };
+    const blocked = mk("b", "t_b");
+    const todo = mk("t", "t_t");
+    const gone = mk("g", "t_g");
+    const board = [{ id: "t_b", status: "blocked" }, { id: "t_t", status: "todo" }];
+    expect(s.syncKanban(board, 3000)).toBe(1); // blocked だけ。消えたものは猶予の内
+    expect(s.get(blocked.id)).toMatchObject({ status: "inbox", kanbanId: "t_b" });
+    expect(s.events(blocked.id)[0]).toMatchObject({ kind: "reopen" });
+    expect(s.events(blocked.id)[0].text).toContain("止まった");
+    expect(s.get(todo.id)!.status).toBe("doing");
+    expect(s.get(gone.id)!.status).toBe("doing");
+    expect(s.syncKanban(board, 2000 + 11 * 60_000)).toBe(1); // 猶予のあと、消えたもの
+    expect(s.get(gone.id)!.status).toBe("inbox");
+    expect(s.events(gone.id)[0].text).toContain("一覧から消えた");
+    expect(s.get(todo.id)!.status).toBe("doing");
+    // BackLog に戻したものを、カードの写し（mirror）が任せ中へ戻さない（止まったまま・消えたまま）
+    s.mirror([], new Set(["kanban"]), 2000 + 12 * 60_000, new Map([["t_b", "blocked"], ["t_t", "todo"]]));
+    expect(s.get(blocked.id)!.status).toBe("inbox");
+    expect(s.get(gone.id)!.status).toBe("inbox");
+    // 再開されたら（running）、これまでどおり任せ中へ
+    s.mirror([], new Set(["kanban"]), 2000 + 13 * 60_000, new Map([["t_b", "running"]]));
+    expect(s.get(blocked.id)!.status).toBe("doing");
+  });
+
+  test("任せ中が無く、つながりの無い BackLog だけのときは、同期しても何も変わらない", () => {
+    const s = fresh();
+    for (let i = 0; i < 20; i++) s.upsert(mail({ key: `k${i}`, title: `題 ${i} ${"あいうえおかきくけこ"[i % 10]}${i}` }), "x", 1000);
+    const before = s.list({ status: ["inbox", "todo", "doing", "done"], limit: 500 }).map((t) => [t.id, t.status, t.updatedAt]);
+    expect(s.syncKanban([], 1000 + 30 * 86_400_000)).toBe(0);
+    expect(s.expireDoing(1000 + 30 * 86_400_000)).toBe(0);
+    expect(s.list({ status: ["inbox", "todo", "doing", "done"], limit: 500 }).map((t) => [t.id, t.status, t.updatedAt])).toEqual(before);
   });
 });
 

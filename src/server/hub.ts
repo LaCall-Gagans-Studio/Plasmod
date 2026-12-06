@@ -74,7 +74,8 @@ export class Hub {
       this.store.openNotes(),
       () => this.tasks?.inbox() ?? [],
       this.cfg.hubProfile,
-      this.tasks ? (items) => this.tasks!.mirror(items, this.healthy()) : undefined,
+      // カードの状態も渡す: 止まったまま・一覧に無いカードのタスクを、BackLog から任せ中へ戻さない（syncKanban と行ったり来たりしない）
+      this.tasks ? (items) => this.tasks!.mirror(items, this.healthy(), Date.now(), new Map((this.board?.tasks ?? []).map((t) => [t.id, t.status]))) : undefined,
     ));
   }
 
@@ -265,7 +266,17 @@ export class Hub {
     void this.refresh();
     this.timers.push(setInterval(() => void this.poll(), this.cfg.pollMs));
     // 再通知・スヌーズ明けのため、変化がなくても1分ごとに見直す
-    this.timers.push(setInterval(() => this.changed(), 60_000));
+    // カードにつながらない AI-Driven の期限切れも、カンバンに動きが無くても見る
+    this.timers.push(
+      setInterval(() => {
+        try {
+          this.tasks?.expireDoing();
+        } catch (e) {
+          console.error("expireDoing", e);
+        }
+        this.changed();
+      }, 60_000),
+    );
   }
 
   stop() {
