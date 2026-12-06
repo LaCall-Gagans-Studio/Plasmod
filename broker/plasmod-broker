@@ -19,8 +19,8 @@
   balance PROFILE            Nous 以外（Venice・OpenRouter）の残高。プロファイルがいま使っている接続先を Hermes に解決させ、その接続先の残高だけを聞く。キーは出さない
   claude-limits              Claude のサブスクの枠（5時間・週の使用率とリセット）。hermes ユーザーの Claude のログインで聞く。トークンは出さない。5分キャッシュ
   credits                    Nous のクレジット（月の枠・残り・有料モデルが使えるか）。金額と状態だけで、アカウントの情報は出さない
-  models                     プロファイルごとの今のモデルと、選べるモデル（/etc/plasmod-models.json）
-  set-model PROFILE INDEX    選べるモデルの INDEX 番目に切り替える（許可リストの外は選べない）
+  models                     プロファイルごとの今のモデルと、config・サブスク・/etc の追加候補を統合した choices／追加分だけの extras
+  set-model PROFILE INDEX    統合した候補の INDEX 番目に切り替える（候補の外は選べない）
   set-effort PROFILE LEVEL   考える深さ（agent.reasoning_effort）を変える: none low medium high xhigh max
   set-sub-model PROFILE MODEL  サブスクの接続先（claude-subscription-directsdk）のまま、モデルだけ替える（opus sonnet haiku）
   fs-list PATH / fs-read PATH  ~/.hermes の中を見る（.env・auth・DB・鍵などは見せない）
@@ -699,11 +699,97 @@ def effort_of(home):
         return None
 
 
+def model_config(home):
+    """候補の元はプロファイルの config のみ。環境変数・認証ファイルは解決しない。"""
+    try:
+        import yaml
+        with open(os.path.join(home, "config.yaml"), encoding="utf-8") as f:
+            data = yaml.safe_load(f)
+        return data if isinstance(data, dict) else {}
+    except Exception:  # YAML の構文エラーも値（鍵など）を含めて出力しない
+        return {}
+
+
+def merged_model_choices(current, extras, config):
+    """provider/model の組を維持し、由来だけを合流させる。任意の設定値は公開しない。"""
+    found = {}
+    section = config.get("model")
+    # CLI で provider/default だけ替えると既存の URL/鍵が残る。別接続先への
+    # 持ち越しを避けるため、この場合の選択は現在モデルの no-op だけに絞る。
+    pinned_route = isinstance(section, dict) and any(section.get(k) for k in ("base_url", "api_key", "key_env", "api_mode"))
+
+    def add(entry, source, target):
+        if not isinstance(entry, dict):
+            return
+        # 2項目だけの切替では接続先固有の設定を再現できない。URL/鍵/追加オプション
+        # は公開も転記もせず、その候補全体を除外する（既定値の空欄だけは許す）。
+        if any(value for key, value in entry.items() if key not in ("provider", "model", "label", "note", "sources")):
+            return
+        provider, model = entry.get("provider"), entry.get("model")
+        if not isinstance(provider, str) or not provider or not isinstance(model, str) or not model:
+            return
+        key = (provider, model)
+        if pinned_route and key != (current.get("provider"), current.get("model")) and target is found:
+            return
+        if key not in target:
+            target[key] = {"provider": provider, "model": model, "sources": []}
+            if isinstance(entry.get("label"), str):
+                target[key]["label"] = entry["label"]
+        for field in ("label", "note"):
+            if isinstance(entry.get(field), str):
+                target[key].setdefault(field, entry[field])
+        if source not in target[key]["sources"]:
+            target[key]["sources"].append(source)
+
+    add(current, "いまのモデル", found)
+    for model in SUBSCRIPTION_MODELS.get(current.get("provider"), ()):
+        add({"provider": current["provider"], "model": model}, "サブスク", found)
+    aliases = {}
+    section = config.get("model")
+    nested = section.get("aliases") if isinstance(section, dict) else None
+    for entries, top in ((config.get("model_aliases"), True), (nested, False)):
+        for name, value in entries.items() if isinstance(entries, dict) else []:
+            if not isinstance(name, str) or not name.strip():
+                continue
+            key = name.strip().lower()
+            if not top and key in aliases:
+                continue
+            if isinstance(value, dict) and value.get("model"):
+                entry = dict(value)
+                if top:
+                    entry.setdefault("provider", "custom")
+                else:
+                    entry["provider"] = entry.get("provider") or current.get("provider") or "custom"
+            elif not top and isinstance(value, str) and value.strip():
+                provider, model = value.strip().split("/", 1) if "/" in value else (current.get("provider"), value)
+                entry = {"provider": provider.strip() if isinstance(provider, str) and provider.strip() else current.get("provider"),
+                         "model": model.strip()}
+            else:
+                continue
+            aliases[key] = entry
+    for name, entry in aliases.items():
+        add(entry, f"別名: {name}", found)
+    fallbacks = config.get("fallback_providers")
+    for entry in fallbacks if isinstance(fallbacks, list) else []:
+        if isinstance(entry, dict):
+            entry = dict(entry)
+            if entry.get("provider") in (None, "", "main"):
+                entry["provider"] = current.get("provider")
+            add(entry, "フォールバック", found)
+    extra_found = {}
+    for entry in extras if isinstance(extras, list) else []:
+        add(entry, "追加候補", extra_found)
+        add(entry, "追加候補", found)
+    return list(found.values()), list(extra_found.values())
+
+
 def models():
-    choices = model_choices()
+    extras = model_choices()
     out = {}
     for name, home in profiles().items():
-        out[name] = {"current": model_of(name, home), "choices": choices.get(name, []), "effort": effort_of(home)}
+        current = model_of(name, home)
+        choices, extra = merged_model_choices(current, extras.get(name, []), model_config(home))
+        out[name] = {"current": current, "choices": choices, "extras": extra, "effort": effort_of(home)}
     print(json.dumps(out, ensure_ascii=False))
 
 
@@ -733,17 +819,23 @@ def set_effort(profile, level):
 
 
 def set_model(profile, index):
-    if profile not in profiles():
+    homes = profiles()
+    if profile not in homes:
         die(f"知らないプロファイル: {profile!r}")
-    choices = model_choices().get(profile, [])
-    if not index.isdigit() or int(index) >= len(choices):
-        die("許可リストに無いモデル")
+    home = homes[profile]
+    current, config = model_of(profile, home), model_config(home)
+    choices, _ = merged_model_choices(current, model_choices().get(profile, []), config)
+    if not re.fullmatch(r"[0-9]+", index) or len(index) > 10 or int(index) >= len(choices):
+        die("候補に無いモデル")
     ch = choices[int(index)]
     provider, model = str(ch.get("provider", "")), str(ch.get("model", ""))
     if not provider or not model:
         die("許可リストの形が正しくない")
-    hermes_cfg(profile, "set", "model.provider", provider)
-    hermes_cfg(profile, "set", "model.default", model)
+    section = config.get("model")
+    pinned_route = isinstance(section, dict) and any(section.get(k) for k in ("base_url", "api_key", "key_env", "api_mode"))
+    if not pinned_route:
+        hermes_cfg(profile, "set", "model.provider", provider)
+        hermes_cfg(profile, "set", "model.default", model)
     print(json.dumps({"profile": profile, "provider": provider, "model": model}, ensure_ascii=False))
 
 

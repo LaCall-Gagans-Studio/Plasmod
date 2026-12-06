@@ -289,12 +289,12 @@ export class SystemService {
     }
     if (this.broker) {
       try {
-        const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string }[]; effort?: string | null }>;
+        const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string; sources?: string[] }[]; effort?: string | null }>;
         for (const [profile, v] of Object.entries(r)) {
           if (claude && profile === CLAUDE_AGENT) continue;
-          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? `${c.provider} · ${c.model}`, note: c.note ?? "", current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
+          const choices = v.choices.map((c, i) => ({ id: String(i), label: c.label ?? `${c.provider} · ${c.model}`, note: [c.note, ...(c.sources ?? [])].filter(Boolean).join(" / "), current: c.model === v.current.model && (c.provider ?? null) === v.current.provider }));
           // サブスク（directsdk など）は許可リストに無くても、同じ接続先のモデルを選べるようにする（料金は月額のまま）
-          if (v.current.provider && SUBSCRIPTION_MODELS[v.current.provider]) {
+          if (!("extras" in v) && v.current.provider && SUBSCRIPTION_MODELS[v.current.provider]) {
             for (const m of SUBSCRIPTION_MODELS[v.current.provider]) {
               if (v.choices.some((c) => c.provider === v.current.provider && c.model === m)) continue;
               choices.push({ id: `sub:${m}`, label: `${v.current.provider.startsWith("claude") ? "claude" : v.current.provider} · ${m}`, note: "サブスク", current: m === v.current.model });
@@ -415,15 +415,16 @@ export class SystemService {
     return { hermes, timers, errors, at: Date.now() };
   }
 
-  /** モデルの許可リスト（仲介の models の choices をそのまま）。プロファイルの一覧も返す */
+  /** root で編集する追加候補だけ。config 由来の候補を /etc に書き戻さない */
   async modelAllowlist(): Promise<{ models: Record<string, { provider: string; model: string; label?: string; note?: string }[]>; current: Record<string, { provider: string | null; model: string | null }>; error?: string }> {
     if (!this.broker) return { models: {}, current: {}, error: "仲介が設定されていない" };
     try {
-      const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string }[] }>;
+      const r = JSON.parse(await this.broker("models")) as Record<string, { current: { provider: string | null; model: string | null }; choices: { provider: string; model: string; label?: string; note?: string }[]; extras?: { provider: string; model: string; label?: string; note?: string }[] }>;
       const models: Record<string, { provider: string; model: string; label?: string; note?: string }[]> = {};
       const current: Record<string, { provider: string | null; model: string | null }> = {};
       for (const [k, v] of Object.entries(r)) {
-        models[k] = v.choices ?? [];
+        // 古い broker の choices は /etc のみ。新旧どちらでも編集範囲を保つ
+        models[k] = v.extras ?? v.choices ?? [];
         current[k] = v.current;
       }
       return { models, current };

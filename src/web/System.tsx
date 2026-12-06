@@ -399,18 +399,19 @@ function Agents({ snap }: { snap: Snapshot | null }) {
                 {settings.agents && <ProfileEditor a={p} patch={settings.patch} upload={settings.upload} teams={settings.teams} syncName={settings.syncName} syncRole={settings.syncRole} save={settings.save} />}
                 {/* モデルは仲介が返せば出す（agent 情報が無いプロファイルでも、モデルは切り替えられる） */}
                 {<>
-                {/* モデル: 候補（許可リスト）から選ぶ。候補そのものの編集も、ここから（root のパスワードが要る） */}
+                {/* モデル: Hermes の設定と、root で登録した追加候補から選ぶ */}
                 <section aria-label="モデル" className="flex flex-col gap-2">
                   <div className="flex items-center gap-2">
                     <h3 className="m-0 text-[12px] font-semibold text-ink-2">モデル</h3>
                     {a && a.kind !== "claude-code" && (
                       <button onClick={() => setEditing(editing === a.id ? null : a.id)} aria-expanded={editing === a.id} className="ml-auto min-h-8 rounded-pill px-2.5 text-[11.5px] text-blue">
-                        {editing === a.id ? "候補の編集をとじる" : "候補を編集"}
+                        {editing === a.id ? "追加候補の編集をとじる" : "追加候補を編集"}
                       </button>
                     )}
                   </div>
                   {models === null && <div className="text-[12px] text-mute">読み込み中<Dots /></div>}
-                  {models !== null && a && modelsOf(a).length === 0 && <div className="text-[12px] text-mute">選べるモデルは無い（許可リストに無いプロファイル）</div>}
+                  <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定と追加候補から選べる。ここで選ぶと既定のモデルも変わり、次のセッション・次のカードから使う</p>
+                  {models !== null && a && modelsOf(a).length === 0 && <div className="text-[12px] text-mute">モデル情報がまだ取得できていない</div>}
                   {a && modelsOf(a).map((m) => (
                     <div key={m.key} className="overflow-hidden rounded-xl border border-line-2">
                       <div className="flex min-h-10 items-center gap-2 bg-chip/50 px-3 text-[12px]">
@@ -427,8 +428,10 @@ function Agents({ snap }: { snap: Snapshot | null }) {
                           {m.choices.map((c) => (
                             <button key={c.id} role="radio" aria-checked={c.current} onClick={() => !c.current && void choose(m, c.id, c.label)} disabled={saving !== null} className="flex min-h-10 items-center gap-2.5 rounded-lg px-2 text-left text-[12.5px] hover:bg-chip/70 disabled:opacity-60">
                               <span className={`grid size-4 flex-none place-items-center rounded-full border ${c.current ? "border-ink" : "border-line-2"}`} aria-hidden="true">{c.current && <span className="size-2 rounded-full bg-ink" />}</span>
-                              <span className="min-w-0 flex-1 truncate font-mono">{c.label}</span>
-                              {c.note && !c.current && <span className="flex-none text-[11px] text-mute">{c.note}</span>}
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate font-mono">{c.label}</span>
+                                {c.note && <span className="block whitespace-normal text-[11px] text-mute">{c.note}</span>}
+                              </span>
                             </button>
                           ))}
                         </div>
@@ -500,7 +503,7 @@ function Agents({ snap }: { snap: Snapshot | null }) {
           </div>
         );
       })}
-      <p className="text-[11px] text-mute lg:col-span-2">カードを開くと、顔・名前・役割・色を変えられる。モデルは許可リストの中からだけ選べる。人格・スキル・設定ファイルは読むだけ（変えるときはエージェントに頼む）。</p>
+      <p className="text-[11px] text-mute lg:col-span-2">カードを開くと、顔・名前・役割・色を変えられる。モデルは Hermes の設定と追加候補から選べる。人格・スキル・設定ファイルは読むだけ（変えるときはエージェントに頼む）。</p>
       {sheet && <FileSheet root={sheet.root} path={sheet.path} onClose={() => setSheet(null)} />}
     </div>
   );
