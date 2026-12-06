@@ -74,7 +74,7 @@ export function excerptOf(body: string): string {
   return clean(
     body
       // html の箱の中身は一覧に出さない
-      .replace(/^\s*```html\s*$[\s\S]*?^\s*```\s*$/gm, "")
+      .replace(/^\s*```(?:html|json)\s*$[\s\S]*?^\s*```\s*$/gm, "")
       .replace(/^\s*```.*$/gm, "")
       .replace(/^\s*(#+|[-*+>]|\d+\.)\s+/gm, "")
       .replace(/^\s*\[[ xX]\]\s+/gm, "")

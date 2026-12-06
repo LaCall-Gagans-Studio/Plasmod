@@ -12,7 +12,7 @@ const VERSION = 3;
 /** summaries の行。a は索引用（IndexedDB は真偽値を鍵にできない） */
 type Row = MemoSummary & { a: 0 | 1; p: 0 | 1 };
 
-export const excerptOf = (body: string) => body.replace(/^\s*```html\s*$[\s\S]*?^\s*```\s*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 120);
+export const excerptOf = (body: string) => body.replace(/^\s*```(?:html|json)\s*$[\s\S]*?^\s*```\s*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
 export const summaryOf = (m: Memo): MemoSummary => ({ id: m.id, title: m.title, excerpt: excerptOf(m.body), project: m.project, tags: m.tags, parentId: m.parentId ?? null, updatedAt: m.updatedAt, archived: !!m.archivedAt, pinned: !!m.pinnedAt, headerImage: m.headerImage ?? null });
 
