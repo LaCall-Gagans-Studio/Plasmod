@@ -7,6 +7,7 @@ import {
   decryptBody,
   encryptBody,
   parseKeyring,
+  removePrf,
   renewRecovery,
   unlockKeyring,
   type Credential,
@@ -54,16 +55,47 @@ const need = (): MasterKey => {
 };
 
 // ---- 鍵束（サーバーに置く。暗号化されている）----
+// 鍵束は暗号化されているので、この端末にも写しを置く（電波が無くても、パスワードで開けるように）
+const CACHE_KEY = "plasmod-memo-keyring";
+const readCache = (): KeyringState | null => {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw) as KeyringState;
+    return { keyring: parseKeyring(j.keyring), updatedAt: Number(j.updatedAt) || 0 };
+  } catch {
+    return null;
+  }
+};
+const writeCache = (s: KeyringState) => {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(s));
+  } catch {
+    /* 置けなくても動く */
+  }
+};
+
 export async function loadKeyring(): Promise<KeyringState> {
-  const r = await fetch("/api/memo-keyring");
-  if (!r.ok) throw new Error("鍵束を読めなかった");
-  const j = (await r.json()) as { keyring: unknown; updatedAt: number };
-  return { keyring: j.keyring ? parseKeyring(j.keyring) : null, updatedAt: j.updatedAt };
+  let res: Response;
+  try {
+    res = await fetch("/api/memo-keyring");
+  } catch (e) {
+    // つながらないときだけ、この端末の写しで開く（組み替えは、つながっているときだけ）
+    const cached = readCache();
+    if (cached) return cached;
+    throw e;
+  }
+  if (!res.ok) throw new Error("鍵束を読めなかった");
+  const j = (await res.json()) as { keyring: unknown; updatedAt: number };
+  const state = { keyring: j.keyring ? parseKeyring(j.keyring) : null, updatedAt: j.updatedAt };
+  if (state.keyring) writeCache(state);
+  return state;
 }
 async function saveKeyring(keyring: Keyring, base: number | undefined): Promise<number> {
   const r = await fetch("/api/memo-keyring", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ keyring, baseUpdatedAt: base }) });
   const j = (await r.json().catch(() => ({}))) as { updatedAt?: number; error?: string };
   if (!r.ok || typeof j.updatedAt !== "number") throw new Error(j.error ?? "鍵束を保存できなかった");
+  writeCache({ keyring, updatedAt: j.updatedAt });
   return j.updatedAt;
 }
 
@@ -101,6 +133,12 @@ export async function enrollPrf(current: Credential, credId: string, secret: Uin
   const cur = await loadKeyring();
   if (!cur.keyring) throw new Error("メモの鍵はまだ設定されていない");
   await saveKeyring(await addPrf(cur.keyring, current, credId, secret, salt, label), cur.updatedAt);
+}
+
+export async function removePrfWrap(credId: string): Promise<void> {
+  const cur = await loadKeyring();
+  if (!cur.keyring) throw new Error("メモの鍵はまだ設定されていない");
+  await saveKeyring(removePrf(cur.keyring, credId), cur.updatedAt);
 }
 
 // ---- 本文 ----
