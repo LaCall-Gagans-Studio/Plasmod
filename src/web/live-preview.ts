@@ -10,6 +10,7 @@ import { lookupIssue } from "./badges";
 import { type Attribution, humanRanges, nextVersion } from "./memo-authorship";
 import { parseBlocks } from "./markdown";
 import { writeClipboard } from "./touch";
+import { jsonBoxTheme, renderJsonBox } from "./json-box";
 
 /** チェックの行（- [ ] …）をタスクにする関数（メモの画面が渡す）。作ったタスクの番号を返す */
 const makeTaskFacet = Facet.define<((title: string) => Promise<string | null>) | null, ((title: string) => Promise<string | null>) | null>({
@@ -416,6 +417,39 @@ class HtmlBoxWidget extends WidgetType {
   }
 }
 
+/** ```json の箱: JSON を読んで、折りたためる木で表示する（色分け・各部分のコピー）。読めなければ理由を出す。カーソルが入ると元の文字に戻る */
+class JsonBoxWidget extends WidgetType {
+  constructor(readonly source: string) {
+    super();
+  }
+  eq(o: JsonBoxWidget) {
+    return o.source === this.source;
+  }
+  get estimatedHeight() {
+    return 160;
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement("div");
+    wrap.className = "cm-lp-jbox";
+    const box = renderJsonBox(this.source, (text, done) => void writeClipboard(text).then(done));
+    // 木の大きさが変わる（開閉）たびに、エディタに高さを測り直させる
+    new ResizeObserver(() => view.requestMeasure()).observe(box);
+    const edit = document.createElement("button");
+    edit.className = "cm-lp-jbox-edit";
+    edit.textContent = "JSON を編集";
+    edit.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      view.dispatch({ selection: EditorSelection.cursor(view.posAtDOM(wrap)) });
+      view.focus();
+    });
+    wrap.append(box, edit);
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
 const hide = Decoration.replace({});
 const line = (cls: string) => Decoration.line({ class: cls });
 const mark = (cls: string) => Decoration.mark({ class: cls });
@@ -537,13 +571,14 @@ function build(state: EditorState): DecorationSet {
           return;
         case "FencedCode": {
           const info = n.node.getChild("CodeInfo");
-          if (info && doc.sliceString(info.from, info.to).trim().toLowerCase() === "html") {
+          const lang = info ? doc.sliceString(info.from, info.to).trim().toLowerCase() : "";
+          if (lang === "html" || lang === "json") {
             const a = doc.lineAt(from);
             const b = doc.lineAt(to);
             if (!touched(a.from, b.to)) {
               const closed = b.number > a.number && /^\s*(`{3,}|~{3,})\s*$/.test(b.text);
               const inner = doc.sliceString(Math.min(a.to + 1, doc.length), closed ? b.from : b.to);
-              deco.push(Decoration.replace({ widget: new HtmlBoxWidget(inner), block: true }).range(a.from, b.to));
+              deco.push(Decoration.replace({ widget: lang === "json" ? new JsonBoxWidget(inner) : new HtmlBoxWidget(inner), block: true }).range(a.from, b.to));
               return false;
             }
           }
@@ -649,6 +684,7 @@ const theme = EditorView.theme({
   ".cm-lp-link-raw": { color: "var(--color-mute)" },
   ".cm-lp-box": { margin: "0.5em 0", border: "1px solid var(--color-line)", borderRadius: "10px", overflow: "hidden", backgroundColor: "var(--color-panel)" },
   ".cm-lp-box iframe": { display: "block", width: "100%", border: "0" },
+  ...jsonBoxTheme,
   ".cm-lp-box-edit": { display: "block", width: "100%", minHeight: "32px", borderTop: "1px solid var(--color-line)", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent" },
   ".cm-lp-img": { display: "block", margin: "0.4em 0" },
   ".cm-lp-img img": { display: "block", maxWidth: "100%", maxHeight: "70vh", borderRadius: "8px" },
