@@ -827,6 +827,9 @@ export interface UsageDay {
   day: string;
   tokens: number;
   cost: number;
+  /** そのうちサブスクの接続先で動いた分（記録ごとの接続先で判定）。仲介が古いと無い */
+  sub_tokens?: number;
+  sub_cost?: number;
 }
 
 /** Claude のサブスクの枠: 5時間・週（全モデル・Opus・Sonnet など）の使用率と、リセットの時刻（epoch 秒） */
@@ -857,7 +860,7 @@ export interface UsageSnapshot {
         daily?: UsageDay[];
       }
     | { error: string };
-  hermes: Record<string, { h5: UsageWindow; d7: UsageWindow; d30: UsageWindow; models: { model: string; tokens: number; cost: number }[]; daily?: UsageDay[]; provider?: string | null } | { error: string }>;
+  hermes: Record<string, { h5: UsageWindow; d7: UsageWindow; d30: UsageWindow; models: { model: string; tokens: number; cost: number }[]; daily?: UsageDay[]; provider?: string | null; /** 今の設定のモデル（config.yaml の model.default） */ model?: string | null } | { error: string }>;
   plans: { name: string; usd: number }[];
   monthlyUsd: number;
   at: number;

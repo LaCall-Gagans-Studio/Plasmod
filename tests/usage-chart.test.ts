@@ -78,6 +78,30 @@ describe("使用量のチャート", () => {
     expect(h[1].sub).toContain("サブスク換算 $6.00 は別");
   });
 
+  test("途中で従量→サブスクに替えた: モデルは今の設定、30日の最多は補足。前の従量分は請求分に残す", () => {
+    const days = lastDays(30, now);
+    const s = snap();
+    s.hermes.strategy = {
+      h5: w(0, 0), d7: w(550, 0.1), d30: w(14228, 0.49, 3),
+      models: [{ model: "openai/gpt-6.1-sol", tokens: 13678, cost: 0.39 }, { model: "opus", tokens: 550, cost: 0.1 }],
+      daily: [
+        { day: "2026-11-29", tokens: 13678, cost: 0.39, sub_tokens: 0, sub_cost: 0 },
+        { day: "2026-12-06", tokens: 550, cost: 0.1, sub_tokens: 550, sub_cost: 0.1 },
+      ],
+      provider: "claude-subscription-directsdk-experimental",
+      model: "opus",
+    };
+    const tok = usageRows(s, "tokens", days).find((r) => r.id === "strategy")!;
+    expect(tok).toMatchObject({ model: "opus", topModel: "openai/gpt-6.1-sol", subscription: true, total: 14228, subTotal: 550 });
+    // 今の設定が1位と同じなら補足は出さない／仲介が古く model が無ければ1位を出す
+    expect(usageRows(snap(), "tokens", days).find((r) => r.id === "default")!.topModel).toBeNull();
+    const h = headlines(usageRows(s, "cost", days), null, "cost", fmtUsd, now);
+    // 請求分 = default の 1.50 + strategy の前の従量 0.39。サブスク換算 = dev 3 + reki 3 + strategy 0.10
+    expect(h[1].value).toBe("$1.89");
+    expect(h[1].sub).toContain("サブスク換算 $6.10 は別");
+    expect(h[0].value).toBe("$1.50");
+  });
+
   test("headlines: 枠が取れないときは、使っている人数とセッション数で4つにする", () => {
     const days = lastDays(30, now);
     const h = headlines(usageRows(snap(), "tokens", days), null, "tokens", fmtTokens, now);

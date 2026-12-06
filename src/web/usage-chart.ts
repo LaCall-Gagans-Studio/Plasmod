@@ -8,10 +8,16 @@ export interface UsageRow {
   id: string;
   /** Claude のサブスク（つむぎ・レキ）。金額は API に換えた目安で、請求は月額だけ */
   subscription: boolean;
+  /** 今の設定のモデル（仲介が古くて分からないときは30日でいちばん使ったモデル） */
   model: string;
+  /** 30日でいちばん使ったモデルが今のモデルと違うときだけ（途中で替えたプロファイル） */
+  topModel: string | null;
   /** days と同じ並び */
   values: number[];
+  /** values のうちサブスクの接続先で動いた分（記録ごとに判定）。金額モードで請求分から外す */
+  subValues: number[];
   total: number;
+  subTotal: number;
   sessions: number;
 }
 
@@ -29,10 +35,14 @@ export function lastDays(n: number, now = Date.now()): string[] {
 
 const pick = (d: UsageDay, mode: UsageMode) => (mode === "tokens" ? d.tokens : d.cost);
 
-function spread(daily: UsageDay[] | undefined, days: string[], mode: UsageMode): number[] {
-  const by = new Map((daily ?? []).map((d) => [d.day, pick(d, mode)]));
+const pickSub = (d: UsageDay, mode: UsageMode) => (mode === "tokens" ? d.sub_tokens : d.sub_cost) ?? 0;
+
+function spread(daily: UsageDay[] | undefined, days: string[], mode: UsageMode, get = pick): number[] {
+  const by = new Map((daily ?? []).map((d) => [d.day, get(d, mode)]));
   return days.map((k) => Number(by.get(k)) || 0);
 }
+
+const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 /** プロファイルごとの行。値の大きい順。Claude Code（開発エージェント）も Hermes のプロファイルと同じ形にそろえる */
 export function usageRows(u: UsageSnapshot, mode: UsageMode, days: string[]): UsageRow[] {
@@ -40,15 +50,24 @@ export function usageRows(u: UsageSnapshot, mode: UsageMode, days: string[]): Us
   if (!("error" in u.claude) && u.claude.daily) {
     const values = spread(u.claude.daily, days, mode);
     const top = Object.entries(u.claude.d7).sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
-    rows.push({ id: CLAUDE_AGENT, subscription: true, model: top.replace(/^claude-/, ""), values, total: values.reduce((a, b) => a + b, 0), sessions: u.claude.d30?.sessions ?? 0 });
+    const total = sum(values);
+    rows.push({ id: CLAUDE_AGENT, subscription: true, model: top.replace(/^claude-/, ""), topModel: null, values, subValues: values, total, subTotal: total, sessions: u.claude.d30?.sessions ?? 0 });
   }
   for (const [id, h] of Object.entries(u.hermes)) {
     if ("error" in h) continue;
-    const model = h.models[0]?.model ?? "";
+    const subscription = isSubscriptionProvider(h.provider);
+    const top = h.models[0]?.model ?? "";
+    // 表示は今の設定のモデル。30日の1位が違う（途中で替えた）ときは補足に回す
+    const model = h.model || top;
+    const topModel = top && top !== model ? top : null;
     // daily が無い（仲介が古い）ときは、30日の合計だけを今日に置かず、行は出すが棒は空にする
     const values = spread(h.daily, days, mode);
-    const total = h.daily ? values.reduce((a, b) => a + b, 0) : mode === "tokens" ? h.d30.tokens : h.d30.cost;
-    rows.push({ id, subscription: isSubscriptionProvider(h.provider), model, values, total, sessions: h.d30.sessions });
+    const total = h.daily ? sum(values) : mode === "tokens" ? h.d30.tokens : h.d30.cost;
+    // サブスク分は記録ごとの接続先で分ける。仲介が古く sub_* が無いときは、今の設定の接続先で行ごと決める
+    const perRecord = !!h.daily?.some((d) => d.sub_tokens !== undefined);
+    const subValues = perRecord ? spread(h.daily, days, mode, pickSub) : subscription ? values : values.map(() => 0);
+    const subTotal = perRecord || h.daily ? sum(subValues) : subscription ? total : 0;
+    rows.push({ id, subscription, model, topModel, values, subValues, total, subTotal, sessions: h.d30.sessions });
   }
   return rows.sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
 }
@@ -68,12 +87,12 @@ export interface Headline {
 export function headlines(rows: UsageRow[], limits: ClaudeLimits | null, mode: UsageMode, fmt: (n: number) => string, now = Date.now()): Headline[] {
   const n = rows[0]?.values.length ?? 0;
   // 金額では、サブスク（API に換えた目安で、請求されない）を大きな数字に混ぜない
-  const counted = mode === "cost" ? rows.filter((r) => !r.subscription) : rows;
-  const perDay = Array.from({ length: n }, (_, i) => counted.reduce((a, r) => a + (r.values[i] ?? 0), 0));
+  // サブスクかどうかは記録ごと（subValues）。途中で従量からサブスクに替えた人の、前の従量分は請求分に残る
+  const perDay = Array.from({ length: n }, (_, i) => rows.reduce((a, r) => a + (r.values[i] ?? 0) - (mode === "cost" ? (r.subValues[i] ?? 0) : 0), 0));
   const total = perDay.reduce((a, b) => a + b, 0);
   const today = perDay[n - 1] ?? 0;
   const week = perDay.slice(-7).reduce((a, b) => a + b, 0);
-  const subTotal = rows.filter((r) => r.subscription).reduce((a, r) => a + r.total, 0);
+  const subTotal = rows.reduce((a, r) => a + r.subTotal, 0);
   const out: Headline[] = [
     { label: mode === "cost" ? "今日の請求分" : "今日", value: fmt(today), sub: mode === "cost" ? "サブスクは含めない" : "トークン", ratio: null, spark: perDay.slice(-14), warn: false },
     { label: mode === "cost" ? "30日の請求分" : "30日", value: fmt(total), sub: mode === "cost" && subTotal > 0 ? `7日 ${fmt(week)} · サブスク換算 ${fmt(subTotal)} は別` : `7日で ${fmt(week)}`, ratio: null, spark: perDay, warn: false },

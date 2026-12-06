@@ -332,6 +332,31 @@ class BrokerSystemTest(unittest.TestCase):
         self.assertEqual(sum(d["tokens"] for d in u["default"]["daily"]), 1110)
         self.assertEqual(len(u["default"]["daily"]), 2)
         self.assertEqual(u["acct1"]["daily"], [])
+        # 古い state.db（billing_provider 列なし）・従量の設定: サブスク分は 0、今のモデルは config.yaml から
+        self.assertEqual(sum(d["sub_tokens"] for d in u["default"]["daily"]), 0)
+        self.assertEqual(u["default"]["model"], "hermes")
+
+    def test_usage_subscription_per_record(self):
+        # 途中で nous → サブスクに替えたプロファイル: 前の従量分はサブスクに数えない。列が空の行は今の設定で判定
+        home = os.path.join(self.home, "profiles", "acct1")
+        open(os.path.join(home, "config.yaml"), "w").write(
+            "model:\n  provider: claude-subscription-directsdk-experimental\n  default: opus\n")
+        now = time.time()
+        c = sqlite3.connect(os.path.join(home, "state.db"))
+        c.execute("ALTER TABLE sessions ADD COLUMN billing_provider TEXT")
+        for i, (t, inp, cost, bp, model) in enumerate(((now - 3 * 86400, 1000, 0.4, "nous", "openai/gpt-6.1-sol"),
+                                                       (now - 60, 50, 0.1, "claude-subscription-directsdk-experimental", "opus"),
+                                                       (now - 30, 7, 0.01, None, "opus"))):
+            c.execute("INSERT INTO sessions VALUES (?, ?, ?, 0, 0, ?, NULL, ?, ?)", (f"n{i}", t, inp, cost, model, bp))
+        c.commit()
+        c.close()
+        u = json.loads(run("usage"))["acct1"]
+        self.assertEqual(u["provider"], "claude-subscription-directsdk-experimental")
+        self.assertEqual(u["model"], "opus")
+        self.assertEqual(u["models"][0]["model"], "openai/gpt-6.1-sol")
+        self.assertEqual(sum(d["tokens"] for d in u["daily"]), 1057)
+        self.assertEqual(sum(d["sub_tokens"] for d in u["daily"]), 57)
+        self.assertAlmostEqual(sum(d["cost"] - d["sub_cost"] for d in u["daily"]), 0.4)
 
     def test_set_effort_only_known_levels(self):
         calls = []
