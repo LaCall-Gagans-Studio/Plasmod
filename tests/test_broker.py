@@ -881,3 +881,73 @@ class BrokerCronTest(unittest.TestCase):
             run("cron-output", "../x")
         with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
             run("cron-output", "nobody")
+
+
+class ClaudeLimitsTest(unittest.TestCase):
+    """hermes ユーザーの Claude のログインで、サブスクの枠を聞く（トークンは返事に出さない）"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.home = self.tmp.name
+        os.makedirs(os.path.join(self.home, ".claude"))
+        self.patches = [mock.patch.object(broker, "USER_HOME", self.home),
+                        mock.patch.object(broker, "WORK_TMP", os.path.join(self.home, "tmp")),
+                        mock.patch.object(broker, "CLAUDE_LIMITS_CACHE", os.path.join(self.home, "tmp", "claude-limits.json"))]
+        for p in self.patches:
+            p.start()
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        self.tmp.cleanup()
+
+    def cred(self, expires_ms, token="tok-secret"):
+        with open(os.path.join(self.home, ".claude", ".credentials.json"), "w") as f:
+            json.dump({"claudeAiOauth": {"accessToken": token, "expiresAt": expires_ms}}, f)
+
+    def test_fetch_parse_cache(self):
+        now = 1_800_000_000
+        self.cred((now + 3600) * 1000)
+        seen = []
+
+        def fetch(tok):
+            seen.append(tok)
+            return {"five_hour": {"utilization": 12, "resets_at": "2027-01-15T08:00:00Z"},
+                    "seven_day": {"utilization": 80.5, "resets_at": None},
+                    "seven_day_opus": None,
+                    "extra_usage": {"is_enabled": True, "used_credits": 3, "monthly_limit": 10, "utilization": None}}
+        v = broker.claude_limits(now, fetch)
+        self.assertEqual([w["key"] for w in v["windows"]], ["five_hour", "seven_day"])
+        self.assertEqual(v["windows"][1]["percent"], 80.5)
+        self.assertIsNotNone(v["windows"][0]["resets_at"])
+        self.assertEqual(v["extra"], {"used": 3, "limit": 10, "percent": None})
+        self.assertNotIn("tok-secret", json.dumps(v))
+        # 5分は使い回す（別の呼び出しでもファイルのキャッシュから）
+        self.assertEqual(broker.claude_limits(now + 200, fetch), v)
+        self.assertEqual(seen, ["tok-secret"])
+        broker.claude_limits(now + 400, fetch)
+        self.assertEqual(len(seen), 2)
+
+    def test_expired_and_failures(self):
+        now = 1_800_000_000
+        self.cred((now - 10) * 1000)
+        v = broker.claude_limits(now, lambda t: self.fail("期限切れのトークンで聞かない"))
+        self.assertIn("期限が切れている", v["error"])
+        # 失敗は1分だけ使い回す
+        self.cred((now + 3600) * 1000)
+        self.assertIn("期限", broker.claude_limits(now + 30, lambda t: {})["error"])
+
+        def boom(t):
+            raise RuntimeError("tok-secret")
+        v = broker.claude_limits(now + 61, boom)
+        self.assertEqual(v["error"], "枠を取れなかった（RuntimeError）")
+        self.assertEqual(broker.claude_limits(now + 200, lambda t: {})["error"], "枠の情報が返ってこなかった")
+
+    def test_no_login(self):
+        self.assertIn("読めない", broker.claude_limits(1_800_000_000, lambda t: {})["error"])
+
+    def test_command(self):
+        self.cred((time.time() + 3600) * 1000)
+        with mock.patch.object(broker.claude_limits, "__defaults__", (None, lambda t: {"five_hour": {"utilization": 1}})):
+            out = json.loads(run("claude-limits"))
+        self.assertEqual(out["windows"][0]["percent"], 1.0)

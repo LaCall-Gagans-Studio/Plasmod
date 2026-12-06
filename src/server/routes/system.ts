@@ -43,7 +43,7 @@ export function systemRoutes({ app, system, connections }: RouteContext) {
     const agent = c.req.query("agent") ?? "";
     if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(agent)) return c.json(null);
     if (agent !== CLAUDE_AGENT && !/^claude-subscription/.test((await system.providerOf(agent)) ?? "")) return c.json(null);
-    return c.json(await system.claudeLimits(c.req.query("force") === "1"));
+    return c.json(await system.claudeLimits(c.req.query("force") === "1", agent === CLAUDE_AGENT ? "bridge" : "hermes"));
   });
   app.get("/api/system/balances", async (c) => (system ? c.json(await system.balances()) : c.json([], 404)));
   app.get("/api/system/models", async (c) => (system ? c.json(await system.models()) : c.json([], 404)));
