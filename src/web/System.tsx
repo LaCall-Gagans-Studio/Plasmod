@@ -19,6 +19,7 @@ import { fetchRetry } from "./api";
 import { PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
+import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { DEVICE_ENGINE, type EngineInfo, loadEngines, removeEngineKey, saveEngineKey, testEngineKey, useSpeechEngine } from "./speech-engine";
 import { VpsChart } from "./VpsChart";
 import { Allowlists, ModelCandidates } from "./Allowlists";
@@ -858,6 +859,9 @@ function SpeechPicker() {
 function SpeechKey({ e, onChange }: { e: EngineInfo; onChange: (l: EngineInfo[]) => void }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
+  const [secret, setSecret] = useState("");
+  const { method, ready } = useOwnerSecret();
+  const needProof = e.proof !== false;
   const run = async (fn: () => Promise<EngineInfo[] | null>, ok: string) => {
     setBusy(true);
     try {
@@ -869,9 +873,11 @@ function SpeechKey({ e, onChange }: { e: EngineInfo; onChange: (l: EngineInfo[])
       toast(err instanceof Error ? err.message : String(err), "error");
       return false;
     } finally {
+      setSecret("");
       setBusy(false);
     }
   };
+  const proof = () => (needProof ? ownerProof(method, secret, `${e.label} ${t("キー")}`) : Promise.resolve({}));
   const state = e.source === "app" ? `${t("登録済み")} ••••${e.tail ?? ""}` : e.source === "env" ? t("サーバーの設定で入っている") : t("未登録");
   const btn = "min-h-8 rounded-pill border border-line-2 px-3 text-xs text-ink-2 disabled:opacity-40";
   return (
@@ -880,7 +886,7 @@ function SpeechKey({ e, onChange }: { e: EngineInfo; onChange: (l: EngineInfo[])
       className="flex flex-wrap items-center gap-2 border-t border-line px-3.5 py-2"
       onSubmit={(ev) => {
         ev.preventDefault();
-        void run(() => saveEngineKey(e.id, value), t("キーを保存した")).then((ok) => ok && setValue(""));
+        void run(async () => saveEngineKey(e.id, value, await proof()), t("キーを保存した")).then((ok) => ok && setValue(""));
       }}
     >
       <span className="text-[12px] font-semibold">{e.label} {t("キー")}</span>
@@ -895,9 +901,10 @@ function SpeechKey({ e, onChange }: { e: EngineInfo; onChange: (l: EngineInfo[])
         aria-label={`${e.label} ${t("キー")}`}
         className="min-h-8 min-w-0 flex-1 basis-40 rounded-lg border border-line-2 bg-transparent px-2 font-mono text-xs"
       />
-      <button type="submit" disabled={busy || !value.trim()} className={`${btn} font-bold`}>{t("保存")}</button>
+      {needProof && <div className="flex basis-full items-center"><SecretInput value={secret} onChange={setSecret} className="min-h-8 w-full rounded-lg border border-line-2 bg-transparent px-2 text-xs" /></div>}
+      <button type="submit" disabled={busy || !value.trim() || (needProof && !ready(secret))} className={`${btn} font-bold`}>{t("保存")}</button>
       <button type="button" disabled={busy || !e.available} onClick={() => void run(() => testEngineKey(e.id).then(() => null), t("キーは使えた"))} className={btn}>{t("確認")}</button>
-      {e.source === "app" && <button type="button" disabled={busy} onClick={() => void run(() => removeEngineKey(e.id), t("キーを削除した"))} className={btn}>{t("削除")}</button>}
+      {e.source === "app" && <button type="button" disabled={busy || (needProof && !ready(secret))} onClick={() => void run(async () => removeEngineKey(e.id, await proof()), t("キーを削除した"))} className={btn}>{t("削除")}</button>}
     </form>
   );
 }

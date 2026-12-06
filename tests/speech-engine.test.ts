@@ -131,7 +131,7 @@ describe("画面から入れるキー", () => {
     await expect(testKey("amivoice", cfgWith({ amivoiceKey: "k1234567" }), bad)).rejects.toMatchObject({ status: 401 });
   });
   test("口: 入れる・一覧・消す。返事のどこにもキーは出ない。キーの形が悪いと 400", async () => {
-    const app = createApp({ ...cfgWith(), devNoAuth: true }, {} as never, new Store(":memory:"), ".", {});
+    const app = createApp({ ...cfgWith(), devNoAuth: true }, {} as never, new Store(":memory:"), ".", {}); // plasmod-rootd 無し + 認証なしの開発 = 確認なし
     const put = (key: string) => app.request("/api/speech/engines/amivoice/key", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key }) });
     expect((await put("bad")).status).toBe(400);
     const r = await put("SECRETKEY-123456789");
@@ -142,5 +142,75 @@ describe("画面から入れるキー", () => {
     expect(await (await app.request("/api/speech/engines")).text()).not.toContain("SECRETKEY");
     const del = await app.request("/api/speech/engines/amivoice/key", { method: "DELETE" });
     expect(JSON.parse(await del.text()).engines[0]).toMatchObject({ available: false, source: "none" });
+  });
+});
+
+describe("キーの保存・削除の本人確認", () => {
+  const { mkdtempSync, rmSync } = require("node:fs") as typeof import("node:fs");
+  const { createServer } = require("node:net") as typeof import("node:net");
+  const { join } = require("node:path") as typeof import("node:path");
+  const { tmpdir } = require("node:os") as typeof import("node:os");
+  const { RootClient } = require("../src/server/root") as typeof import("../src/server/root");
+  const { tailscaleEnv } = require("../src/server/auth") as typeof import("../src/server/auth");
+  const EMAIL = "owner@example.com";
+  const ME = { "Tailscale-User-Login": EMAIL, "X-Forwarded-For": "100.64.0.9" };
+
+  async function setup(reply: (r: Record<string, unknown>) => Record<string, unknown>) {
+    const dir = mkdtempSync(join(tmpdir(), "speech-rootd-"));
+    const sock = join(dir, "app.sock");
+    const seen: Record<string, unknown>[] = [];
+    const srv = createServer((c) => {
+      let buf = "";
+      c.on("data", (d) => {
+        buf += d.toString();
+        if (!buf.includes("\n")) return;
+        const req = JSON.parse(buf.split("\n")[0]);
+        seen.push(req);
+        c.end(JSON.stringify(reply(req)) + "\n");
+      });
+    }).listen(sock);
+    const cfg = { ...cfgWith(), allowedLogins: [EMAIL], devNoAuth: false, tailscaleSelfIps: ["100.64.0.1"] };
+    const raw = createApp(cfg, {} as never, new Store(":memory:"), ".", { rootd: new RootClient(sock, 2000) });
+    const call = (method: string, body: unknown, headers: Record<string, string> = ME) =>
+      raw.request("/api/speech/engines/amivoice/key", { method, headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }, tailscaleEnv());
+    return { call, seen, done: () => { srv.close(); rmSync(dir, { recursive: true, force: true }); } };
+  }
+
+  test("本人確認が無い・違うと保存も削除もできない。通ると保存できる。パスワードは返事に出ない", async () => {
+    const t = await setup((r) => (r.password === "PW-OK" ? { ok: true } : { ok: false, code: "bad_password", error: "パスワードが違う" }));
+    try {
+      expect((await t.call("PUT", { key: "KEYKEYKEY-123456" })).status).toBe(400);
+      expect((await t.call("PUT", { key: "KEYKEYKEY-123456", password: "nope" })).status).toBe(403);
+      expect(t.seen.length).toBe(1);
+      const ok = await t.call("PUT", { key: "KEYKEYKEY-123456", password: "PW-OK" });
+      expect(ok.status).toBe(200);
+      const text = await ok.text();
+      expect(text).not.toContain("PW-OK");
+      expect(text).not.toContain("KEYKEYKEY");
+      expect(t.seen[1]).toMatchObject({ op: "verify_owner", purpose: "speech-key", password: "PW-OK" });
+      expect(t.seen[1]).not.toHaveProperty("key");
+      expect((await t.call("DELETE", {})).status).toBe(400);
+      expect((await t.call("DELETE", { password: "nope" })).status).toBe(403);
+      expect(JSON.parse(await (await t.call("DELETE", { password: "PW-OK" })).text()).engines[0].source).toBe("none");
+    } finally {
+      t.done();
+    }
+  });
+
+  test("本人でない・Tailscale の外からは、確認の前に断る", async () => {
+    const t = await setup(() => ({ ok: true }));
+    try {
+      expect((await t.call("PUT", { key: "KEYKEYKEY-123456", password: "PW-OK" }, {})).status).toBe(403);
+      expect((await t.call("PUT", { key: "KEYKEYKEY-123456", password: "PW-OK" }, { ...ME, "Tailscale-User-Login": "other@example.com" })).status).toBe(403);
+      expect(t.seen).toEqual([]);
+    } finally {
+      t.done();
+    }
+  });
+
+  test("plasmod-rootd が無く、認証なしでもない環境では変えられない", async () => {
+    const app = createApp({ ...cfgWith(), allowedLogins: [EMAIL], devNoAuth: false, tailscaleSelfIps: [] }, {} as never, new Store(":memory:"), ".", {});
+    const r = await app.request("/api/speech/engines/amivoice/key", { method: "PUT", headers: { "Content-Type": "application/json", ...ME }, body: JSON.stringify({ key: "KEYKEYKEY-123456", password: "x" }) }, tailscaleEnv());
+    expect([403, 404]).toContain(r.status);
   });
 });

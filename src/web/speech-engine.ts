@@ -14,6 +14,8 @@ export interface EngineInfo {
   source?: "app" | "env" | "none";
   /** 画面から入れたキーの末尾 4 文字（全体は返ってこない） */
   tail?: string;
+  /** キーの保存・削除に本人確認（パスワードか生体認証）が要る */
+  proof?: boolean;
 }
 
 export function speechEngine(): string {
@@ -58,6 +60,7 @@ async function keyCall(id: string, method: "PUT" | "DELETE" | "POST", body?: unk
   return j.engines ?? null;
 }
 
-export const saveEngineKey = (id: string, key: string) => keyCall(id, "PUT", { key });
-export const removeEngineKey = (id: string) => keyCall(id, "DELETE");
+/** proof は ownerProof() の値（本人確認）。要らない環境では空 */
+export const saveEngineKey = (id: string, key: string, proof: object = {}) => keyCall(id, "PUT", { key, ...proof });
+export const removeEngineKey = (id: string, proof: object = {}) => keyCall(id, "DELETE", proof);
 export const testEngineKey = (id: string) => keyCall(id, "POST", undefined, "test");
