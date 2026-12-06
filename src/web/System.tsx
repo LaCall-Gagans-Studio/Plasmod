@@ -19,6 +19,7 @@ import { fetchRetry } from "./api";
 import { PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
+import { DEVICE_ENGINE, type EngineInfo, loadEngines, useSpeechEngine } from "./speech-engine";
 import { VpsChart } from "./VpsChart";
 import { Allowlists, ModelCandidates } from "./Allowlists";
 import { Security } from "./Security";
@@ -818,6 +819,38 @@ function AboutApp() {
 }
 
 
+/** 音声入力: 端末標準と、サーバー経由の音声認識 API（AmiVoice など）を切り替える。選んだものは次にマイクを押したときから効く */
+function SpeechPicker() {
+  const [engine, setEngine] = useSpeechEngine();
+  const [list, setList] = useState<EngineInfo[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    loadEngines().then(setList, () => setFailed(true));
+  }, []);
+  const options: EngineInfo[] = [{ id: DEVICE_ENGINE, label: "端末標準", available: true }, ...(list ?? [])];
+  const current = options.find((o) => o.id === engine);
+  const note = failed
+    ? t("一覧を読めなかった")
+    : current && !current.available
+      ? t("サーバーにキーが入っていない")
+      : engine === DEVICE_ENGINE
+        ? t("端末の音声認識（話しながら表示）")
+        : t("話の区切りごとに文字になる");
+  return (
+    <div className="mx-4 mb-3 flex min-h-11 flex-wrap items-center gap-2 rounded-xl border border-line bg-panel px-3.5 py-1.5 text-[13px]">
+      <span>{t("音声入力")}</span>
+      <span className={`text-[11px] ${current && !current.available ? "text-orange-ink" : "text-mute"}`} role="status">{note}</span>
+      <div className="ml-auto flex gap-1" role="radiogroup" aria-label={t("音声入力")}>
+        {options.map((o) => (
+          <button key={o.id} role="radio" aria-checked={engine === o.id} onClick={() => setEngine(o.id)} className={`min-h-8 rounded-pill px-3 text-xs ${engine === o.id ? "bg-ink font-bold text-paper" : `border border-line-2 ${o.available ? "text-ink-2" : "text-mute"}`}`}>
+            {tr(o.label)}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function General() {
   return (
     <div className="flex flex-col gap-3 pb-6 pt-2.5">
@@ -825,6 +858,7 @@ function General() {
       <LookPicker />
       <ThemePicker />
       <LangPicker />
+      <SpeechPicker />
       <PushSection />
       <AboutApp />
     </div>
