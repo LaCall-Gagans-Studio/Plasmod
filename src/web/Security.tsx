@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { ing } from "./dots";
 import { ago } from "./ui";
+import { KeySettings } from "./SecretMemo";
 import {
   biometricLabel,
   canBiometricHere,
@@ -296,7 +297,22 @@ export function Security() {
     if (!info) return;
     void nativeKeyIds().then((ids) => setMine(ids.filter((id) => info.passkeys.some((k) => k.id === id))));
   }, [info]);
-  if (!info) return <p className="mx-5 mt-4 text-[13px] text-mute">{failed ? "plasmod-rootd から読めなかった（Tailscale の入口から開いたときだけ使える）" : ing("読み込んでいます…")}</p>;
+  const memoKeys = (
+    <>
+      <H>秘密のメモの鍵</H>
+      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">メモの「E2EE & Lock」で暗号化した本文を開く鍵。root 承認のパスワードとは別で、この端末の中だけで使い、サーバーには送らない</p>
+      <section className={card} aria-label="秘密のメモの鍵">
+        <KeySettings />
+      </section>
+    </>
+  );
+  if (!info)
+    return (
+      <div className="flex flex-col pb-8 pt-1">
+        <p className="mx-5 mt-4 text-[13px] text-mute">{failed ? "plasmod-rootd から読めなかった（Tailscale の入口から開いたときだけ使える）" : ing("読み込んでいます…")}</p>
+        {failed && memoKeys}
+      </div>
+    );
   const locked = info.lock && info.lock.locked_until > Date.now() / 1000;
   return (
     <div className="flex flex-col pb-8 pt-1">
@@ -308,6 +324,7 @@ export function Security() {
       <Passkeys info={info} method={method} mine={mine} />
       <H>パスワード</H>
       <PasswordChange method={method} />
+      {memoKeys}
       <H>全部の端末</H>
       <ServerMethod info={info} method={method} />
       <p className="m-0 mx-5 mt-3 text-[11px] text-mute">

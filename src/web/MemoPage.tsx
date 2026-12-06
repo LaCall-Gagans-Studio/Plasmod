@@ -19,7 +19,7 @@ import { lookupIssue } from "./badges";
 import { claudeName, ownerName } from "./identity";
 import { CLAUDE_AGENT } from "../shared/types";
 import * as vault from "./memo-vault";
-import { KeySettings, SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
+import { SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
 
 /** 広い画面（lg 以上）でメモの左に出す一覧。同じプロジェクトのメモに切り替えられる（「すべて」にも） */
 function MemoSidePane({ current, project }: { current: number | null; project: string | null }) {
@@ -163,7 +163,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const memoCur = useRef<Memo | null>(null);
   const [bodyOpen, setBodyOpen] = useState(true);
   const bodyOpenRef = useRef(true);
-  const [sheet, setSheet] = useState<null | "setup" | "unlock" | "keys">(null);
+  const [sheet, setSheet] = useState<null | "setup" | "unlock">(null);
   const locked = secret && !bodyOpen;
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [children, setChildren] = useState<MemoSummary[]>([]);
@@ -619,7 +619,6 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                   {secret && !archived && (
                     <button role="menuitem" onClick={() => void unmakeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">秘密をやめる</button>
                   )}
-                  <button role="menuitem" onClick={() => (setMenu(false), setSheet("keys"))} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">メモの鍵の設定</button>
                   <button role="menuitem" onClick={showHistory} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">履歴を見る</button>
                   <button role="menuitem" onClick={() => void setArchived(!archived)} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">
                     {archived ? "アーカイブから戻す" : "アーカイブする"}
@@ -839,7 +838,6 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           />
         </Sheet>
       )}
-      {sheet === "keys" && <KeySettings onClose={() => setSheet(null)} />}
 
       {pickingParent && <ParentPicker self={id} onPick={(p) => void changeParent(p)} onClose={() => setPickingParent(false)} />}
 
