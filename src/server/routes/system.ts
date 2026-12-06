@@ -2,6 +2,7 @@
 import { type Context } from "hono";
 import type { RouteContext } from "./context";
 import { isSubscriptionProvider } from "../system";
+import { CLAUDE_AGENT } from "../../shared/types";
 
 export function systemRoutes({ app, system, connections }: RouteContext) {
   // ---- システム ----
@@ -35,6 +36,14 @@ export function systemRoutes({ app, system, connections }: RouteContext) {
       if (provider !== "nous") return c.json(await system.balance(agent, force));
     }
     return c.json(await system.credits(force));
+  });
+  // セッションの上に出す Claude のサブスクの枠。開発エージェントと、Claude のサブスクで動く Hermes のプロファイルだけ。他は null
+  app.get("/api/system/claude-limits", async (c) => {
+    if (!system) return c.json(null);
+    const agent = c.req.query("agent") ?? "";
+    if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(agent)) return c.json(null);
+    if (agent !== CLAUDE_AGENT && !/^claude-subscription/.test((await system.providerOf(agent)) ?? "")) return c.json(null);
+    return c.json(await system.claudeLimits(c.req.query("force") === "1"));
   });
   app.get("/api/system/balances", async (c) => (system ? c.json(await system.balances()) : c.json([], 404)));
   app.get("/api/system/models", async (c) => (system ? c.json(await system.models()) : c.json([], 404)));

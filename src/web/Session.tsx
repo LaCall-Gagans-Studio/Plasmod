@@ -8,8 +8,8 @@ import { Avatar, Icon, ago, profileOf } from "./ui";
 import { Sheet, SheetCard } from "./sheet";
 import type { AgentProfile, SessionInfo } from "../shared/types";
 import { DEFAULT_TEAM, DEFAULT_TEAMS, offlineAgents, teamOfProfile, type Team } from "../shared/types";
-import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, useHideCron, useSessions, useView, useCredits, useOlder, NAME, LAST_AGENT, lastSessionKey, recall, remember, useChatUnread, CHAT_TEAM } from "./session-data";
-import { CreditsLine, ViewBody } from "./SessionBody";
+import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, useHideCron, useSessions, useView, useCredits, useClaudeLimits, useOlder, NAME, LAST_AGENT, lastSessionKey, recall, remember, useChatUnread, CHAT_TEAM } from "./session-data";
+import { ClaudeLimitsLine, CreditsLine, ViewBody } from "./SessionBody";
 import { Composer } from "./Composer";
 import { useLongPress } from "./touch";
 import { Beckon, Seeking, Skeleton } from "./loading";
@@ -556,6 +556,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
   const outgoing = useOutgoing(agent, current);
   const older = useOlder(agent, current, view);
   const credits = useCredits(caps.credits, agent);
+  const claudeLimits = useClaudeLimits(agent);
   const unread = useChatUnread(agents, agent);
   const who = snap ? profileOf(snap.agents, agent) : undefined;
   /** サイドバーはチームごとに切り替える。最初は開いているエージェントのチーム */
@@ -701,6 +702,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
           )}
         </div>
         {credits && <CreditsLine c={credits} />}
+        {claudeLimits && <ClaudeLimitsLine l={claudeLimits} />}
 
         {current ? (
           error ? <div className="p-4 text-[12.5px] text-orange-ink">{error}</div> : <ViewBody

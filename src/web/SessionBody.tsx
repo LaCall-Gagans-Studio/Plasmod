@@ -2,7 +2,8 @@
 import { IconButton, useConfirm } from "./sheet";
 import { Dots, MiniAmoeba } from "./dots";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AgentProfile, ApprovalPrompt, ChatMessage, HermesMessage, NousCredits, SessionView } from "../shared/types";
+import type { AgentProfile, ApprovalPrompt, ChatMessage, ClaudeLimits, HermesMessage, NousCredits, SessionView } from "../shared/types";
+import { resetIn } from "./usage-chart";
 import { act } from "./api";
 import { Avatar } from "./ui";
 import { awaitingReply, discard, imageUrl, isDelivered, type Outgoing, retry } from "./outbox";
@@ -10,7 +11,7 @@ import { MediaList } from "./Media";
 import { ChoiceContext, Linkify, RichText } from "./markdown";
 import { parseTerminal, type TermBlock } from "./terminal";
 import { UploadBar } from "./upload";
-import { usd, creditsUsed, type OlderState } from "./session-data";
+import { usd, creditsUsed, claudeLimitItems, type OlderState } from "./session-data";
 import { Skeleton } from "./loading";
 
 /** 自分の発言の吹き出し（右寄せ）。広い画面では横に伸びすぎないよう幅を絞る */
@@ -297,6 +298,36 @@ export function CreditsLine({ c }: { c: NousCredits }) {
         <div className="h-1.5 rounded" style={{ width: `${Math.max(2, u.ratio * 100)}%`, background: warn ? "#FF8A3D" : "#8FB8FF" }} />
       </div>
       <span className={`flex-none font-mono ${warn ? "text-orange-ink" : ""}`}>{fmt(u.used)} / {fmt(u.cap)}</span>
+    </div>
+  );
+}
+
+/** Claude のサブスクの枠（5時間・週・月の追加利用）。Nous の行と同じ高さの1行に並べる */
+export function ClaudeLimitsLine({ l }: { l: ClaudeLimits | { error: string } }) {
+  if ("error" in l)
+    return (
+      <div className="flex items-center gap-2.5 border-b border-line px-4 py-1.5 text-[11px] text-mute">
+        <span className="flex-none">Claude</span>
+        <span className="min-w-0 flex-1 truncate">{l.error}</span>
+      </div>
+    );
+  const items = claudeLimitItems(l);
+  if (!items.length) return null;
+  return (
+    <div role="group" aria-label="Claude のサブスクの枠" className="flex items-center gap-3 overflow-x-auto border-b border-line px-4 py-1.5 text-[11px] text-mute">
+      <span className="flex-none">Claude</span>
+      {items.map((it) => {
+        const reset = resetIn(it.resets_at);
+        return (
+          <div key={it.key} className="flex min-w-[6.5rem] flex-1 items-center gap-1.5" title={reset || undefined}>
+            <span className="flex-none">{it.label}</span>
+            <div className="h-1.5 min-w-6 flex-1 rounded bg-line">
+              <div className="h-1.5 rounded" style={{ width: `${Math.max(2, Math.min(100, it.percent))}%`, background: it.warn ? "#FF8A3D" : "#8FB8FF" }} />
+            </div>
+            <span className={`flex-none font-mono ${it.warn ? "text-orange-ink" : ""}`}>{Math.round(it.percent)}%</span>
+          </div>
+        );
+      })}
     </div>
   );
 }
