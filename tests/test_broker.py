@@ -388,6 +388,9 @@ class BrokerSystemTest(unittest.TestCase):
     def test_set_model_only_from_allow_list(self):
         calls = []
         broker.hermes_cfg = lambda profile, *a: calls.append((profile, a)) or ""
+        # config のモデルを先頭に含める。/etc の追加候補はその後。
+        with open(os.path.join(self.home, "profiles", "acct1", "config.yaml"), "w") as f:
+            f.write("model:\n  provider: nous\n  default: hermes-4\n")
         out = json.loads(run("set-model", "acct1", "1"))
         self.assertEqual(out, {"profile": "acct1", "provider": "openai-codex", "model": "gpt-5"})
         self.assertEqual(calls, [("acct1", ("set", "model.provider", "openai-codex")), ("acct1", ("set", "model.default", "gpt-5"))])
@@ -404,6 +407,153 @@ class BrokerSystemTest(unittest.TestCase):
         for bad in (".env", "auth.json", "state.db", "profiles/acct1/state.db", "../../etc/passwd", "/etc/passwd", "etc-link/passwd"):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 run("fs-read", bad)
+
+
+class BrokerModelCandidatesTest(unittest.TestCase):
+    """モデル候補は synthetic config のみ。本物の config・認証・CLI には触れない。"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = tmp.name
+        self.extra_file = os.path.join(self.home, "extras.json")
+        for patcher in (
+            mock.patch.object(broker, "profiles", return_value={"dev": self.home}),
+            mock.patch.object(broker, "MODELS_FILE", self.extra_file),
+            mock.patch.object(broker, "hermes_cfg", return_value=""),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.config({"model": {"provider": "nous", "default": "hermes-4"}})
+        self.extras([])
+
+    def config(self, value):
+        with open(os.path.join(self.home, "config.yaml"), "w", encoding="utf-8") as f:
+            json.dump(value, f)
+
+    def extras(self, value):
+        with open(self.extra_file, "w", encoding="utf-8") as f:
+            json.dump({"dev": value}, f)
+
+    def test_current_subscription_and_extras_merge_sources(self):
+        provider = "claude-subscription-directsdk-experimental"
+        self.config({"model": {"provider": provider, "default": "opus"},
+                     "agent": {"reasoning_effort": "high"}})
+        self.extras([{"provider": provider, "model": "sonnet", "label": "追加Sonnet"},
+                     {"provider": "nous", "model": "hermes-4"}])
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual(got["current"], {"provider": provider, "model": "opus"})
+        self.assertEqual(got["effort"], "high")
+        self.assertEqual([(c["provider"], c["model"], c["sources"]) for c in got["choices"]], [
+            (provider, "opus", ["いまのモデル", "サブスク"]),
+            (provider, "sonnet", ["サブスク", "追加候補"]),
+            (provider, "haiku", ["サブスク"]),
+            ("nous", "hermes-4", ["追加候補"]),
+        ])
+        self.assertEqual([(c["provider"], c["model"]) for c in got["extras"]],
+                         [(provider, "sonnet"), ("nous", "hermes-4")])
+        broker.hermes_cfg.assert_not_called()
+
+    def test_aliases_and_fallbacks_follow_hermes_precedence(self):
+        self.config({
+            "model": {"provider": "nous", "default": "hermes-4", "aliases": {
+                "L": "openai-codex/gpt-5", "same": "nous/hermes-4",
+                "bare": "plain-model", "dict": {"model": "dict-model"},
+                "vendor": "openrouter/anthropic/claude-sonnet-4"}},
+            "model_aliases": {"l": {"provider": "anthropic", "model": "sonnet"},
+                              "same": {"provider": "nous", "model": "hermes-4"}},
+            "fallback_providers": [{"provider": "anthropic", "model": "sonnet"},
+                                   {"provider": "openrouter", "model": "anthropic/claude-sonnet-4"},
+                                   {"provider": "main", "model": "backup"}],
+        })
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual([(c["provider"], c["model"], c["sources"]) for c in got["choices"]], [
+            ("nous", "hermes-4", ["いまのモデル", "別名: same"]),
+            ("anthropic", "sonnet", ["別名: l", "フォールバック"]),
+            ("nous", "plain-model", ["別名: bare"]),
+            ("nous", "dict-model", ["別名: dict"]),
+            ("openrouter", "anthropic/claude-sonnet-4", ["別名: vendor", "フォールバック"]),
+            ("nous", "backup", ["フォールバック"]),
+        ])
+        self.assertEqual(got["extras"], [])
+
+    def test_endpoint_or_credential_routes_are_excluded_without_leaks(self):
+        self.config({"model": {"provider": "nous", "default": "hermes-4"},
+                     "model_aliases": {
+                         "url": {"provider": "custom", "model": "unsafe-url", "base_url": "https://SECRET.invalid"},
+                         "key": {"provider": "nous", "model": "unsafe-key", "key_env": "SECRET_ENV"},
+                         "literal": {"provider": "nous", "model": "unsafe-literal", "api_key": "SECRET"},
+                         "other": {"provider": "nous", "model": "unsafe-option", "api_mode": "responses"}},
+                     "fallback_providers": [{"provider": "custom", "model": "unsafe-fallback", "base_url": "https://SECRET.invalid"}]})
+        self.extras([{"provider": "nous", "model": "ok", "api_key": "SECRET"}])
+        text = run("models")
+        got = json.loads(text)["dev"]
+        self.assertEqual([c["model"] for c in got["choices"]], ["hermes-4"])
+        self.assertEqual(got["extras"], [])
+        self.assertNotIn("SECRET", text)
+        self.assertNotIn("unsafe", text)
+
+    def test_extra_notes_and_labels_are_preserved(self):
+        self.extras([{"provider": "nous", "model": "extra", "label": "表示名", "note": "管理者登録"}])
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual(got["extras"][0]["note"], "管理者登録")
+        self.assertEqual(got["choices"][1]["label"], "表示名")
+        self.assertEqual(got["choices"][1]["note"], "管理者登録")
+
+    def test_set_model_uses_the_same_merged_indices(self):
+        self.config({"model": {"provider": "nous", "default": "hermes-4"},
+                     "model_aliases": {"l": {"provider": "openai-codex", "model": "gpt-5"}},
+                     "fallback_providers": [{"provider": "nous", "model": "backup"}]})
+        self.extras([{"provider": "nous", "model": "extra"}])
+        choices = json.loads(run("models"))["dev"]["choices"]
+        for index, choice in enumerate(choices):
+            broker.hermes_cfg.reset_mock()
+            got = json.loads(run("set-model", "dev", str(index)))
+            self.assertEqual(got, {"profile": "dev", "provider": choice["provider"], "model": choice["model"]})
+            self.assertEqual(broker.hermes_cfg.call_args_list, [
+                mock.call("dev", "set", "model.provider", choice["provider"]),
+                mock.call("dev", "set", "model.default", choice["model"]),
+            ])
+        for profile, index in (("dev", "4"), ("dev", "-1"), ("dev", "²"), ("dev", "x"), ("absent", "0")):
+            broker.hermes_cfg.reset_mock()
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                run("set-model", profile, index)
+            broker.hermes_cfg.assert_not_called()
+
+    def test_alias_case_duplicates_and_invalid_top_entry_match_hermes(self):
+        self.config({"model": {"provider": "nous", "default": "hermes-4", "aliases": {
+            "Short": "nous/first", "short": "nous/second", "valid": "nous/valid"}},
+            "model_aliases": {"valid": {}, "Top": {"provider": "nous", "model": "old"},
+                              "top": {"provider": "nous", "model": "last"}}})
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual([(c["model"], c["sources"]) for c in got["choices"]], [
+            ("hermes-4", ["いまのモデル"]), ("last", ["別名: top"]),
+            ("first", ["別名: short"]), ("valid", ["別名: valid"]),
+        ])
+
+    def test_bad_config_and_candidate_shapes_do_not_break_models(self):
+        with open(os.path.join(self.home, "config.yaml"), "w") as f:
+            f.write("model: [broken")
+        self.extras([None, 42, "bad", {"provider": [], "model": "bad"},
+                     {"provider": "nous", "model": "extra"},
+                     {"provider": "nous", "model": "extra"}])
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual([(c["provider"], c["model"], c["sources"]) for c in got["choices"]],
+                         [("nous", "extra", ["追加候補"])])
+        self.assertEqual(got["choices"], got["extras"])
+
+    def test_existing_endpoint_blocks_cross_route_candidates(self):
+        self.config({"model": {"provider": "custom", "default": "local", "base_url": "https://SECRET.invalid",
+                               "api_key": "${SECRET_KEY}"},
+                     "model_aliases": {"remote": {"provider": "nous", "model": "hermes-4"}}})
+        self.extras([{"provider": "nous", "model": "extra"}])
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual([(c["provider"], c["model"]) for c in got["choices"]], [("custom", "local")])
+        self.assertNotIn("SECRET", json.dumps(got))
+        run("set-model", "dev", "0")
+        broker.hermes_cfg.assert_not_called()  # 現在モデルの再選択は書かない
+        with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+            run("set-model", "dev", "1")
 
 
 class BrokerDetailTest(unittest.TestCase):

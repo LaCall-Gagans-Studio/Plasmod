@@ -110,6 +110,29 @@ describe("システム", () => {
     await expect(svc.setEffort("hermes:../x", "high")).rejects.toThrow();
   });
 
+  test("新しい仲介で絞った候補に、サーバーが購読候補を足し戻さない", async () => {
+    const svc = new SystemService(null as never, async () => JSON.stringify({ reki: {
+      current: { provider: "claude-subscription-directsdk-experimental", model: "opus" },
+      choices: [{ provider: "claude-subscription-directsdk-experimental", model: "opus" }], extras: [],
+    } }), [], (id) => id);
+    expect((await svc.models())[0]!.choices.map((c) => c.id)).toEqual(["0"]);
+  });
+
+  test("統合候補の由来を表示し、root の編集対象には追加候補だけを返す", async () => {
+    const current = { provider: "nous", model: "primary" };
+    const extra = { provider: "custom", model: "extra" };
+    const broker = async () => JSON.stringify({ reki: { current, choices: [
+      { ...current, sources: ["いまのモデル", "別名: l"] },
+      { ...extra, note: "管理者登録", sources: ["追加候補"] },
+    ], extras: [extra] }, design: { current, choices: [current], extras: [] } });
+    const svc = new SystemService(null as never, broker, [], (id) => id);
+    const models = await svc.models();
+    expect(models[0]!.choices[0]!.note).toBe("いまのモデル / 別名: l");
+    expect(models[0]!.choices[1]!.note).toBe("管理者登録 / 追加候補");
+    expect((await svc.modelAllowlist()).models).toEqual({ reki: [extra], design: [] });
+    expect((await svc.modelAllowlist()).current.reki).toEqual(current);
+  });
+
   test("開発エージェントの effort: bridge が返せば会話・カンバンそれぞれに出し、bridge に渡す", async () => {
     const sent: Record<string, unknown>[] = [];
     const bridge = {

@@ -142,24 +142,23 @@ export function ModelCandidates({ profile }: { profile: string }) {
   if (error) return <div className="text-[12px] text-mute">{error}</div>;
   if (!d) return <div className="text-[12px] text-mute">読み込んでいます<Dots /></div>;
   if (d.error) return <div className="text-[12px] text-orange-ink">{d.error}</div>;
-  if (!d.models[profile]) return <div className="text-[12px] text-mute">このエージェントは許可リストに無い（Hermes のプロファイルではない）</div>;
   return (
     <>
       {!d.rootd && <div className="mb-2 text-[12px] text-orange-ink">plasmod-rootd が使えないので、見るだけ（変えるには setup.sh の root 作業の部品が要る）</div>}
-      <CandidateRows profile={profile} initial={d.models[profile]} current={d.current[profile]} />
+      <CandidateRows profile={profile} initial={d.models[profile] ?? []} />
     </>
   );
 }
 
-function CandidateRows({ profile, initial, current: cur }: { profile: string; initial: Choice[]; current?: Cur }) {
+function CandidateRows({ profile, initial }: { profile: string; initial: Choice[] }) {
   const [rows, setRows] = useState(initial);
   const dirty = JSON.stringify(rows) !== JSON.stringify(initial);
   const set = (i: number, k: keyof Choice, v: string) => setRows(rows.map((c, j) => (j === i ? { ...c, [k]: v } : c)));
-  const has = !!cur?.model && rows.some((c) => c.model === cur.model && c.provider === (cur.provider ?? ""));
   const payload = { [profile]: rows.map(({ label, ...c }) => ({ ...c, ...(label?.trim() ? { label: label.trim() } : {}) })) };
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="m-0 text-[11px] leading-relaxed text-mute">ここに並べたものだけが、上の「モデル」で選べる。プロバイダーとモデル名は Hermes の設定と同じ書き方</p>
+      <p className="m-0 text-[11px] leading-relaxed text-mute">Hermes の設定から自動で出る候補に、ここで追加できる。追加候補の変更には root の本人確認が必要</p>
+      {rows.length === 0 && <div className="text-[12px] text-mute">このエージェント専用の追加候補は無い</div>}
       {rows.map((c, i) => (
         <div key={i} className="grid grid-cols-[5.5rem_1fr_auto] items-center gap-1.5 rounded-lg bg-chip/50 p-1.5">
           <input value={c.provider} onChange={(e) => set(i, "provider", e.target.value)} placeholder="provider" aria-label="プロバイダー" autoCapitalize="off" spellCheck={false} className={`${field} font-mono`} />
@@ -172,11 +171,6 @@ function CandidateRows({ profile, initial, current: cur }: { profile: string; in
         <button type="button" onClick={() => setRows([...rows, { provider: "", model: "" }])} className="min-h-8 rounded-pill border border-line-2 px-3 text-[12px]">
           ＋ 候補を足す
         </button>
-        {cur?.model && cur.provider && !has && (
-          <button type="button" onClick={() => setRows([...rows, { provider: cur.provider!, model: cur.model! }])} className="min-h-8 rounded-pill border border-line-2 px-3 text-[12px] text-mute">
-            ＋ いまのモデルを加える
-          </button>
-        )}
       </div>
       <SaveBar kind="models" payload={payload} dirty={dirty} onReset={() => setRows(initial)} />
     </div>
