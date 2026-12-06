@@ -11,7 +11,7 @@ export class SpeechError extends Error {
   }
 }
 
-type KeyField = "amivoiceKey" | "aquaKey" | "typelessKey";
+type KeyField = "aquaKey" | "typelessKey";
 
 export interface SpeechAdapter {
   id: string;
@@ -24,34 +24,6 @@ export interface SpeechAdapter {
   /** 16bit PCM の WAV を文字にする。話し声が無ければ空文字 */
   recognize(wav: Uint8Array, cfg: Config, f?: typeof fetch): Promise<string>;
 }
-
-const AMIVOICE_URL = "https://acp-api.amivoice.com/v1/recognize";
-const AMIVOICE_URL_NOLOG = "https://acp-api.amivoice.com/v1/nolog/recognize";
-
-/** code と message が入っているとき失敗。o は「話し声が見つからなかった」なので失敗にしない */
-export function amivoiceText(body: { text?: string; code?: string; message?: string }): string {
-  if (body.code && body.code !== "o") {
-    const hint = body.code === "-" ? "キーが正しくない" : body.code === "b" ? "混み合っている" : (body.message ?? "");
-    throw new SpeechError(`AmiVoice: ${hint || body.code}`, body.code === "-" ? 401 : 502);
-  }
-  return (body.text ?? "").trim();
-}
-
-export const amivoice: SpeechAdapter = {
-  id: "amivoice",
-  label: "AmiVoice",
-  keyField: "amivoiceKey",
-  configured: (cfg) => !!cfg.amivoiceKey,
-  async recognize(wav, cfg, f = fetch) {
-    const form = new FormData();
-    form.set("u", cfg.amivoiceKey);
-    form.set("d", `grammarFileNames=${cfg.amivoiceEngine || "-a-general"}`);
-    form.set("a", new Blob([wav as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), "audio.wav"); // 音声は最後のパート
-    const res = await f(cfg.amivoiceLog ? AMIVOICE_URL : AMIVOICE_URL_NOLOG, { method: "POST", body: form, signal: AbortSignal.timeout(30_000) });
-    if (!res.ok) throw new SpeechError(`AmiVoice に届かない（HTTP ${res.status}）`);
-    return amivoiceText((await res.json()) as { text?: string; code?: string; message?: string });
-  },
-};
 
 const AQUA_URL = "https://api.aquavoice.com/v1";
 const wavBlob = (wav: Uint8Array) => new Blob([wav as Uint8Array<ArrayBuffer>], { type: "audio/wav" });
@@ -112,7 +84,7 @@ export function typelessText(status: number, body: { result?: { transcript?: str
   return (body?.result?.transcript ?? "").trim();
 }
 
-export const ADAPTERS: SpeechAdapter[] = [amivoice, aqua, typeless];
+export const ADAPTERS: SpeechAdapter[] = [aqua, typeless];
 
 /** 画面から入れたキー（DB）を、環境変数より優先して設定に重ねる。無ければ環境変数のまま */
 export interface KeyStore {
