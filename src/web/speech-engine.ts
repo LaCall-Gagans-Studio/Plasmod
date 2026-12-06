@@ -18,9 +18,17 @@ export interface EngineInfo {
   proof?: boolean;
 }
 
+/** 取り除いたエンジン。端末に残った選択は端末標準に戻す（サーバーが「知らない音声認識」と断るため） */
+const REMOVED = ["amivoice"];
+
 export function speechEngine(): string {
   try {
-    return localStorage.getItem(KEY) || DEVICE_ENGINE;
+    const id = localStorage.getItem(KEY) || DEVICE_ENGINE;
+    if (REMOVED.includes(id)) {
+      localStorage.removeItem(KEY);
+      return DEVICE_ENGINE;
+    }
+    return id;
   } catch {
     return DEVICE_ENGINE;
   }
