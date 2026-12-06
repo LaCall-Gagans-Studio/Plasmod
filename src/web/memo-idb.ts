@@ -14,7 +14,7 @@ type Row = MemoSummary & { a: 0 | 1; p: 0 | 1 };
 
 export const excerptOf = (body: string) => body.replace(/^\s*```(?:html|json)\s*$[\s\S]*?^\s*```\s*$/gm, "").replace(/\s+/g, " ").trim().slice(0, 120);
 
-export const summaryOf = (m: Memo): MemoSummary => ({ id: m.id, title: m.title, excerpt: excerptOf(m.body), project: m.project, tags: m.tags, parentId: m.parentId ?? null, updatedAt: m.updatedAt, archived: !!m.archivedAt, pinned: !!m.pinnedAt, headerImage: m.headerImage ?? null });
+export const summaryOf = (m: Memo): MemoSummary => ({ id: m.id, title: m.title, excerpt: m.secret ? "" : excerptOf(m.body), project: m.project, tags: m.tags, parentId: m.parentId ?? null, updatedAt: m.updatedAt, archived: !!m.archivedAt, pinned: !!m.pinnedAt, headerImage: m.headerImage ?? null, ...(m.secret ? { secret: true } : {}) });
 
 export const rowOf = (m: Memo): Row => ({ ...summaryOf(m), a: m.archivedAt ? 1 : 0, p: m.pinnedAt ? 1 : 0 });
 const plain = ({ a: _a, p: _p, ...s }: Row): MemoSummary => s;
@@ -160,7 +160,7 @@ export function createIdb(factory: IDBFactory): MemoDb {
           memos = [...pinned, ...rest].slice(0, LIST_LIMIT).map(plain);
         } else {
           // 語を探すときだけ本文を読む。新しい順に、LIST_LIMIT 件見つかったところで止める
-          const hits = await newest<Memo>(t.objectStore("memos").index("updatedAt"), (m) => matchesFilter({ ...m, archived: !!m.archivedAt }, o) && `${m.title}\n${m.body}`.toLowerCase().includes(word), LIST_LIMIT);
+          const hits = await newest<Memo>(t.objectStore("memos").index("updatedAt"), (m) => matchesFilter({ ...m, archived: !!m.archivedAt }, o) && `${m.title}\n${m.secret ? "" : m.body}`.toLowerCase().includes(word), LIST_LIMIT);
           memos = hits.map(summaryOf).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
           if (exact !== null && !memos.some((m) => m.id === exact)) {
             const r = (await done(sums.get(exact))) as Row | undefined;

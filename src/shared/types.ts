@@ -504,6 +504,8 @@ export interface Memo {
   pinnedAt?: number | null;
   /** ヘッダー画像のリンク。本文の上と一覧の背景に出す */
   headerImage?: string | null;
+  /** 秘密（E2EE）。true のとき body は暗号文（plasmod-e2e:v1:…）で、サーバーは中身を知らない */
+  secret?: boolean;
 }
 
 export interface MemoSummary {
@@ -517,6 +519,8 @@ export interface MemoSummary {
   archived: boolean;
   pinned?: boolean;
   headerImage?: string | null;
+  /** 秘密のメモ（excerpt は空） */
+  secret?: boolean;
 }
 
 export interface MemoList {
