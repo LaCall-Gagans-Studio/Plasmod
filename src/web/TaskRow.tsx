@@ -8,6 +8,7 @@ import { openTaskMenu } from "./taskmenu";
 import { CopyRef, useLongPress } from "./touch";
 import { Avatar, profileOf } from "./ui";
 import { localDay, tzOffsetMs } from "../shared/time";
+import { staleDays, type StaleRule, type StaleStatus } from "../shared/stale";
 
 /** 状態は4つ（BackLog・Todo・AI-Driven・Done）。前の3つをまとめて Undone。不要は Done の理由なので、札では小さく添える */
 export const STATUS_LABEL: Record<AppTaskStatus, string> = { inbox: "BackLog", todo: "Todo", doing: "AI-Driven", done: "Done" };
@@ -81,10 +82,11 @@ export function CheckDot({ t, onToggle }: { t: AppTask; onToggle: () => void }) 
   );
 }
 
-/** 一覧の1行。長押し（PC は右クリック）でメニュー（開く・完了・期日・不要・削除） */
-export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }: { t: AppTask; selected: boolean; href: string; onToggle: () => void; snap: Snapshot | null; expand?: { open: boolean; onToggle: () => void }; onChanged?: () => void }) {
+/** 一覧の1行。長押し（PC は右クリック）でメニュー（開く・完了・期日・不要・削除）。staleRule を渡すと、滞留しているものに「n日 動きなし」を添える */
+export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged, staleRule }: { t: AppTask; selected: boolean; href: string; onToggle: () => void; snap: Snapshot | null; expand?: { open: boolean; onToggle: () => void }; onChanged?: () => void; staleRule?: StaleRule }) {
   const press = useLongPress(() => openTaskMenu(t, onChanged));
   const d = dueLabel(t.due);
+  const idle = staleRule ? staleDays(t, staleRule) : null;
   const src = t.source === "imported" ? "" : (SOURCE_LABEL[t.source] ?? t.source);
   const agent = t.status === "doing" && t.agent && snap ? profileOf(snap.agents, t.agent) : null;
   return (
@@ -97,6 +99,7 @@ export function TaskRow({ t, selected, href, onToggle, snap, expand, onChanged }
           {t.status === "inbox" && <span className="font-semibold text-orange-ink">BackLog</span>}
           {t.doneReason === "unneeded" && <span>不要</span>}
           {d && <span className={DUE_CLS[d.tone]}>{d.text}</span>}
+          {idle !== null && <span className="font-semibold text-orange-ink" title={`${STATUS_LABEL[t.status]} のまま ${idle} 日（しきい値 ${staleRule?.[t.status as StaleStatus]} 日）`}>{idle}日 動きなし</span>}
           {t.project && <span className="flex items-center gap-1"><FolderIcon size={11} />{t.project}</span>}
           {t.tags?.map((g) => <span key={g} className="text-blue">#{g}</span>)}
           {src && <span className="rounded bg-chip px-1.5 text-[10.5px]">{src}</span>}
@@ -130,7 +133,7 @@ export function topLevel(ts: AppTask[], all: AppTask[] = ts): AppTask[] {
 }
 
 /** 一覧の1件。サブタスクがあれば普段は畳んでおき、開いたときに取りに行く（孫も同じように開ける） */
-export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/${x.id}`, selectedId = null, hideProject = false }: { t: AppTask; snap: Snapshot | null; onToggle: (t: AppTask) => Promise<unknown> | void; onChanged?: () => void; href?: (t: AppTask) => string; selectedId?: number | null; hideProject?: boolean }) {
+export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/${x.id}`, selectedId = null, hideProject = false, staleRule }: { t: AppTask; snap: Snapshot | null; onToggle: (t: AppTask) => Promise<unknown> | void; onChanged?: () => void; href?: (t: AppTask) => string; selectedId?: number | null; hideProject?: boolean; staleRule?: StaleRule }) {
   const [open, setOpen] = useState(false);
   const [children, setChildren] = useState<AppTask[] | null>(null);
   const [bump, setBump] = useState(0);
@@ -144,12 +147,12 @@ export function TaskNode({ t, snap, onToggle, onChanged, href = (x) => `#/todo/$
   const row = hideProject ? { ...t, project: null } : t;
   return (
     <li>
-      <TaskRow t={row} selected={t.id === selectedId} href={href(t)} onToggle={() => onToggle(t)} onChanged={onChanged} snap={snap} expand={has || open ? { open, onToggle: () => setOpen((x) => !x) } : undefined} />
+      <TaskRow t={row} selected={t.id === selectedId} href={href(t)} onToggle={() => onToggle(t)} onChanged={onChanged} snap={snap} staleRule={staleRule} expand={has || open ? { open, onToggle: () => setOpen((x) => !x) } : undefined} />
       {open && (
         <ul className="m-0 ml-6 list-none border-l border-line p-0">
           {children === null && <li className="px-5 py-1.5 text-[12px] text-mute">読み込み中<Dots /></li>}
           {children?.map((c) => (
-            <TaskNode key={c.id} t={{ ...c, project: c.project === t.project ? null : c.project }} snap={snap} href={href} selectedId={selectedId} onToggle={(x) => Promise.resolve(onToggle(x)).then(() => setBump((b) => b + 1))} onChanged={() => { onChanged?.(); setBump((b) => b + 1); }} />
+            <TaskNode key={c.id} t={{ ...c, project: c.project === t.project ? null : c.project }} snap={snap} href={href} selectedId={selectedId} staleRule={staleRule} onToggle={(x) => Promise.resolve(onToggle(x)).then(() => setBump((b) => b + 1))} onChanged={() => { onChanged?.(); setBump((b) => b + 1); }} />
           ))}
         </ul>
       )}

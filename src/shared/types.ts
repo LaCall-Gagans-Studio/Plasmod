@@ -594,6 +594,8 @@ export interface AppTaskList {
   /** 状態ごとの件数（絞り込み前・プロジェクトと語の絞り込みは反映） */
   counts: Record<AppTaskStatus, number>;
   projects: { name: string; count: number }[];
+  /** 滞留（最後に動いてからしきい値の日数を過ぎた開いているタスク）。しきい値と、状態ごとの件数（プロジェクトと語の絞り込みは反映） */
+  stale?: { rule: import("./stale").StaleRule; counts: Record<import("./stale").StaleStatus, number> };
 }
 
 /** プロジェクト（PJ）。メモとタスクで共通 */
