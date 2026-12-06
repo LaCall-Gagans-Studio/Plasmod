@@ -188,10 +188,7 @@
   font-weight: 700;
 }
 /* 小さなアメーバ（dots.tsx）: 新版は線で描いた青 */
-/* メモの json の箱（json-box.ts）: Moss は基本の形のまま。Cobalt は影をやめ、見出しを大文字・字間広めの青にして、線と小さな角で締める */
-:root[data-look="new"] .cm-lp-jbox {
-  box-shadow: none;
-}
+/* メモの json の箱（json-box.ts）: 枠・背景・影なし。Moss は基本の形のまま。Cobalt は見出しを大文字・字間広めの青にして締める */
 :root[data-look="new"] .cm-lp-jbox .jb-k .jb-label {
   letter-spacing: 0.04em;
 }

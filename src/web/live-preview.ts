@@ -317,7 +317,7 @@ class CopyCodeWidget extends WidgetType {
 /** 枠のページ（/memo-box）に届かないとき（オフライン）の表示用。sandbox の枠はオフラインの写し（Service Worker）を使えないので、アプリ自身が持つ HTML で出す。スクリプトは動かさない */
 export function boxFallbackDoc(source: string, dark: boolean): string {
   const c = dark ? "dark" : "light";
-  return `<!doctype html><html data-theme=${c}><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><style>:root{color-scheme:${c}}html,body{margin:0}body{padding:12px;font:14px/1.7 system-ui,'Noto Sans JP',sans-serif;background:${dark ? "#15151a" : "#fff"};color:${dark ? "#f2f1ec" : "#17171a"};overflow-wrap:anywhere}img,svg{max-width:100%}</style>${source}`;
+  return `<!doctype html><html data-theme=${c}><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><style>:root{color-scheme:${c}}html,body{margin:0}body{padding:2px 0;font:15px/1.7 system-ui,'Noto Sans JP',sans-serif;background:transparent;color:${dark ? "#f2f1ec" : "#17171a"};overflow-wrap:anywhere}img,svg{max-width:100%}</style>${source}`;
 }
 
 /** ```html の箱: 隔離した枠の中で表示する。スクリプトは動くが、アプリの中身・API には届かない。枠のページに届かなければ、スクリプトなしで表示する */
@@ -685,10 +685,12 @@ const theme = EditorView.theme({
   ".cm-lp-code": { fontFamily: "var(--font-mono)", fontSize: "0.86em", backgroundColor: "var(--color-chip)", borderRadius: "4px", padding: "0.1em 0.3em" },
   ".cm-lp-link": { color: "var(--color-blue)", textDecoration: "underline", textDecorationColor: "color-mix(in srgb, var(--color-blue) 40%, transparent)", textUnderlineOffset: "3px" },
   ".cm-lp-link-raw": { color: "var(--color-mute)" },
-  ".cm-lp-box": { margin: "0.5em 0", border: "1px solid var(--color-line)", borderRadius: "10px", overflow: "hidden", backgroundColor: "var(--color-panel)" },
+  // 枠・背景なし。メモの幅いっぱいに、文章の続きとして置く
+  ".cm-lp-box": { margin: "0.4em 0", overflow: "hidden" },
   ".cm-lp-box iframe": { display: "block", width: "100%", border: "0" },
   ...jsonBoxTheme,
-  ".cm-lp-box-edit": { display: "block", width: "100%", minHeight: "32px", borderTop: "1px solid var(--color-line)", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent" },
+  ".cm-lp-box-edit": { display: "block", marginLeft: "auto", minHeight: "26px", padding: "0 4px", border: "0", fontSize: "11.5px", color: "var(--color-mute)", background: "transparent", opacity: "0.45", transition: "opacity .15s" },
+  ".cm-lp-box:hover .cm-lp-box-edit, .cm-lp-box-edit:focus-visible": { opacity: "1" },
   ".cm-lp-img": { display: "block", margin: "0.4em 0" },
   ".cm-lp-img img": { display: "block", maxWidth: "100%", maxHeight: "70vh", borderRadius: "8px" },
   ".cm-lp-img-missing": { display: "block", margin: "0.4em 0", padding: "0.6em 0.8em", borderRadius: "8px", fontSize: "0.85em", backgroundColor: "var(--color-chip)", color: "var(--color-mute)" },
