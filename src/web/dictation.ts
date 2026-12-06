@@ -1,5 +1,9 @@
 // 聞き続ける音声入力（v2.0 C）。止めるまで続ける。認識が切れたらつなぎ直す。
 // APK は Android の音声認識（SpeechBridge）、ブラウザは Web Speech API。
+import { NOT_ALLOWED, remoteDictation } from "./recorder-dictation";
+import { DEVICE_ENGINE, speechEngine } from "./speech-engine";
+
+export { NOT_ALLOWED };
 export type DictationState = "off" | "listening" | "retrying";
 
 export interface DictationEvents {
@@ -42,13 +46,17 @@ const win = () => window as unknown as {
   webkitSpeechRecognition?: WebCtor;
 };
 
-export const NOT_ALLOWED = "マイクが許可されていない";
-
-export function dictationAvailable(): boolean {
-  if (typeof window === "undefined") return false;
+const deviceAvailable = (): boolean => {
   const w = win();
   if (w.HermesSpeechNative) return w.HermesSpeechNative.available();
   return !!(w.SpeechRecognition ?? w.webkitSpeechRecognition);
+};
+
+/** いま選んでいるエンジンで音声入力が使えるか（サーバー経由は、録音できる端末なら出す） */
+export function dictationAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  if (speechEngine() !== DEVICE_ENGINE) return !!navigator.mediaDevices?.getUserMedia;
+  return deviceAvailable();
 }
 
 function nativeDictation(n: NativeSpeech, ev: DictationEvents): Dictation {
@@ -122,11 +130,33 @@ export function webDictation(Ctor: WebCtor, ev: DictationEvents, schedule: (fn: 
   };
 }
 
-export function createDictation(ev: DictationEvents): Dictation | null {
+function createDeviceDictation(ev: DictationEvents): Dictation | null {
   const w = win();
   if (w.HermesSpeechNative) return nativeDictation(w.HermesSpeechNative, ev);
   const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
   return Ctor ? webDictation(Ctor, ev) : null;
+}
+
+/** 始めるたびに、そのときの設定（設定→一般→音声入力）のエンジンを使う。切り替えはマイクを押し直せば効く */
+export function createDictation(ev: DictationEvents): Dictation {
+  const made = new Map<string, Dictation | null>();
+  let active: Dictation | null = null;
+  return {
+    start() {
+      const id = speechEngine();
+      if (!made.has(id)) made.set(id, id === DEVICE_ENGINE ? createDeviceDictation(ev) : remoteDictation(id, ev));
+      active = made.get(id) ?? null;
+      if (!active) {
+        ev.onError?.("この端末では音声入力が使えない");
+        ev.onState?.("off");
+        return;
+      }
+      active.start();
+    },
+    stop() {
+      active?.stop();
+    },
+  };
 }
 
 /** 画面を消さない。APK は窓の設定、ブラウザは Wake Lock。解除の関数を返す */
