@@ -255,7 +255,7 @@ export function parseKeyring(raw: unknown): Keyring {
     } else if (w.kind === "recovery") {
       if (!s(w.salt, 64)) throw bad();
     } else if (w.kind === "prf") {
-      if (!s(w.credId, 1024) || !s(w.salt, 64) || (w.label !== undefined && (typeof w.label !== "string" || w.label.length > 60))) throw bad();
+      if (!s(w.credId, 1024) || !s(w.salt, 128) || (w.label !== undefined && (typeof w.label !== "string" || w.label.length > 60))) throw bad();
     } else throw bad();
   }
   if (wraps.filter((w) => w.kind === "password").length !== 1) throw bad();

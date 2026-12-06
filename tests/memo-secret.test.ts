@@ -210,4 +210,18 @@ describe("サーバーの秘密のメモ", () => {
     // 鍵束は同期（changedSince）には載らない
     expect(JSON.stringify(s.changedSince(0))).not.toContain("wraps");
   }, 30_000);
+
+  test("APK の指紋開錠: iv + 暗号文（60 バイト）の塩を持つ prf の包みでも、鍵束の検証を通り、開ける", async () => {
+    const made = await createKeyring(PW);
+    const secret = crypto.getRandomValues(new Uint8Array(32));
+    const blob = crypto.getRandomValues(new Uint8Array(60));
+    const ring = await addPrf(made.keyring, { kind: "password", password: PW }, "plasmod-memo-test", secret, blob, "この端末（APK）");
+    const back = parseKeyring(JSON.parse(JSON.stringify(ring)));
+    const mk = await unlockKeyring(back, { kind: "prf", credId: "plasmod-memo-test", secret });
+    expect(mk).toBeTruthy();
+    // 長すぎる塩は断る
+    const bad = JSON.parse(JSON.stringify(ring));
+    bad.wraps.find((w: { kind: string }) => w.kind === "prf").salt = "A".repeat(200);
+    expect(() => parseKeyring(bad)).toThrow();
+  }, 30_000);
 });

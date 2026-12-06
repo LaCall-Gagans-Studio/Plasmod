@@ -2,7 +2,7 @@
 // 鍵は memo-vault（この画面のメモリだけ）。メモパスワードは root 承認のパスワードとは別で、サーバーには送らない。
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { b64d, PASSWORD_MIN, type Keyring, type PrfWrap } from "../shared/memo-crypto";
-import { createMemoPasskey, getPrfSecret, prfAvailable } from "./memo-prf";
+import { biometricUnlockAvailable, createMemoPasskey, createNativeKey, getPrfSecret, nativeAvailable, nativeOutdated, prfUsable, removeNativeKey } from "./memo-prf";
 import * as vault from "./memo-vault";
 import { toast } from "./touch";
 
@@ -126,7 +126,7 @@ export function UnlockPanel({ onUnlocked }: { onUnlocked: () => void }) {
       {ring && (
         <>
           {prfs.map((w) => (
-            <button key={w.credId} disabled={busy || !prfAvailable()} onClick={() => void run(async () => vault.unlock({ kind: "prf", credId: w.credId, secret: await getPrfSecret(w.credId, b64d(w.salt)) }))} className={primary}>
+            <button key={w.credId} disabled={busy || !prfUsable(w.credId)} onClick={() => void run(async () => vault.unlock({ kind: "prf", credId: w.credId, secret: await getPrfSecret(w.credId, b64d(w.salt)) }))} className={primary}>
               {w.label ? `指紋・顔で開く（${w.label}）` : "指紋・顔で開く"}
             </button>
           ))}
@@ -142,8 +142,8 @@ export function UnlockPanel({ onUnlocked }: { onUnlocked: () => void }) {
   );
 }
 
-/** メモの鍵の設定: パスワードの変更・回復コードの作り直し・指紋の追加と削除。どれも、いまのメモパスワードを入れて確かめる */
-export function KeySettings({ onClose }: { onClose: () => void }) {
+/** メモの鍵の設定（設定 ▶ セキュリティに置く）: パスワードの変更・回復コードの作り直し・指紋の追加と削除。どれも、いまのメモパスワードを入れて確かめる */
+export function KeySettings() {
   const [ring, setRing] = useState<Keyring | null | undefined>(undefined);
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
@@ -171,9 +171,9 @@ export function KeySettings({ onClose }: { onClose: () => void }) {
   if (code) return <Sheet title="新しい回復コード"><RecoveryCode code={code} onDone={() => setCode(null)} /></Sheet>;
   const prfs = ring?.wraps.filter((w): w is PrfWrap => w.kind === "prf") ?? [];
   return (
-    <Sheet title="メモの鍵の設定" onClose={onClose}>
+    <>
       {ring === undefined && <p className="m-0 text-mute">読み込み中…</p>}
-      {ring === null && <p className="m-0 text-[13px] text-mute">まだ設定していません。メモの「E2EE & Lock」から始められます</p>}
+      {ring === null && !err && <p className="m-0 text-[13px] text-mute">まだ設定していません。メモの「E2EE & Lock」から始められます</p>}
       {ring && (
         <>
           <p className="m-0 text-[12.5px] text-ink-2">変えるときは、いまのメモパスワードを入れてください。</p>
@@ -182,33 +182,41 @@ export function KeySettings({ onClose }: { onClose: () => void }) {
           <button disabled={busy || !cur || [...next].length < PASSWORD_MIN} onClick={() => void act(() => vault.changeMemoPassword(current(), next), "メモパスワードを変えた")} className={secondary}>メモパスワードを変える</button>
           <button disabled={busy || !cur} onClick={() => void act(async () => setCode((await vault.renewRecoveryCode(current())).recoveryCode), "回復コードを作り直した")} className={secondary}>回復コードを作り直す（古いコードは使えなくなります）</button>
 
-          <div className="pt-2 text-[12px] font-semibold text-mute">指紋・顔で開く（パスキーの PRF）</div>
-          {prfs.length === 0 && <p className="m-0 text-[12px] text-mute">この端末の指紋・顔で開けるようにできます。端末やブラウザが PRF に対応していないと、登録できません（そのときはメモパスワードで開きます）。</p>}
+          <div className="pt-2 text-[12px] font-semibold text-mute">指紋・顔で開く</div>
+          {prfs.length === 0 && <p className="m-0 text-[12px] text-mute">この端末の指紋・顔で開けるようにできます。使えない端末では登録できません（そのときはメモパスワードで開きます）。</p>}
+          {nativeOutdated() && <p className="m-0 text-[12px] text-orange-ink">この APK は指紋・顔で開く機能に対応していません。APK を新しい版に入れ替えてください</p>}
           {prfs.map((w) => (
             <div key={w.credId} className="flex items-center gap-2 text-[13px]">
-              <span className="min-w-0 flex-1 truncate">{w.label || "パスキー"}</span>
-              <button disabled={busy} onClick={() => confirm("この指紋・顔での開錠をやめます。よいですか？") && void act(() => vault.removePrfWrap(w.credId), "取り外した")} className="flex-none text-[12px] text-ink-2 underline">外す</button>
+              <span className="min-w-0 flex-1 truncate">{w.label || "パスキー"}{prfUsable(w.credId) ? "" : "（この端末では使えません）"}</span>
+              <button disabled={busy} onClick={() => confirm("この指紋・顔での開錠をやめます。よいですか？") && void act(async () => (await vault.removePrfWrap(w.credId), removeNativeKey(w.credId)), "取り外した")} className="flex-none text-[12px] text-ink-2 underline">外す</button>
             </div>
           ))}
           <button
-            disabled={busy || !prfAvailable()}
+            disabled={busy || !biometricUnlockAvailable()}
             onClick={() =>
               void act(async () => {
                 if (!cur) throw new Error("上の「いまのメモパスワード」を入れてから押してください");
-                const label = (navigator.userAgent.match(/\(([^;)]+;[^;)]+)/)?.[1] ?? "この端末").slice(0, 40);
-                const r = await createMemoPasskey(label);
-                await vault.enrollPrf(current(), r.credId, r.secret, r.salt, label);
+                // 先に、メモパスワードが合っているかを確かめる（間違っていたら、鍵を作らない）
+                await vault.unlock(current());
+                const native = nativeAvailable();
+                const label = native ? "この端末（APK）" : (navigator.userAgent.match(/\(([^;)]+;[^;)]+)/)?.[1] ?? "この端末").slice(0, 40);
+                const r = native ? await createNativeKey() : await createMemoPasskey(label);
+                try {
+                  await vault.enrollPrf(current(), r.credId, r.secret, r.salt, label);
+                } catch (e) {
+                  removeNativeKey(r.credId);
+                  throw e;
+                }
               }, "指紋・顔で開けるようにした")
             }
             className={secondary}
           >
-            {prfAvailable() ? "この端末の指紋・顔を登録する" : "この環境ではパスキーを使えません"}
+            {biometricUnlockAvailable() ? "この端末の指紋・顔を登録する" : "この端末では指紋・顔で開けません"}
           </button>
         </>
       )}
       {err && <p className="m-0 text-[12px] text-orange-ink" role="alert">{err}</p>}
-      <button onClick={onClose} className={secondary}>閉じる</button>
-    </Sheet>
+    </>
   );
 }
 

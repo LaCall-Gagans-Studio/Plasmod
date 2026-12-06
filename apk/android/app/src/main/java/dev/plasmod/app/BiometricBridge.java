@@ -14,6 +14,10 @@ import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import java.security.KeyPairGenerator;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.Signature;
@@ -36,6 +40,7 @@ import org.json.JSONObject;
 public class BiometricBridge {
     private static final String STORE = "AndroidKeyStore";
     private static final String PREFIX = "plasmod-owner-";
+    private static final String MEMO_PREFIX = "plasmod-memo-";
 
     private final Activity activity;
     private final WebView web;
@@ -183,6 +188,141 @@ public class BiometricBridge {
                     emit(reqId, null, msg == null ? "生体認証で確かめられなかった" : msg.toString());
                 }
                 // onAuthenticationFailed（指・顔が合わない）はプロンプトが続けるので、ここでは何もしない
+            });
+        });
+    }
+
+    // ---- 秘密のメモ（E2EE）を指紋・顔で開く ----
+    // WebView では PRF（パスキー）が使えないので、Keystore の AES 鍵（使うたびに強い生体認証が要る）で、画面が作った秘密値を包む。
+    // 画面は 包んだもの（iv + 暗号文）を鍵束の中に置く。開くときは生体認証を通して秘密値を取り出す。
+    // 鍵は端末の外に出ない。指紋・顔の登録が変わると使えなくなる（そのときはメモパスワードで開く）。
+    // 結果は emit と同じ形で返す。値（base64）は signature の欄に入る。
+
+    /** 新しい AES 鍵を作る。{alias} か {error} */
+    @JavascriptInterface
+    public String memoEnroll() {
+        try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !allowedPage()) return err("この端末では使えない");
+            String alias = MEMO_PREFIX + UUID.randomUUID();
+            KeyGenerator g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE);
+            g.init(new KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .setUserAuthenticationRequired(true)
+                .setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
+                .setInvalidatedByBiometricEnrollment(true)
+                .build());
+            g.generateKey();
+            return new JSONObject().put("alias", alias).toString();
+        } catch (Exception e) {
+            return err("鍵を作れなかった（" + e.getClass().getSimpleName() + "）");
+        }
+    }
+
+    /** この端末にあるメモ用の鍵の alias: ["plasmod-memo-..."] */
+    @JavascriptInterface
+    public String memoKeys() {
+        JSONArray out = new JSONArray();
+        if (!allowedPage()) return out.toString();
+        try {
+            Enumeration<String> e = store().aliases();
+            while (e.hasMoreElements()) {
+                String a = e.nextElement();
+                if (a.startsWith(MEMO_PREFIX)) out.put(a);
+            }
+        } catch (Exception ignored) {
+            // 読めなければ空
+        }
+        return out.toString();
+    }
+
+    @JavascriptInterface
+    public void memoRemove(String alias) {
+        if (alias == null || !alias.startsWith(MEMO_PREFIX) || !allowedPage()) return;
+        try {
+            store().deleteEntry(alias);
+        } catch (Exception ignored) {
+            // 無ければそれでよい
+        }
+    }
+
+    /** 生体認証を求めて、秘密値（base64）を包む。返すのは base64(iv 12 バイト + 暗号文) */
+    @JavascriptInterface
+    public void memoSeal(String reqId, String alias, String secretB64, String title) {
+        memoCrypt(reqId, alias, secretB64, title, true);
+    }
+
+    /** 生体認証を求めて、memoSeal の結果（base64）を開き、秘密値（base64）を返す */
+    @JavascriptInterface
+    public void memoOpen(String reqId, String alias, String blobB64, String title) {
+        memoCrypt(reqId, alias, blobB64, title, false);
+    }
+
+    private void memoCrypt(String reqId, String alias, String dataB64, String title, boolean seal) {
+        main.post(() -> {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || !allowedPage() || alias == null || !alias.startsWith(MEMO_PREFIX)) {
+                emit(reqId, null, "この端末では使えない");
+                return;
+            }
+            final byte[] data;
+            final Cipher c;
+            try {
+                data = Base64.decode(dataB64, Base64.DEFAULT);
+                SecretKey key = (SecretKey) store().getKey(alias, null);
+                if (key == null) {
+                    emit(reqId, null, "この端末の鍵が無い。設定のセキュリティで登録し直すこと");
+                    return;
+                }
+                c = Cipher.getInstance("AES/GCM/NoPadding");
+                if (seal) {
+                    c.init(Cipher.ENCRYPT_MODE, key);
+                } else {
+                    if (data.length < 13 + 16) {
+                        emit(reqId, null, "鍵束の中身が壊れている");
+                        return;
+                    }
+                    c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, data, 0, 12));
+                }
+            } catch (KeyPermanentlyInvalidatedException e) {
+                emit(reqId, null, "端末の指紋・顔の登録が変わったので、この鍵はもう使えない。メモパスワードで開いて、登録し直すこと");
+                return;
+            } catch (Exception e) {
+                emit(reqId, null, "鍵を使えなかった（" + e.getClass().getSimpleName() + "）");
+                return;
+            }
+            Executor run = main::post;
+            BiometricPrompt p = new BiometricPrompt.Builder(activity)
+                .setTitle(title == null || title.isEmpty() ? "秘密のメモを開く" : title)
+                .setSubtitle("Plasmod")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                .setNegativeButton("やめる", run, (d, w) -> emit(reqId, null, "キャンセルした"))
+                .build();
+            p.authenticate(new BiometricPrompt.CryptoObject(c), new CancellationSignal(), run, new BiometricPrompt.AuthenticationCallback() {
+                @Override
+                public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) {
+                    try {
+                        Cipher ok = r.getCryptoObject().getCipher();
+                        byte[] out;
+                        if (seal) {
+                            byte[] ct = ok.doFinal(data);
+                            byte[] iv = ok.getIV();
+                            out = new byte[iv.length + ct.length];
+                            System.arraycopy(iv, 0, out, 0, iv.length);
+                            System.arraycopy(ct, 0, out, iv.length, ct.length);
+                        } else {
+                            out = ok.doFinal(data, 12, data.length - 12);
+                        }
+                        emit(reqId, Base64.encodeToString(out, Base64.NO_WRAP), null);
+                    } catch (Exception e) {
+                        emit(reqId, null, "処理できなかった（" + e.getClass().getSimpleName() + "）");
+                    }
+                }
+
+                @Override
+                public void onAuthenticationError(int code, CharSequence msg) {
+                    emit(reqId, null, msg == null ? "生体認証で確かめられなかった" : msg.toString());
+                }
             });
         });
     }
