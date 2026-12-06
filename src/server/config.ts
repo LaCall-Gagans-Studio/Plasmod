@@ -95,6 +95,14 @@ export const config = {
   amivoiceEngine: env("PLASMOD_AMIVOICE_ENGINE", "-a-general"),
   /** 1 にすると、AmiVoice 側にログを残す（既定はログ保存なしの口） */
   amivoiceLog: env("PLASMOD_AMIVOICE_LOG", "0") === "1",
+  /** 音声入力の Aqua Voice API（https://aquavoice.com/api）。キーはサーバーだけが持つ */
+  aquaKey: env("PLASMOD_AQUA_KEY"),
+  /** 音声入力の Typeless API（https://platform.typeless.com）。キーはサーバーだけが持つ */
+  typelessKey: env("PLASMOD_TYPELESS_KEY"),
+  /** Typeless のモデル。typeless-1.0-lite / -pro / -max（既定は中間の pro） */
+  typelessModel: env("PLASMOD_TYPELESS_MODEL", "typeless-1.0-pro"),
+  /** 外の音声認識に渡す言語（ISO 639-1）。短い音声で言語を取り違えないよう日本語に固定。auto で自動判定 */
+  speechLang: env("PLASMOD_SPEECH_LANG", "ja"),
   /** AI からメモを読み書きする受け渡しのフォルダ（空なら使わない）。例: /var/lib/plasmod-spool/memo */
   memoSpool: env("PLASMOD_MEMO_SPOOL"),
   /** 受け渡しを使ってよい OS のユーザーと、記録に残す名前（user=名前,…） */
