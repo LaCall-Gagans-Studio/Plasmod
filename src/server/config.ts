@@ -89,12 +89,6 @@ export const config = {
   /** root 作業の承認（plasmod-rootd）の承認用ソケット */
   rootdSock: env("PLASMOD_ROOTD_SOCK", "/run/plasmod-rootd/app.sock"),
   hubProfile: env("PLASMOD_HUB_PROFILE", "default"),
-  /** 音声入力の AmiVoice API。キーはサーバーだけが持つ（画面には渡さない）。空なら AmiVoice は選べない */
-  amivoiceKey: env("PLASMOD_AMIVOICE_KEY"),
-  /** 接続エンジン名（マイページの一覧から）。既定は汎用 */
-  amivoiceEngine: env("PLASMOD_AMIVOICE_ENGINE", "-a-general"),
-  /** 1 にすると、AmiVoice 側にログを残す（既定はログ保存なしの口） */
-  amivoiceLog: env("PLASMOD_AMIVOICE_LOG", "0") === "1",
   /** 音声入力の Aqua Voice API（https://aquavoice.com/api）。キーはサーバーだけが持つ */
   aquaKey: env("PLASMOD_AQUA_KEY"),
   /** 音声入力の Typeless API（https://platform.typeless.com）。キーはサーバーだけが持つ */

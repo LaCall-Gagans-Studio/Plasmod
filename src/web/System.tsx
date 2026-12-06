@@ -820,7 +820,7 @@ function AboutApp() {
 }
 
 
-/** 音声入力: 端末標準と、サーバー経由の音声認識 API（AmiVoice など）を切り替える。選んだものは次にマイクを押したときから効く */
+/** 音声入力: 端末標準と、サーバー経由の音声認識 API（Aqua Voice など）を切り替える。選んだものは次にマイクを押したときから効く */
 function SpeechPicker() {
   const [engine, setEngine] = useSpeechEngine();
   const [list, setList] = useState<EngineInfo[] | null>(null);

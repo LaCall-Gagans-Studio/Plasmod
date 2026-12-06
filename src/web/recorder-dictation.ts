@@ -131,7 +131,7 @@ async function recognize(engine: string, wav: Uint8Array): Promise<string> {
   return j.text ?? "";
 }
 
-/** engine はサーバーの音声認識の id（amivoice など） */
+/** engine はサーバーの音声認識の id（aqua など） */
 export function remoteDictation(engine: string, ev: DictationEvents, send: (engine: string, wav: Uint8Array) => Promise<string> = recognize): Dictation {
   let stream: MediaStream | null = null;
   let ctx: AudioContext | null = null;
