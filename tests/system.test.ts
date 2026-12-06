@@ -136,12 +136,13 @@ describe("システム", () => {
     const extra = { provider: "custom", model: "extra" };
     const broker = async () => JSON.stringify({ reki: { current, choices: [
       { ...current, sources: ["いまのモデル", "別名: l"] },
-      { ...extra, note: "管理者登録", sources: ["追加候補"] },
+      { ...extra, note: "管理者登録", sources: ["サブスク", "追加候補", "追加候補"] },
     ], extras: [extra] }, design: { current, choices: [current], extras: [] } });
     const svc = new SystemService(null as never, broker, [], (id) => id);
     const models = await svc.models();
-    expect(models[0]!.choices[0]!.note).toBe("いまのモデル / 別名: l");
-    expect(models[0]!.choices[1]!.note).toBe("管理者登録 / 追加候補");
+    expect(models[0]!.choices[0]!.note).toBe("登録元：いまのモデル・別名: l");
+    expect(models[0]!.choices[1]!.note).toBe("管理者登録 ｜ 登録元：サブスク・手動で登録");
+    expect(models[1]!.choices[0]!.note).toBe("");
     expect((await svc.modelAllowlist()).models).toEqual({ reki: [extra], design: [] });
     expect((await svc.modelAllowlist()).current.reki).toEqual(current);
   });
