@@ -481,7 +481,16 @@ BALANCE_CODE = r"""
 import json
 import urllib.request
 from urllib.parse import urlparse
+import os
 from hermes_cli.runtime_provider import resolve_runtime_provider
+try:
+    from hermes_cli.env_loader import load_hermes_dotenv
+except ImportError:  # 古い Hermes には無い。そのときは今までどおり
+    load_hermes_dotenv = None
+# このコードは hermes の本体（main）を通らないので、プロファイルの .env が読まれない。
+# 読まないと key_env 指定のカスタム接続先（Venice など）は「キー無し」の仮の値に解決され、残高が 401 になる
+if load_hermes_dotenv:
+    load_hermes_dotenv(hermes_home=os.environ.get("HERMES_HOME") or None)
 rt = resolve_runtime_provider()
 provider = str(rt.get("provider") or "")
 host = (urlparse(str(rt.get("base_url") or "")).hostname or "").lower()
@@ -710,13 +719,31 @@ def model_config(home):
         return {}
 
 
+def route_pinned(config):
+    """model に接続先が固定されているか。False＝固定なし、True＝固定（現在のモデルだけ）、
+    "provider"＝config の providers にある名前つき接続先の URL だけで固定（同じ接続先の中ならモデルを替えてよい。
+    URL は config の providers の値と同じなので、別の接続先へ持ち越さない）"""
+    section = config.get("model")
+    if not isinstance(section, dict):
+        return False
+    if any(section.get(k) for k in ("api_key", "key_env", "api_mode")):
+        return True
+    if not section.get("base_url"):
+        return False
+    named = config.get("providers")
+    named = named.get(section.get("provider")) if isinstance(named, dict) else None
+    if isinstance(named, dict) and named.get("base_url") == section.get("base_url"):
+        return "provider"
+    return True
+
+
 def merged_model_choices(current, extras, config):
     """provider/model の組を維持し、由来だけを合流させる。任意の設定値は公開しない。"""
     found = {}
     section = config.get("model")
     # CLI で provider/default だけ替えると既存の URL/鍵が残る。別接続先への
     # 持ち越しを避けるため、この場合の選択は現在モデルの no-op だけに絞る。
-    pinned_route = isinstance(section, dict) and any(section.get(k) for k in ("base_url", "api_key", "key_env", "api_mode"))
+    pinned_route = route_pinned(config)
 
     def add(entry, source, target):
         if not isinstance(entry, dict):
@@ -730,7 +757,9 @@ def merged_model_choices(current, extras, config):
             return
         key = (provider, model)
         if pinned_route and key != (current.get("provider"), current.get("model")) and target is found:
-            return
+            # 名前つきの接続先（config の providers）だけで固定されているなら、同じ接続先の中のモデル違いは選べる
+            if not (pinned_route == "provider" and provider == current.get("provider")):
+                return
         if key not in target:
             target[key] = {"provider": provider, "model": model, "sources": []}
             if isinstance(entry.get("label"), str):
@@ -832,9 +861,11 @@ def set_model(profile, index):
     if not provider or not model:
         die("許可リストの形が正しくない")
     section = config.get("model")
-    pinned_route = isinstance(section, dict) and any(section.get(k) for k in ("base_url", "api_key", "key_env", "api_mode"))
-    if not pinned_route:
+    pinned_route = route_pinned(config)
+    if pinned_route is False:
         hermes_cfg(profile, "set", "model.provider", provider)
+        hermes_cfg(profile, "set", "model.default", model)
+    elif pinned_route == "provider" and provider == current.get("provider"):
         hermes_cfg(profile, "set", "model.default", model)
     print(json.dumps({"profile": profile, "provider": provider, "model": model}, ensure_ascii=False))
 

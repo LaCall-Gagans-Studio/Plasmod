@@ -556,6 +556,26 @@ class BrokerModelCandidatesTest(unittest.TestCase):
             run("set-model", "dev", "1")
 
 
+    def test_named_provider_route_allows_models_within_same_provider(self):
+        """config の providers にある接続先の URL だけで固定されているなら、同じ接続先のモデルは選べる（別の接続先は選べない）"""
+        self.config({"model": {"provider": "venice", "default": "glm-5-3-flash-uncensored", "base_url": "https://api.venice.ai/api/v1"},
+                     "providers": {"venice": {"base_url": "https://api.venice.ai/api/v1", "key_env": "VENICE_API_KEY"}}})
+        self.extras([{"provider": "venice", "model": "deepseek-v4-1-flash-uncensored", "label": "DeepSeek V4.1 Flash Uncensored"},
+                     {"provider": "nous", "model": "hermes-4"}])
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual([(c["provider"], c["model"]) for c in got["choices"]],
+                         [("venice", "glm-5-3-flash-uncensored"), ("venice", "deepseek-v4-1-flash-uncensored")])
+        run("set-model", "dev", "1")
+        broker.hermes_cfg.assert_called_once_with("dev", "set", "model.default", "deepseek-v4-1-flash-uncensored")
+
+    def test_named_provider_with_other_url_stays_pinned(self):
+        self.config({"model": {"provider": "venice", "default": "a", "base_url": "https://other.invalid/v1"},
+                     "providers": {"venice": {"base_url": "https://api.venice.ai/api/v1"}}})
+        self.extras([{"provider": "venice", "model": "b"}])
+        got = json.loads(run("models"))["dev"]
+        self.assertEqual([(c["provider"], c["model"]) for c in got["choices"]], [("venice", "a")])
+
+
 class BrokerDetailTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -684,6 +704,19 @@ class BrokerCreditsTest(unittest.TestCase):
             out = json.loads(run("balance", "acct"))
         self.assertEqual(out["error"], "この接続先の残高は取れない")
         self.assertNotIn("sk-SECRET", json.dumps(out))
+
+    def test_balance_loads_profile_env_before_resolving_key(self):
+        """key_env 指定の接続先（Venice など）は、プロファイルの .env を読んでからでないとキーが解決できない"""
+        open(os.path.join(self.dir, "hermes_cli", "env_loader.py"), "w").write(
+            "import os\ndef load_hermes_dotenv(hermes_home=None):\n    os.environ['FAKE_VENICE_KEY'] = 'loaded:' + str(hermes_home)\n")
+        open(os.path.join(self.dir, "hermes_cli", "runtime_provider.py"), "w").write(
+            "import os\ndef resolve_runtime_provider():\n    return {'provider': 'custom', 'base_url': 'https://llm.example.com/v1', 'api_key': os.environ.get('FAKE_VENICE_KEY', '')}\n")
+        self.fake_hermes(json.dumps(self.cmd))
+        with mock.patch.object(broker, "profiles", return_value={"acct": self.dir}):
+            out = json.loads(run("balance", "acct"))
+        # .env を読まないとキーが空になり「キーが解決できない」になる。読んだ後なら未対応の接続先として扱われる
+        self.assertEqual(out["error"], "この接続先の残高は取れない")
+        self.assertNotIn("loaded:", json.dumps(out))
 
     def test_balance_refuses_unknown_profile(self):
         with mock.patch.object(broker, "profiles", return_value={"acct": self.dir}), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
