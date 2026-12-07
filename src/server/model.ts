@@ -178,7 +178,8 @@ export function inboxOptions(m: InboxMeta, delegateName: string): CardOption[] {
       : [];
   // 確認は「見たので閉じる」が主（完了）
   const opts = [...(m.kind === "confirm" ? [DONE] : []), ...proposals, ...base];
-  if (opts.length) opts[0] = { ...opts[0], tone: "primary" };
+  // 先頭を強調する。ただし「完了」（見たので閉じる）は灰色のまま
+  if (opts.length && opts[0].id !== DONE.id) opts[0] = { ...opts[0], tone: "primary" };
   opts.push(LATER);
   if (!opts.some((o) => o.id === "dismiss")) opts.push(DISMISS);
   return opts;
