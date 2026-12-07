@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { talkText } from "../src/web/CardView";
+import { talkTargets, talkText } from "../src/web/CardView";
 import type { Card } from "../src/shared/types";
 
 describe("この件について話す", () => {
@@ -15,5 +15,22 @@ describe("この件について話す", () => {
     expect(t).toContain("---\n10/31 払い\n---");
     expect(t).toContain("オーナーから: 払っていい？");
     expect(talkText(card, "")).toContain("意見をください");
+  });
+});
+
+describe("話す相手の並び", () => {
+  const agents = [
+    { id: "default", name: "Mica", initial: "M", color: "#1" },
+    { id: "reki", name: "レキ", initial: "レ", color: "#2" },
+    { id: "acct", name: "リツ", initial: "リ", color: "#3" },
+  ] as import("../src/shared/types").AgentProfile[];
+  const card = { key: "k", kind: "reply", agent: "reki", title: "t", body: "", statusLabel: "x", createdAt: 1, options: [] } as unknown as Card;
+  test("このカードの担当が先頭（コメントの宛先）。そのあと既定の AI、ほか。重複は1つ", () => {
+    const t = talkTargets(agents, [{ id: "acct" }, { id: "reki" }, { id: "default" }], card);
+    expect(t.map((x) => x.id)).toEqual(["reki", "default", "acct"]);
+  });
+  test("自分（me）は入らない。担当が一覧に無くても先頭に出る", () => {
+    const t = talkTargets(agents, [{ id: "me" }], { ...card, agent: "reki", delegate: "me" } as Card);
+    expect(t.map((x) => x.id)).toEqual(["reki", "default"]);
   });
 });
