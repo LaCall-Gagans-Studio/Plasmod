@@ -472,9 +472,12 @@ button:not(:disabled):active {
 :root {
   --color-amoeba: #fcee0a;
   --amoeba-neon: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / 0.45));
+  /* メニューのアメーバ（SVG のフィルターで光らせる）の縁。白地では黄が飛ぶので細い黒で縁取る */
+  --amoeba-edge: #0d0d0f;
 }
 :root[data-theme="dark"] {
   --amoeba-neon: drop-shadow(0 0 3px rgb(252 238 10 / 0.75)) drop-shadow(0 0 12px rgb(252 238 10 / 0.35));
+  --amoeba-edge: transparent;
 }
 .pl-neon,
 .pl-mini {
