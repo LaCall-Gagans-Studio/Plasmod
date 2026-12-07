@@ -2,7 +2,7 @@
 // 鍵は memo-vault（この画面のメモリだけ）。メモパスワードは root 承認のパスワードとは別で、サーバーには送らない。
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { b64d, PASSWORD_MIN, type Keyring, type PrfWrap } from "../shared/memo-crypto";
-import { biometricUnlockAvailable, createMemoPasskey, createNativeKey, getPrfSecret, nativeAvailable, nativeOutdated, prfUsable, removeNativeKey } from "./memo-prf";
+import { createMemoPasskey, createNativeKey, getPrfSecret, nativeAvailable, prfUsable, removeNativeKey } from "./memo-prf";
 import * as vault from "./memo-vault";
 import { toast } from "./touch";
 
@@ -142,7 +142,32 @@ export function UnlockPanel({ onUnlocked }: { onUnlocked: () => void }) {
   );
 }
 
-/** メモの鍵の設定（設定 ▶ セキュリティに置く）: パスワードの変更・回復コードの作り直し・指紋の追加と削除。どれも、いまのメモパスワードを入れて確かめる */
+/** E2EE & Lock の指紋・顔の開錠を、この端末に登録する（APK は Keystore、Web はパスキーの PRF）。
+ *  先にメモパスワードが合っているかを確かめる（間違っていたら、鍵を作らない） */
+export async function enrollMemoBiometric(password: string): Promise<void> {
+  if (!password) throw new Error("メモパスワードを入れてください");
+  const cred = { kind: "password" as const, password };
+  await vault.unlock(cred);
+  const native = nativeAvailable();
+  const label = native ? "この端末（APK）" : (navigator.userAgent.match(/\(([^;)]+;[^;)]+)/)?.[1] ?? "この端末").slice(0, 40);
+  const r = native ? await createNativeKey() : await createMemoPasskey(label);
+  try {
+    await vault.enrollPrf(cred, r.credId, r.secret, r.salt, label);
+  } catch (e) {
+    removeNativeKey(r.credId);
+    throw e;
+  }
+}
+
+/** 指紋・顔の開錠を 1 つ外す（鍵束から外し、APK ならこの端末の Keystore の鍵も消す） */
+export async function removeMemoBiometric(credId: string): Promise<void> {
+  await vault.removePrfWrap(credId);
+  removeNativeKey(credId);
+}
+
+export { msgOf as memoErrorText };
+
+/** メモの鍵の設定（設定 ▶ セキュリティに置く）: パスワードの変更・回復コードの作り直し。どれも、いまのメモパスワードを入れて確かめる。指紋・顔は Security の「生体認証」 */
 export function KeySettings() {
   const [ring, setRing] = useState<Keyring | null | undefined>(undefined);
   const [cur, setCur] = useState("");
@@ -169,7 +194,6 @@ export function KeySettings() {
     }
   };
   if (code) return <Sheet title="新しい回復コード"><RecoveryCode code={code} onDone={() => setCode(null)} /></Sheet>;
-  const prfs = ring?.wraps.filter((w): w is PrfWrap => w.kind === "prf") ?? [];
   return (
     <>
       {ring === undefined && <p className="m-0 text-mute">読み込み中…</p>}
@@ -181,38 +205,7 @@ export function KeySettings() {
           <PwInput value={next} onChange={setNext} label="新しいメモパスワード（変えるときだけ）" />
           <button disabled={busy || !cur || [...next].length < PASSWORD_MIN} onClick={() => void act(() => vault.changeMemoPassword(current(), next), "メモパスワードを変えた")} className={secondary}>メモパスワードを変える</button>
           <button disabled={busy || !cur} onClick={() => void act(async () => setCode((await vault.renewRecoveryCode(current())).recoveryCode), "回復コードを作り直した")} className={secondary}>回復コードを作り直す（古いコードは使えなくなります）</button>
-
-          <div className="pt-2 text-[12px] font-semibold text-mute">指紋・顔で開く</div>
-          {prfs.length === 0 && <p className="m-0 text-[12px] text-mute">この端末の指紋・顔で開けるようにできます。使えない端末では登録できません（そのときはメモパスワードで開きます）。</p>}
-          {nativeOutdated() && <p className="m-0 text-[12px] text-orange-ink">この APK は指紋・顔で開く機能に対応していません。APK を新しい版に入れ替えてください</p>}
-          {prfs.map((w) => (
-            <div key={w.credId} className="flex items-center gap-2 text-[13px]">
-              <span className="min-w-0 flex-1 truncate">{w.label || "パスキー"}{prfUsable(w.credId) ? "" : "（この端末では使えません）"}</span>
-              <button disabled={busy} onClick={() => confirm("この指紋・顔での開錠をやめます。よいですか？") && void act(async () => (await vault.removePrfWrap(w.credId), removeNativeKey(w.credId)), "取り外した")} className="flex-none text-[12px] text-ink-2 underline">外す</button>
-            </div>
-          ))}
-          <button
-            disabled={busy || !biometricUnlockAvailable()}
-            onClick={() =>
-              void act(async () => {
-                if (!cur) throw new Error("上の「いまのメモパスワード」を入れてから押してください");
-                // 先に、メモパスワードが合っているかを確かめる（間違っていたら、鍵を作らない）
-                await vault.unlock(current());
-                const native = nativeAvailable();
-                const label = native ? "この端末（APK）" : (navigator.userAgent.match(/\(([^;)]+;[^;)]+)/)?.[1] ?? "この端末").slice(0, 40);
-                const r = native ? await createNativeKey() : await createMemoPasskey(label);
-                try {
-                  await vault.enrollPrf(current(), r.credId, r.secret, r.salt, label);
-                } catch (e) {
-                  removeNativeKey(r.credId);
-                  throw e;
-                }
-              }, "指紋・顔で開けるようにした")
-            }
-            className={secondary}
-          >
-            {biometricUnlockAvailable() ? "この端末の指紋・顔を登録する" : "この端末では指紋・顔で開けません"}
-          </button>
+          <p className="m-0 text-[11.5px] text-mute">指紋・顔で開く設定は、上の「生体認証」にあります</p>
         </>
       )}
       {err && <p className="m-0 text-[12px] text-orange-ink" role="alert">{err}</p>}

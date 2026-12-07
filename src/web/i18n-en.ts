@@ -98,4 +98,12 @@ export const EN: Record<string, string> = {
   "E2EE & Lock を外す": "Turn off E2EE & Lock",
   "E2EE & Lock（ロック中）": "E2EE & Lock (locked)",
   "E2EE & Lock（開いています）": "E2EE & Lock (unlocked)",
+  生体認証: "Biometrics",
+  パスワード: "Passwords",
+  全部の端末: "All devices",
+  "root 承認に使う": "Use for root approval",
+  "E2EE & Lock の開錠に使う": "Use to unlock E2EE & Lock",
+  "登録済みの鍵（ほかの端末も）": "Registered keys (all devices)",
+  "root 承認のパスワード": "Root approval password",
+  "メモパスワード（E2EE & Lock）": "Memo password (E2EE & Lock)",
 };

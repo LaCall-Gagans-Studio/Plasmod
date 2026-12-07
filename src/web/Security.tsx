@@ -1,4 +1,6 @@
-// 設定の「セキュリティ」: root 作業の承認などで使う本人確認（パスワード / 生体認証＝指紋・顔）。
+// 設定の「セキュリティ」: root 作業の承認などで使う本人確認（パスワード / 生体認証＝指紋・顔）と、メモの E2EE & Lock の鍵。
+// 画面では「生体認証」を 1 つにまとめ、その中で「root 承認に使う」「E2EE & Lock の開錠に使う」を選ぶ。
+// 仕組みは別のまま: root 承認は署名（APK=Keystore / Web=パスキー）、メモの開錠は鍵の元になる固定値（APK=Keystore で包んだ値 / Web=PRF）。
 // どれを使うかは端末ごとに選ぶ（この端末にだけ残る）。plasmod-rootd はどちらも受ける。
 // 「生体認証だけ」（rootd の方式 passkey）にしたときだけ、どの端末も生体認証になる。
 // どの操作も plasmod-rootd が app.sock で直接受け、依頼（root 作業の表）にはしない。エージェントからは見えない・使えない。
@@ -6,14 +8,17 @@
 import { useEffect, useState } from "react";
 import { ing } from "./dots";
 import { ago } from "./ui";
-import { KeySettings } from "./SecretMemo";
+import { t } from "./i18n";
+import { KeySettings, enrollMemoBiometric, memoErrorText, removeMemoBiometric } from "./SecretMemo";
+import { biometricUnlockSupport, isNativeCred, nativeAvailable, nativeOutdated, prfUsable } from "./memo-prf";
+import * as vault from "./memo-vault";
+import type { Keyring, PrfWrap } from "../shared/memo-crypto";
 import {
   biometricLabel,
   canBiometricHere,
   enrollNative,
   enrollWebAuthn,
   hasNativeBiometric,
-  hasWebAuthn,
   loadSecurity,
   nativeKeyIds,
   ownerProof,
@@ -34,55 +39,10 @@ const primary = "min-h-10 rounded-pill bg-ink px-4 text-[12.5px] font-semibold t
 const MIN = 12;
 
 function H({ children }: { children: string }) {
-  return <h2 className="m-0 mx-5 mt-5 text-[12px] font-semibold text-mute">{children}</h2>;
+  return <h2 className="m-0 mx-5 mt-5 text-[12px] font-semibold text-mute">{t(children)}</h2>;
 }
 
 const msgOf = (e: unknown) => (e instanceof Error ? (e.name === "NotAllowedError" ? "生体認証の確認がキャンセルされた" : e.message) : String(e));
-
-/** この端末で使う方式。端末の中にだけ残すので、本人確認は要らない（rootd はどちらも受ける） */
-function DeviceMethod({ info, mine }: { info: SecurityInfo; mine: string[] }) {
-  const chosen = useDeviceMethod();
-  const method = useAuthMethod();
-  const bio = biometricLabel();
-  const can = canBiometricHere();
-  const onlyBio = info.method === "passkey";
-  // APK はこの端末の鍵が登録済みかが分かる。ブラウザのパスキーは使うまで分からないので、鍵が 1 つでもあれば選べる
-  const registeredHere = hasNativeBiometric() ? mine.length > 0 : info.passkeys.some((k) => k.kind === "webauthn");
-  const bioOk = can && registeredHere;
-  const opts: { id: AuthMethod; label: string; note: string; disabled: boolean }[] = [
-    { id: "password", label: "パスワード", note: onlyBio ? "「生体認証だけ」のあいだは使えない" : "毎回パスワードを入れる", disabled: onlyBio },
-    {
-      id: "passkey",
-      label: bio,
-      note: !can ? "この端末では使えない" : !registeredHere ? "先に下でこの端末を登録する" : "この端末の指紋・顔で通す",
-      disabled: !bioOk && !onlyBio,
-    },
-  ];
-  return (
-    <section className={card} aria-label="この端末の本人確認">
-      <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="この端末で使う方式">
-        {opts.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            role="radio"
-            aria-checked={method === o.id}
-            disabled={o.disabled}
-            onClick={() => setDeviceMethod(o.id)}
-            className={`flex min-h-14 flex-col items-start justify-center rounded-lg px-3 text-left disabled:opacity-40 ${method === o.id ? "bg-ink text-paper" : "border border-line-2"}`}
-          >
-            <span className="font-bold">{o.label}</span>
-            <span className={`text-[11px] ${method === o.id ? "opacity-80" : "text-mute"}`}>{o.note}</span>
-          </button>
-        ))}
-      </div>
-      {chosen === "passkey" && method === "password" && !onlyBio && (
-        <p className="m-0 text-[11.5px] text-mute">この端末では生体認証が使えないので、パスワードで確かめます</p>
-      )}
-      <p className="m-0 text-[11px] text-mute">この端末（このブラウザ・この APK）にだけ残る。ほかの端末の設定は変わらない</p>
-    </section>
-  );
-}
 
 /** 全部の端末に効く設定: パスワードも受けるか（rootd の方式）。切り替えには本人確認が要る */
 function ServerMethod({ info, method }: { info: SecurityInfo; method: AuthMethod }) {
@@ -126,7 +86,7 @@ function ServerMethod({ info, method }: { info: SecurityInfo; method: AuthMethod
   );
 }
 
-/** パスワードの変更。生体認証の端末では、いまのパスワードの代わりに指紋・顔で通す */
+/** root 承認のパスワードの変更。生体認証の端末では、いまのパスワードの代わりに指紋・顔で通す */
 function PasswordChange({ method }: { method: AuthMethod }) {
   const [cur, setCur] = useState("");
   const [next, setNext] = useState("");
@@ -155,7 +115,7 @@ function PasswordChange({ method }: { method: AuthMethod }) {
   };
   return (
     <details className={card}>
-      <summary className="min-h-7 cursor-pointer font-semibold">パスワードを変える</summary>
+      <summary className="min-h-7 cursor-pointer font-semibold">{t("root 承認のパスワード")}</summary>
       <form
         className="flex flex-col gap-2"
         onSubmit={(e) => {
@@ -177,109 +137,279 @@ function PasswordChange({ method }: { method: AuthMethod }) {
   );
 }
 
-/** 生体認証（指紋・顔）の鍵の登録と一覧 */
-function Passkeys({ info, method, mine }: { info: SecurityInfo; method: AuthMethod; mine: string[] }) {
-  const [secret, setSecret] = useState("");
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const nativeOk = hasNativeBiometric();
-  const webOk = hasWebAuthn();
-  const bio = biometricLabel();
-  const keys = info.passkeys;
+/** 切り替え 1 行（チェック）。押せないときは理由を出す */
+function Toggle({ label, note, checked, disabled, onChange }: { label: string; note: string; checked: boolean; disabled: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className={`flex items-start gap-2.5 py-1 ${disabled ? "opacity-60" : "cursor-pointer"}`}>
+      <input type="checkbox" className="mt-1 size-4 flex-none" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      <span className="flex min-w-0 flex-col">
+        <span className="font-semibold">{label}</span>
+        <span className="text-[11.5px] text-mute">{note}</span>
+      </span>
+    </label>
+  );
+}
 
-  const register = async () => {
-    setBusy("add");
-    setMsg(null);
+/**
+ * 生体認証（指紋・顔）: この端末の指紋・顔を「root 承認」と「E2EE & Lock の開錠」のどちらに使うかを選ぶ。
+ * まだ登録していない方にチェックを入れると、下の 1 つのボタンで順に両方を登録する（仕組みが別なので確認は 2 回出る）。
+ * info が無い（rootd から読めない）ときは、メモの側だけ選べる。
+ */
+function Biometrics({ info, method, mine }: { info: SecurityInfo | null; method: AuthMethod; mine: string[] }) {
+  const chosen = useDeviceMethod();
+  const bio = biometricLabel();
+  const nativeOk = hasNativeBiometric();
+  const canRootHere = canBiometricHere();
+  const onlyBio = info?.method === "passkey";
+  // APK はこの端末の鍵が登録済みかが分かる。ブラウザのパスキーは使うまで分からないので、鍵が 1 つでもあれば登録済みとみなす
+  const rootHere = !!info && (nativeOk ? mine.length > 0 : info.passkeys.some((k) => k.kind === "webauthn"));
+  const rootOn = method === "passkey";
+
+  // メモの側: 鍵束の指紋・顔の包みと、この端末で使えるか
+  const [ring, setRing] = useState<Keyring | null | undefined>(undefined);
+  const [memoSupport, setMemoSupport] = useState<boolean | null>(null);
+  const reloadRing = () => vault.loadKeyring().then((s) => setRing(s.keyring), () => setRing(null));
+  useEffect(() => {
+    void reloadRing();
+    void biometricUnlockSupport().then(setMemoSupport);
+  }, []);
+  const wraps = ring?.wraps.filter((w): w is PrfWrap => w.kind === "prf") ?? [];
+  const memoHereWraps = wraps.filter((w) => prfUsable(w.credId));
+  const memoHere = memoHereWraps.length > 0;
+
+  const [wantRoot, setWantRoot] = useState(false);
+  const [wantMemo, setWantMemo] = useState(false);
+  const [name, setName] = useState("");
+  const [rootPw, setRootPw] = useState("");
+  const [memoPw, setMemoPw] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [msgs, setMsgs] = useState<{ ok: boolean; text: string }[]>([]);
+
+  // root 承認の行: 押せない理由
+  const rootBlock = !info
+    ? "plasmod-rootd から読めないので、いまは選べない"
+    : !info.passkey_supported
+      ? "VPS に python3-cryptography が無いので、使えない"
+      : !canRootHere
+        ? "この端末では登録できない（APK か、パスキーが使えるブラウザで開く）。パスワードで通す"
+        : onlyBio
+          ? "「生体認証だけ」のあいだは、外せない（下の「全部の端末」で戻せる）"
+          : null;
+  const rootNote = rootBlock ?? (rootHere ? (rootOn ? `root 作業の承認を、この端末の${bio}で通す` : "登録済み。チェックすると、パスワードの代わりに使う") : "まだ登録していない。チェックして、下のボタンで登録する");
+
+  // メモの行: 押せない理由（Web で PRF が使えない端末・古い APK・まだ使っていない）
+  const memoBlock = nativeOutdated()
+    ? "この APK は対応していない。APK を新しい版に入れ替える"
+    : memoSupport === false
+      ? nativeAvailable() || hasNativeBiometric()
+        ? "この端末では使えない。メモはメモパスワードで開く"
+        : "このブラウザはパスキーの PRF（鍵の元になる値を返す機能）に対応していないので使えない。メモはメモパスワードで開く"
+      : ring === undefined
+        ? "読み込んでいます…"
+        : ring === null
+          ? "まだ E2EE & Lock を使っていない（メモの右上のメニューから始める）"
+          : null;
+  const memoNote = memoBlock ?? (memoHere ? `E2EE & Lock のメモを、この端末の${bio}で開ける` : "まだ登録していない。チェックして、下のボタンで登録する");
+
+  const pendingRoot = wantRoot && !rootHere && !rootBlock;
+  const pendingMemo = wantMemo && !memoHere && !memoBlock;
+  const needRootPw = pendingRoot && method === "password";
+
+  const onRoot = (on: boolean) => {
+    setMsgs([]);
+    if (on) return rootHere ? setDeviceMethod("passkey") : setWantRoot(true);
+    setWantRoot(false);
+    setDeviceMethod("password");
+  };
+  const onMemo = async (on: boolean) => {
+    setMsgs([]);
+    if (on) return void setWantMemo(true);
+    setWantMemo(false);
+    if (!memoHere) return;
+    const names = memoHereWraps.map((w) => `「${w.label || "パスキー"}」`).join("");
+    if (!confirm(`${names}の指紋・顔での開錠をやめます（メモはメモパスワードで開けます）。よいですか？`)) return;
+    setBusy("memo-off");
     try {
-      // 先に本人確認（この端末の方式で）。そのあと新しい鍵を作る
-      const proof = await ownerProof(method, secret, "生体認証を登録する");
-      setSecret("");
-      const made = nativeOk ? await enrollNative() : await enrollWebAuthn();
-      try {
-        const r = await postSecurity("passkey", { register: { ...made.register, name: name.trim() || (nativeOk ? "この Android" : "このブラウザ") }, ...proof });
-        if (nativeOk) await pruneNativeKeys(r.passkeys.map((k) => k.id));
-        setName("");
-        // 登録した端末は、そのまま生体認証で通す
-        setDeviceMethod("passkey");
-        setMsg({ ok: true, text: `登録した。この端末は${bio}で確かめるようにした（上で戻せる）` });
-      } catch (e) {
-        made.cancel();
-        throw e;
-      }
+      for (const w of memoHereWraps) await removeMemoBiometric(w.credId);
+      setMsgs([{ ok: true, text: "E2EE & Lock の指紋・顔での開錠をやめた" }]);
     } catch (e) {
-      setMsg({ ok: false, text: msgOf(e) });
+      setMsgs([{ ok: false, text: `E2EE & Lock: ${memoErrorText(e)}` }]);
     } finally {
-      setSecret("");
       setBusy(null);
+      await reloadRing();
     }
   };
-  const remove = async (id: string, label: string) => {
+
+  /** root 承認の鍵を登録する。先にこの端末の方式で本人確認し、そのあと新しい鍵を作る */
+  const registerRoot = async () => {
+    const proof = await ownerProof(method, rootPw, "生体認証を登録する");
+    setRootPw("");
+    const made = nativeOk ? await enrollNative() : await enrollWebAuthn();
+    try {
+      const r = await postSecurity("passkey", { register: { ...made.register, name: name.trim() || (nativeOk ? "この Android" : "このブラウザ") }, ...proof });
+      if (nativeOk) await pruneNativeKeys(r.passkeys.map((k) => k.id));
+      setName("");
+      // 登録した端末は、そのまま生体認証で通す
+      setDeviceMethod("passkey");
+    } catch (e) {
+      made.cancel();
+      throw e;
+    }
+  };
+
+  /** チェックした方を順に登録する。片方が失敗しても、もう片方は続ける。失敗した方だけ理由を出す */
+  const register = async () => {
+    setBusy("add");
+    setMsgs([]);
+    const out: { ok: boolean; text: string }[] = [];
+    if (pendingRoot) {
+      try {
+        await registerRoot();
+        setWantRoot(false);
+        out.push({ ok: true, text: `root 承認: 登録した。この端末は${bio}で確かめる` });
+      } catch (e) {
+        out.push({ ok: false, text: `root 承認: ${msgOf(e)}` });
+      }
+    }
+    if (pendingMemo) {
+      try {
+        await enrollMemoBiometric(memoPw);
+        setWantMemo(false);
+        out.push({ ok: true, text: "E2EE & Lock: 登録した。メモを指紋・顔で開ける" });
+      } catch (e) {
+        out.push({ ok: false, text: `E2EE & Lock: ${memoErrorText(e)}` });
+      }
+      await reloadRing();
+    }
+    setRootPw("");
+    setMemoPw("");
+    setMsgs(out);
+    setBusy(null);
+  };
+
+  const removeRoot = async (id: string, label: string) => {
     if (!confirm(`「${label}」の鍵を消しますか？`)) return;
     setBusy(id);
-    setMsg(null);
+    setMsgs([]);
     try {
       const pw = method === "password" ? prompt("いまのパスワード") : "";
       if (method === "password" && !pw) return;
       await postSecurity("passkey-delete", { key_id: id, ...(await ownerProof(method, pw ?? "", "生体認証の鍵を消す")) });
     } catch (e) {
-      setMsg({ ok: false, text: msgOf(e) });
+      setMsgs([{ ok: false, text: msgOf(e) }]);
     } finally {
       setBusy(null);
     }
   };
+  const removeMemo = async (w: PrfWrap) => {
+    if (!confirm(`「${w.label || "パスキー"}」の指紋・顔での開錠をやめます。よいですか？`)) return;
+    setBusy(w.credId);
+    setMsgs([]);
+    try {
+      await removeMemoBiometric(w.credId);
+    } catch (e) {
+      setMsgs([{ ok: false, text: `E2EE & Lock: ${memoErrorText(e)}` }]);
+    } finally {
+      setBusy(null);
+      await reloadRing();
+    }
+  };
 
+  const keys = info?.passkeys ?? [];
+  const count = (pendingRoot ? 1 : 0) + (pendingMemo ? 1 : 0);
   return (
-    <section className={card} aria-label="生体認証の鍵">
-      {keys.length === 0 ? (
-        <p className="m-0 text-mute">まだ登録していない</p>
-      ) : (
-        <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
-          {keys.map((k) => (
-            <li key={k.id} className="flex items-center gap-2 py-2">
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate font-semibold">
-                  {k.name}
-                  {mine.includes(k.id) && <span className="ml-1.5 rounded-pill bg-lime-soft px-1.5 py-0.5 text-[10.5px] text-lime-ink">この端末</span>}
-                </span>
-                <span className="text-[11px] text-mute">
-                  {k.kind === "android" ? "Android の生体認証" : "パスキー"} · 登録 {ago(k.created_at * 1000)}
-                  {k.last_used_at ? ` · 最後に使った ${ago(k.last_used_at * 1000)}` : ""}
-                </span>
-              </span>
-              <button type="button" disabled={!!busy} onClick={() => void remove(k.id, k.name)} className="min-h-9 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2 disabled:opacity-40">
-                {busy === k.id ? ing("…") : "消す"}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!info.passkey_supported ? (
-        <p className="m-0 text-[11.5px] text-orange-ink">VPS に python3-cryptography が無いので、生体認証は使えない</p>
-      ) : !nativeOk && !webOk ? (
-        <p className="m-0 text-[11.5px] text-mute">この端末では生体認証を登録できない（APK か、パスキーが使えるブラウザで開く）。この端末はパスワードで通す</p>
-      ) : (
+    <section className={card} aria-label={t("生体認証")}>
+      <p className="m-0 text-[11.5px] text-mute">この端末の{bio}を、どこで使うかを選ぶ。端末ごとの設定で、ほかの端末は変わらない</p>
+      <Toggle label={t("root 承認に使う")} note={rootNote} checked={rootOn || pendingRoot} disabled={!!rootBlock || !!busy} onChange={onRoot} />
+      {chosen === "passkey" && method === "password" && !onlyBio && rootHere && <p className="m-0 pl-7 text-[11.5px] text-mute">この端末では生体認証が使えないので、パスワードで確かめます</p>}
+      <Toggle label={t("E2EE & Lock の開錠に使う")} note={memoNote} checked={memoHere || pendingMemo} disabled={!!memoBlock || !!busy} onChange={(on) => void onMemo(on)} />
+
+      {count > 0 && (
         <form
           className="flex flex-col gap-2 border-t border-line pt-2.5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!busy && (method === "passkey" || secret)) void register();
+            if (!busy && (!needRootPw || rootPw) && (!pendingMemo || memoPw)) void register();
           }}
         >
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="名前" placeholder={nativeOk ? "名前（例: いつもの Android）" : "名前（例: 仕事の PC）"} className={field} />
-          <SecretInput value={secret} onChange={setSecret} className={field} placeholder="いまのパスワード" />
-          <button type="submit" disabled={!!busy || (method === "password" && !secret)} className={primary}>
-            {busy === "add" ? ing("登録しています…") : nativeOk ? `この端末の${bio}を登録する` : "このブラウザのパスキーを登録する"}
+          {pendingRoot && <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} aria-label="名前" placeholder={nativeOk ? "名前（例: いつもの Android）" : "名前（例: 仕事の PC）"} className={field} />}
+          {needRootPw && <SecretInput value={rootPw} onChange={setRootPw} className={field} placeholder="root 承認のパスワード" />}
+          {pendingMemo && <input type="password" autoComplete="off" autoCapitalize="off" spellCheck={false} value={memoPw} onChange={(e) => setMemoPw(e.target.value)} aria-label="メモパスワード" placeholder="メモパスワード" className={field} />}
+          <button type="submit" disabled={!!busy || (needRootPw && !rootPw) || (pendingMemo && !memoPw)} className={primary}>
+            {busy === "add" ? ing("登録しています…") : `この端末の${bio}を登録する`}
           </button>
           <p className="m-0 text-[11px] text-mute">
+            {count === 2 ? "root 承認とメモの鍵は仕組みが別なので、指紋・顔の確認が 2 回出る。" : ""}
             {nativeOk
-              ? "端末の中に鍵を作り、指紋か顔（端末の強い生体認証）を通したときだけ使えるようにする。鍵は端末の外に出ない。指紋・顔を登録し直すと鍵が使えなくなるので、そのときは登録し直す。カメラだけの簡易な顔認証の端末では、指紋になる"
+              ? "端末の中に鍵を作り、指紋か顔（端末の強い生体認証）を通したときだけ使えるようにする。鍵は端末の外に出ない。指紋・顔を登録し直すと鍵が使えなくなるので、そのときは登録し直す"
               : "このブラウザ（または電話）のパスキーを作る。Face ID・Windows Hello の顔・指紋など、端末が持つもので確かめる。鍵は端末の外に出ない"}
           </p>
         </form>
       )}
-      {msg && <div className={`text-[12px] ${msg.ok ? "text-lime-ink" : "text-orange-ink"}`}>{msg.text}</div>}
+      {msgs.map((m, i) => (
+        <div key={i} className={`text-[12px] ${m.ok ? "text-lime-ink" : "text-orange-ink"}`} role={m.ok ? "status" : "alert"}>
+          {m.text}
+        </div>
+      ))}
+
+      {(keys.length > 0 || wraps.length > 0) && (
+        <details className="border-t border-line pt-2">
+          <summary className="min-h-7 cursor-pointer text-[12.5px] font-semibold text-ink-2">{t("登録済みの鍵（ほかの端末も）")}</summary>
+          <ul className="m-0 flex list-none flex-col divide-y divide-line p-0">
+            {keys.map((k) => (
+              <li key={k.id} className="flex items-center gap-2 py-2">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-semibold">
+                    {k.name}
+                    {mine.includes(k.id) && <span className="ml-1.5 rounded-pill bg-lime-soft px-1.5 py-0.5 text-[10.5px] text-lime-ink">この端末</span>}
+                  </span>
+                  <span className="text-[11px] text-mute">
+                    root 承認 · {k.kind === "android" ? "Android の生体認証" : "パスキー"} · 登録 {ago(k.created_at * 1000)}
+                    {k.last_used_at ? ` · 最後に使った ${ago(k.last_used_at * 1000)}` : ""}
+                  </span>
+                </span>
+                <button type="button" disabled={!!busy} onClick={() => void removeRoot(k.id, k.name)} className="min-h-9 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2 disabled:opacity-40">
+                  {busy === k.id ? ing("…") : "消す"}
+                </button>
+              </li>
+            ))}
+            {wraps.map((w) => (
+              <li key={w.credId} className="flex items-center gap-2 py-2">
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate font-semibold">
+                    {w.label || "パスキー"}
+                    {isNativeCred(w.credId) && prfUsable(w.credId) && <span className="ml-1.5 rounded-pill bg-lime-soft px-1.5 py-0.5 text-[10.5px] text-lime-ink">この端末</span>}
+                  </span>
+                  <span className="text-[11px] text-mute">E2EE &amp; Lock の開錠 · {isNativeCred(w.credId) ? "Android の生体認証" : "パスキー（PRF）"}{prfUsable(w.credId) ? "" : " · この端末では使えない"}</span>
+                </span>
+                <button type="button" disabled={!!busy} onClick={() => void removeMemo(w)} className="min-h-9 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2 disabled:opacity-40">
+                  {busy === w.credId ? ing("…") : "外す"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
+  );
+}
+
+/** パスワード: root 承認のパスワードとメモパスワードは別物。違いを 1 行で見せる */
+function Passwords({ method }: { method: AuthMethod | null }) {
+  return (
+    <>
+      <H>パスワード</H>
+      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">
+        2 つは別物。<b>root 承認のパスワード</b>は VPS の root が照合する。<b>メモパスワード</b>は E2EE &amp; Lock の鍵で、この端末の中だけで使い、サーバーには送らない
+      </p>
+      <div className="flex flex-col gap-2">
+        {method && <PasswordChange method={method} />}
+        <details className={card}>
+          <summary className="min-h-7 cursor-pointer font-semibold">{t("メモパスワード（E2EE & Lock）")}</summary>
+          <KeySettings />
+        </details>
+      </div>
+    </>
   );
 }
 
@@ -290,41 +420,34 @@ export function Security() {
   const [mine, setMine] = useState<string[]>([]);
   useEffect(() => {
     void loadSecurity(true).then(() => setFailed(false));
-    const t = setTimeout(() => setFailed(true), 6000);
-    return () => clearTimeout(t);
+    const timer = setTimeout(() => setFailed(true), 6000);
+    return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
     if (!info) return;
     void nativeKeyIds().then((ids) => setMine(ids.filter((id) => info.passkeys.some((k) => k.id === id))));
   }, [info]);
-  const memoKeys = (
-    <>
-      <H>秘密のメモの鍵</H>
-      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">メモの「E2EE & Lock」で暗号化した本文を開く鍵。root 承認のパスワードとは別で、この端末の中だけで使い、サーバーには送らない</p>
-      <section className={card} aria-label="秘密のメモの鍵">
-        <KeySettings />
-      </section>
-    </>
-  );
   if (!info)
     return (
       <div className="flex flex-col pb-8 pt-1">
         <p className="mx-5 mt-4 text-[13px] text-mute">{failed ? "plasmod-rootd から読めなかった（Tailscale の入口から開いたときだけ使える）" : ing("読み込んでいます…")}</p>
-        {failed && memoKeys}
+        {failed && (
+          <>
+            <H>生体認証</H>
+            <Biometrics info={null} method={method} mine={[]} />
+            <Passwords method={null} />
+          </>
+        )}
       </div>
     );
   const locked = info.lock && info.lock.locked_until > Date.now() / 1000;
   return (
     <div className="flex flex-col pb-8 pt-1">
-      <H>この端末の本人確認</H>
-      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">root 作業の承認・コマンド・接続・許可リストで使う。どれも VPS の root が確かめる。端末ごとに選べる</p>
-      {locked && <p className="m-0 mx-5 mb-2 text-[12px] text-orange-ink">間違いが続いたのでロック中（{new Date(info.lock!.locked_until * 1000).toLocaleTimeString("ja-JP")} まで）</p>}
-      <DeviceMethod info={info} mine={mine} />
-      <H>生体認証（指紋・顔）</H>
-      <Passkeys info={info} method={method} mine={mine} />
-      <H>パスワード</H>
-      <PasswordChange method={method} />
-      {memoKeys}
+      {locked && <p className="m-0 mx-5 mb-2 mt-4 text-[12px] text-orange-ink">間違いが続いたのでロック中（{new Date(info.lock!.locked_until * 1000).toLocaleTimeString("ja-JP")} まで）</p>}
+      <H>生体認証</H>
+      <p className="m-0 mx-5 mb-2 mt-1 text-[11.5px] text-mute">root 作業の承認（コマンド・接続・許可リスト）は VPS の root が確かめる。チェックしないものは、パスワードで通す</p>
+      <Biometrics info={info} method={method} mine={mine} />
+      <Passwords method={method} />
       <H>全部の端末</H>
       <ServerMethod info={info} method={method} />
       <p className="m-0 mx-5 mt-3 text-[11px] text-mute">

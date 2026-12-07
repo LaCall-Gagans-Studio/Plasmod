@@ -95,6 +95,21 @@ export function removeNativeKey(credId: string) {
 
 export const prfAvailable = () => typeof window !== "undefined" && !!window.PublicKeyCredential && !!navigator.credentials && window.isSecureContext;
 
+/** この端末で指紋・顔の開錠を登録できそうか（画面の案内用）。APK は Keystore、Web はブラウザが PRF に対応しているか。
+ *  ブラウザが答えないときは null（登録してみるまで分からない）。対応していてもパスキーの置き場所しだいで失敗することはある */
+export async function biometricUnlockSupport(): Promise<boolean | null> {
+  if (nativeBridge()) return nativeAvailable();
+  if (!prfAvailable()) return false;
+  const f = (window.PublicKeyCredential as unknown as { getClientCapabilities?: () => Promise<Record<string, boolean | undefined>> }).getClientCapabilities;
+  if (typeof f !== "function") return null;
+  try {
+    const caps = await f.call(window.PublicKeyCredential);
+    return typeof caps["extension:prf"] === "boolean" ? caps["extension:prf"] : null;
+  } catch {
+    return null;
+  }
+}
+
 type PrfExt = { prf?: { enabled?: boolean; results?: { first?: ArrayBuffer } } };
 const prfOf = (c: PublicKeyCredential) => (c.getClientExtensionResults() as PrfExt).prf;
 
