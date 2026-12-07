@@ -150,6 +150,33 @@ const BRIDGE_MAX = 500; // bridge の history は最新から最大500件しか�
 const HERMES_FIRST = 500;
 const TRANSCRIPT_MAX = 200_000;
 const OLDER_PAGE = 100;
+/** 最新の返事を探すときに読む件数（新しい方から。途中経過や知らせが続いても届く数） */
+const LAST_REPLY_SCAN = 30;
+/** 切り替えの一覧に出す1行目の長さの上限 */
+const FIRST_LINE_MAX = 140;
+
+/**
+ * 返事の1行目を、一覧に出せる素の文にする。空行・コードの囲みの中は飛ばし、
+ * 見出し・引用・箇条の印と、太字・コード・リンクの記号を外す
+ */
+export function firstLine(text: string): string {
+  let fence = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (/^(```|~~~)/.test(line)) {
+      fence = !fence;
+      continue;
+    }
+    if (fence || !line || /^([-*_]\s*){3,}$/.test(line) || /^\|?[\s:|-]+\|?$/.test(line)) continue;
+    const plain = line
+      .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)+/, "")
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/(\*\*|__|`)/g, "")
+      .trim();
+    if (plain) return plain.length > FIRST_LINE_MAX ? `${plain.slice(0, FIRST_LINE_MAX - 1)}…` : plain;
+  }
+  return "";
+}
 
 /** 途中経過の最後がこれより新しければ、まだ作業中とみなす（カンバンなどから始まったターン） */
 const STEPS_FRESH_MS = 10 * 60_000;
@@ -383,6 +410,8 @@ export interface AgentRuntime {
   view(agent: string, id: string): Promise<SessionView>;
   transcript(agent: string, id: string): Promise<string>;
   older(agent: string, id: string, before: string, offset?: number): Promise<OlderPage>;
+  /** いちばん新しい返事の本文（無ければ空）。切り替えの一覧に1行目を出す */
+  lastReply(agent: string, id: string): Promise<string>;
   /** body は空でない本文 */
   send(agent: string, id: string | null, body: string, files: { name: string; data: Uint8Array }[]): Promise<string>;
   stop?(agent: string, id: string): Promise<void>;
@@ -451,6 +480,11 @@ export class ClaudeCodeRuntime implements AgentRuntime {
         };
       });
       }
+
+  async lastReply(_agent: string, id: string): Promise<string> {
+    const { messages } = await this.chat(id);
+    return messages?.findLast((m) => m.author === "dev" && m.content.trim())?.content ?? "";
+  }
 
   async view(_agent: string, id: string): Promise<SessionView> {
       const [r, chat] = await Promise.all([this.bridge.request({ type: "pane", thread: id }), this.chat(id)]);
@@ -610,6 +644,14 @@ export class HermesRuntime implements AgentRuntime {
     const queued = this.queues.get(`${agent}:${id}`)?.map((b) => extractMedia(b).text);
     return { kind: "chat", messages, alive: true, working: !approval && (live?.status === "running" || (!live && busy)), error: live?.error, ...(cursor ? { cursor } : {}), ...(card ? { approval: { key: card.key, title: card.title, body: card.body } } : {}), ...(blocked ? { sendBlocked: blocked } : {}), ...(queued?.length ? { queued } : {}) };
     }
+
+  async lastReply(agent: string, id: string): Promise<string> {
+    // 返している途中なら、その途中の返事
+    const live = this.live.get(`${agent}:${id}`);
+    if (live?.status === "running" && live.text.trim()) return extractMedia(live.text).text;
+    const pg = await this.api(agent).page(id, { limit: LAST_REPLY_SCAN });
+    return pg.messages.findLast((m) => m.role === "assistant" && m.text.trim())?.text ?? "";
+  }
 
   async transcript(agent: string, id: string): Promise<string> {
     let lines: string[];
@@ -794,6 +836,10 @@ export class SessionService {
   /** 上にスクロールしたときの、前の会話。Claude Code は bridge の記録（最新の500件まで）、Hermes は100件ずつ */
   async older(agent: string, id: string, before: string, offset = 0) {
     return this.rt(agent).older(agent, id, before, offset);
+  }
+  /** いちばん新しい返事の1行目（切り替えの一覧に出す） */
+  async lastLine(agent: string, id: string) {
+    return firstLine(await this.rt(agent).lastReply(agent, id));
   }
 
   async send(agent: string, id: string | null, text: string, files: { name: string; data: Uint8Array }[] = []): Promise<string> {

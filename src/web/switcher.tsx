@@ -1,0 +1,261 @@
+// セッションの切り替え（右端の縦3点）。どの画面でも出しておく。
+// 1回押す: 1つ前に開いていたセッションへ戻る（Alt+Tab のように2つを行き来できる）
+// 長押し: 中央に直近5件を出す。指を離さずに行の上まで動かして離すと、そのセッションへ飛ぶ。行の外で離すとやめる
+import { useEffect, useRef, useState } from "react";
+import type { SessionInfo, Snapshot } from "../shared/types";
+import { cachedLastLine, cachedSessions, loadAllSessionsOnce, loadLastLine, recall, remember, sessionKey, useAgents } from "./session-data";
+import { haptic } from "./touch";
+import { ago, Avatar, profileOf } from "./ui";
+import { t } from "./i18n";
+
+/** 一覧に出す数 */
+export const SWITCH_COUNT = 5;
+/** 長押しと決める時間（ふつうの長押しより短め。ここは押すと動く場所なので待たせない） */
+const HOLD_MS = 300;
+/** これより動いたら「押した」ではない（長押しが決まる前） */
+const SLOP_PX = 10;
+/** 開いたセッションの順（新しいものが先）。端末に覚える */
+const TRAIL = "gh-session-trail";
+const TRAIL_MAX = 20;
+
+/** 今の画面が開いているセッション（agent:id）。新しいセッション・セッション以外の画面は null */
+export function sessionOfHash(hash: string): string | null {
+  const m = hash.match(/^#\/session\/([a-z0-9_-]+)\/(.+)$/);
+  if (!m) return null;
+  const id = decodeURIComponent(m[2]);
+  return id === "new" ? null : `${m[1]}:${id}`;
+}
+
+/** 開いたセッションを先頭に積む（同じものは前の位置から外す） */
+export function pushTrail(trail: string[], key: string, max = TRAIL_MAX): string[] {
+  return [key, ...trail.filter((k) => k !== key)].slice(0, max);
+}
+
+/** 1回押したときの行き先。セッションを開いているならその1つ前、ほかの画面なら最後に開いたセッション */
+export function previousOf(trail: string[], current: string | null): string | null {
+  return trail.find((k) => k !== current) ?? null;
+}
+
+/** 長押しで出す直近の数件。動作中・承認待ちを先に、あとは新しい順。今開いているものと cron の回は省く */
+export function recentSessions(list: SessionInfo[], current: string | null, n = SWITCH_COUNT): SessionInfo[] {
+  const busy = (s: SessionInfo) => (s.working || s.waiting ? 1 : 0);
+  return list
+    .filter((s) => !s.cron && sessionKey(s) !== current)
+    .sort((a, b) => busy(b) - busy(a) || b.last - a.last)
+    .slice(0, n);
+}
+
+function readTrail(): string[] {
+  try {
+    const v = JSON.parse(recall(TRAIL) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+const hrefOf = (key: string) => {
+  const i = key.indexOf(":");
+  return `#/session/${key.slice(0, i)}/${encodeURIComponent(key.slice(i + 1))}`;
+};
+
+/** 状態の点と言葉（セッション一覧と同じ: 承認待ち＝オレンジの点滅、作業中＝緑） */
+function status(s: SessionInfo): { text: string; dot: string } {
+  if (s.waiting) return { text: t("承認待ち"), dot: "gh-blink bg-orange" };
+  if (s.working) return { text: t("作業中"), dot: "bg-lime" };
+  return { text: ago(s.last), dot: "" };
+}
+
+export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: string }) {
+  const agents = useAgents();
+  const ids = agents.filter((a) => a.available).map((a) => a.id);
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const current = sessionOfHash(hash);
+  const currentRef = useRef(current);
+  currentRef.current = current;
+
+  // 開いたセッションを順に覚える
+  useEffect(() => {
+    if (current) remember(TRAIL, JSON.stringify(pushTrail(readTrail(), current)));
+  }, [current]);
+
+  const [open, setOpen] = useState(false);
+  const [items, setItems] = useState<SessionInfo[] | null>(null);
+  const [hot, setHot] = useState<string | null>(null);
+  const press = useRef<{ x: number; y: number; id: number; timer: ReturnType<typeof setTimeout> | null; held: boolean; moved: boolean } | null>(null);
+  const hotRef = useRef<string | null>(null);
+
+  const [lines, setLines] = useState<Record<string, string>>({});
+  /** 並べた数件だけ、最新の返事の1行目を読む（覚えている分は先に出す） */
+  const loadLines = (list: SessionInfo[]) => {
+    const known: Record<string, string> = {};
+    for (const s of list) {
+      const c = cachedLastLine(s);
+      if (c !== null) known[sessionKey(s)] = c;
+    }
+    setLines(known);
+    for (const s of list)
+      void loadLastLine(s)
+        .then((text) => setLines((m) => (m[sessionKey(s)] === text ? m : { ...m, [sessionKey(s)]: text })))
+        .catch(() => {});
+  };
+  const load = () => {
+    const now = idsRef.current;
+    const cached = cachedSessions(now);
+    const first = cached.length ? recentSessions(cached, currentRef.current) : null;
+    setItems(first);
+    if (first) loadLines(first);
+    void loadAllSessionsOnce(now).then((all) => {
+      const list = recentSessions(all, currentRef.current);
+      setItems(list);
+      loadLines(list);
+    });
+  };
+  const close = () => {
+    setOpen(false);
+    setHot(null);
+    hotRef.current = null;
+  };
+  const jump = (key: string) => {
+    close();
+    if (key !== currentRef.current) location.hash = hrefOf(key);
+  };
+  const back = () => {
+    const prev = previousOf(readTrail(), currentRef.current);
+    haptic("tap");
+    if (prev) location.hash = hrefOf(prev);
+    // まだ1つも開いていなければ、セッションの画面（最後のエージェント）へ
+    else if (!location.hash.startsWith("#/session")) location.hash = "#/session";
+  };
+  const pick = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-switch]");
+    const key = el?.dataset.switch ?? null;
+    if (key !== hotRef.current) {
+      hotRef.current = key;
+      setHot(key);
+      if (key) haptic("tap");
+    }
+  };
+
+  // Escape で閉じる（PC）
+  useEffect(() => {
+    if (!open) return;
+    const on = (e: KeyboardEvent) => e.key === "Escape" && close();
+    addEventListener("keydown", on);
+    return () => removeEventListener("keydown", on);
+  }, [open]);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label={t("セッションを切り替える（押す: 1つ前へ・長押し: 直近の一覧）")}
+        className="pl-switch gh-nocallout fixed right-[3px] top-1/2 z-40 flex h-14 w-6 -translate-y-1/2 touch-none select-none items-center justify-center"
+        onContextMenu={(e) => e.preventDefault()}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          // 指が3点の外へ出ても、離すまでここで受け取る
+          try {
+            e.currentTarget.setPointerCapture(e.pointerId);
+          } catch {
+            /* 取れない環境では、3点の上での動きだけを見る */
+          }
+          const p = { x: e.clientX, y: e.clientY, id: e.pointerId, timer: null as ReturnType<typeof setTimeout> | null, held: false, moved: false };
+          p.timer = setTimeout(() => {
+            p.held = true;
+            haptic("tap");
+            load();
+            setOpen(true);
+          }, HOLD_MS);
+          press.current = p;
+        }}
+        onPointerMove={(e) => {
+          const p = press.current;
+          if (!p || p.id !== e.pointerId) return;
+          if (p.held) return pick(e.clientX, e.clientY);
+          if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP_PX) {
+            // 長押しが決まる前に動いた: 押したことにしない
+            p.moved = true;
+            if (p.timer) clearTimeout(p.timer);
+          }
+        }}
+        onPointerUp={(e) => {
+          const p = press.current;
+          press.current = null;
+          if (!p || p.id !== e.pointerId) return;
+          if (p.timer) clearTimeout(p.timer);
+          if (p.held) {
+            pick(e.clientX, e.clientY);
+            const key = hotRef.current;
+            if (key) jump(key);
+            else close();
+          } else if (!p.moved) back();
+        }}
+        onPointerCancel={() => {
+          const p = press.current;
+          press.current = null;
+          if (p?.timer) clearTimeout(p.timer);
+          close();
+        }}
+      >
+        <span aria-hidden className="flex flex-col gap-[3px] rounded-pill bg-paper/60 px-[5px] py-[6px] opacity-70">
+          <i className="block size-[3px] rounded-full bg-mute" />
+          <i className="block size-[3px] rounded-full bg-mute" />
+          <i className="block size-[3px] rounded-full bg-mute" />
+        </span>
+      </button>
+      {open && (
+        <div className="pl-switch-veil fixed inset-0 z-[45] flex items-center justify-center bg-black/55 px-5" onClick={close} role="dialog" aria-label={t("直近のセッション")}>
+          <div className="w-full max-w-[400px]">
+            <div className="mb-2.5 px-1 text-center text-[11.5px] font-medium text-white/80">{t("指を動かして離すと切り替え")}</div>
+            {items === null ? (
+              <div className="pl-switch-card rounded-2xl px-4 py-6 text-center text-[13px] text-mute">{t("読み込み中…")}</div>
+            ) : items.length === 0 ? (
+              <div className="pl-switch-card rounded-2xl px-4 py-6 text-center text-[13px] text-mute">{t("ほかのセッションがない")}</div>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {items.map((s, i) => {
+                  const key = sessionKey(s);
+                  const who = profileOf(snap?.agents ?? [], s.agent);
+                  const st = status(s);
+                  const line = lines[key];
+                  const on = hot === key;
+                  return (
+                    <li key={key} className="pl-switch-in" style={{ animationDelay: `${i * 28}ms` }}>
+                      <button
+                        type="button"
+                        data-switch={key}
+                        data-hot={on || undefined}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          jump(key);
+                        }}
+                        className="pl-switch-card flex min-h-[78px] w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left"
+                        style={on ? { boxShadow: `0 0 0 2px ${who.color}, 0 14px 34px -10px rgb(0 0 0 / 0.55)` } : undefined}
+                      >
+                        <Avatar p={who} size={46} />
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{s.title || t("新しいセッション")}</span>
+                            <span className="flex flex-none items-center gap-1.5 text-[11px] text-mute">
+                              {st.dot && <span className={`size-1.5 rounded-full ${st.dot}`} />}
+                              {st.text}
+                            </span>
+                          </span>
+                          <span className={`mt-1 block truncate text-[12.5px] leading-snug ${line ? "text-ink-2" : "text-mute"}`}>
+                            {line === undefined ? "…" : line || t("まだ返事がない")}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

@@ -91,6 +91,40 @@ const visible = (list: SessionInfo[], hideCron: boolean) => (hideCron ? list.fil
 const sessionsCache = new Map<string, SessionInfo[]>();
 const viewCache = new Map<string, SessionView>();
 
+/** 覚えている一覧を、エージェントをまたいで1本にする（まだ読んでいないエージェントの分は無い） */
+export function cachedSessions(agents: string[]): SessionInfo[] {
+  return agents.flatMap((id) => sessionsCache.get(id) ?? []);
+}
+
+/** エージェントすべての一覧を1回だけ読み直す（読めなかった分は覚えている一覧を使う）。cron の回は省く */
+export async function loadAllSessionsOnce(agents: string[]): Promise<SessionInfo[]> {
+  const got = await Promise.all(
+    agents.map((id) =>
+      getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
+        .then((b) => (sessionsCache.set(id, b.sessions), b.sessions))
+        .catch(() => sessionsCache.get(id) ?? []),
+    ),
+  );
+  return got.flat().filter((s) => !s.cron);
+}
+
+/** 最新の返事の1行目。セッションの最後の動き（last）が同じあいだは読み直さない */
+const lastLineCache = new Map<string, { last: number; text: string }>();
+
+export function cachedLastLine(s: SessionInfo): string | null {
+  const hit = lastLineCache.get(`${s.agent}:${s.id}`);
+  return hit && hit.last === s.last ? hit.text : hit?.text ?? null;
+}
+
+export async function loadLastLine(s: SessionInfo): Promise<string> {
+  const key = `${s.agent}:${s.id}`;
+  const hit = lastLineCache.get(key);
+  if (hit && hit.last === s.last) return hit.text;
+  const b = await getJson<{ text: string }>(`/api/sessions/${s.agent}/${encodeURIComponent(s.id)}/last`);
+  lastLineCache.set(key, { last: s.last, text: b.text });
+  return b.text;
+}
+
 export function useSessions(agent: string | null, refreshKey = 0) {
   const [sessions, setSessions] = useState<SessionInfo[] | null>(() => (agent ? sessionsCache.get(agent) ?? null : null));
   const [error, setError] = useState<string | null>(null);
