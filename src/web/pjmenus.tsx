@@ -50,7 +50,7 @@ function useCloseKeys(open: boolean, close: () => void) {
 }
 
 // ---- メモ ----
-type MemoOpen = { m: Pick<MemoSummary, "id" | "title" | "project" | "archived" | "pinned" | "headerImage">; onChanged?: () => void };
+type MemoOpen = { m: Pick<MemoSummary, "id" | "title" | "project" | "archived" | "pinned" | "headerImage"> & { secret?: boolean }; onChanged?: () => void };
 const memoMenu = menuStore<MemoOpen>();
 export const openMemoMenu = memoMenu.open;
 
@@ -102,6 +102,31 @@ export function MemoMenu() {
       setBusy(false);
     }
   };
+  const duplicate = async () => {
+    setBusy(true);
+    try {
+      // 端末に残っている変更を先に送ってから、サーバーの最新を写す
+      await memoSync.run();
+      if (memoSync.status.offline) throw new Error("複製は、つながっているときにできる");
+      const src = await json<Memo>(await fetch(`/api/memos/${m.id}`));
+      if (src.secret) throw new Error("秘密のメモは複製できない");
+      const next = await json<Memo>(
+        await fetch("/api/memos", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ title: `${src.title} のコピー`, body: src.body, project: src.project, tags: src.tags, headerImage: src.headerImage, parentId: src.parentId }),
+        }),
+      );
+      await memoSync.adopt(next);
+      toast("複製した");
+      o.onChanged?.();
+      memoMenu.close();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
   const remove = async () => {
     setBusy(true);
     try {
@@ -132,7 +157,7 @@ export function MemoMenu() {
         {confirm ? (
           <ConfirmDelete text="このメモを削除します。履歴も消え、元に戻せません。子のメモは残り、このメモの親の下に移ります。" busy={busy} onCancel={() => setConfirm(false)} onConfirm={() => void remove()} />
         ) : (
-        <Tiles>
+        <Tiles cols={3}>
           <TileLink icon="open" label="開く" href={`#/memo/${m.id}`} />
           {ref && !m.archived && <TileButton icon="pin" label={m.pinned ? "ピン留めを外す" : "ピン留め"} on={!!m.pinned} disabled={busy} onClick={() => void pin()} />}
           {ref && !m.archived && <TileLink icon="plus" label="子のメモ" href={`#/memo/new?${child}`} />}
@@ -149,6 +174,7 @@ export function MemoMenu() {
               }}
             />
           )}
+          {ref && !m.secret && <TileButton icon="copy" label="複製" disabled={busy} onClick={() => void duplicate()} />}
           {ref && <TileButton icon={m.archived ? "undo" : "archive"} label={m.archived ? "戻す" : "アーカイブ"} disabled={busy} onClick={() => void archive()} />}
         </Tiles>
         )}

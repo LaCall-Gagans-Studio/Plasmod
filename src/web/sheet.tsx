@@ -84,15 +84,16 @@ export function SheetCard({ children, className = "" }: { children: ReactNode; c
 const TILE = "flex min-h-[68px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-2xl bg-chip/70 px-1 py-2 text-[11.5px] font-medium text-ink no-underline active:scale-[.97] transition-transform disabled:opacity-40";
 
 /** 大きなボタンの列 */
-export function Tiles({ children }: { children: ReactNode }) {
-  return <div className="flex gap-1.5 p-2.5">{children}</div>;
+export function Tiles({ children, cols }: { children: ReactNode; cols?: 3 }) {
+  // cols=3: ボタンが多いときは3列で折り返す（1列に並べると文字が枠に入らない）
+  return <div className={cols === 3 ? "grid grid-cols-3 gap-1.5 p-2.5" : "flex gap-1.5 p-2.5"}>{children}</div>;
 }
 
 export function TileButton({ icon, label, on, disabled, onClick }: { icon: keyof typeof PATHS; label: string; on?: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <button disabled={disabled} onClick={onClick} className={`${TILE} ${on ? "bg-lime-soft text-lime-ink" : ""}`}>
       <Glyph name={icon} />
-      <span className="truncate">{label}</span>
+      <span className="line-clamp-2 max-w-full break-keep text-center leading-tight">{label}</span>
     </button>
   );
 }
@@ -101,7 +102,7 @@ export function TileLink({ icon, label, href }: { icon: keyof typeof PATHS; labe
   return (
     <a href={href} className={TILE}>
       <Glyph name={icon} />
-      <span className="truncate">{label}</span>
+      <span className="line-clamp-2 max-w-full break-keep text-center leading-tight">{label}</span>
     </a>
   );
 }
