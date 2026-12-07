@@ -498,3 +498,8 @@ button:not(:disabled):active {
 @media (prefers-reduced-motion: reduce) {
   .kbd-fold { transition: none; }
 }
+
+/* 右端の縦3点（セッションの切り替え）は、キーボードが開いている間は隠す（打っている文字に重ねない） */
+html[data-kbd] .pl-switch {
+  display: none;
+}

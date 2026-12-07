@@ -1,0 +1,52 @@
+import { describe, expect, test } from "bun:test";
+import type { SessionInfo } from "../src/shared/types";
+import { previousOf, pushTrail, recentSessions, sessionOfHash } from "../src/web/switcher";
+
+const s = (agent: string, id: string, last: number, extra: Partial<SessionInfo> = {}): SessionInfo => ({ agent, id, title: id, last, alive: true, working: false, ...extra });
+
+describe("セッションの切り替え（右端の縦3点）", () => {
+  test("画面の URL から今のセッションを読む。新しいセッションとほかの画面は無し", () => {
+    expect(sessionOfHash("#/session/default/abc")).toBe("default:abc");
+    expect(sessionOfHash("#/session/reki/20261207_1%3A2")).toBe("reki:20261207_1:2");
+    expect(sessionOfHash("#/session/default/new")).toBeNull();
+    expect(sessionOfHash("#/memos")).toBeNull();
+    expect(sessionOfHash("#/session")).toBeNull();
+  });
+
+  test("開いた順を先頭に積み、同じものは前から外す。上限で切る", () => {
+    expect(pushTrail([], "a:1")).toEqual(["a:1"]);
+    expect(pushTrail(["b:1", "a:1"], "a:1")).toEqual(["a:1", "b:1"]);
+    expect(pushTrail(["b", "c", "d"], "a", 3)).toEqual(["a", "b", "c"]);
+  });
+
+  test("1回押すと、セッションの中では1つ前へ。ほかの画面では最後に開いたセッションへ", () => {
+    const trail = ["a:1", "b:2", "c:3"];
+    expect(previousOf(trail, "a:1")).toBe("b:2");
+    expect(previousOf(trail, null)).toBe("a:1");
+    expect(previousOf(["a:1"], "a:1")).toBeNull();
+    expect(previousOf([], null)).toBeNull();
+    // 行って戻ると、2つを行き来する
+    let t = pushTrail(pushTrail([], "a:1"), "b:2");
+    const back = previousOf(t, "b:2");
+    expect(back).toBe("a:1");
+    t = pushTrail(t, back as string);
+    expect(previousOf(t, "a:1")).toBe("b:2");
+  });
+
+  test("直近の一覧: 作業中・承認待ちが先、あとは新しい順。今のものと cron は省き、5件まで", () => {
+    const list = [
+      s("a", "old", 1),
+      s("a", "cur", 100),
+      s("b", "cron", 99, { cron: true }),
+      s("b", "new", 90),
+      s("c", "busy", 10, { working: true }),
+      s("c", "wait", 5, { waiting: true }),
+      s("a", "m1", 50),
+      s("a", "m2", 40),
+      s("a", "m3", 30),
+    ];
+    const got = recentSessions(list, "a:cur").map((x) => x.id);
+    expect(got).toEqual(["busy", "wait", "new", "m1", "m2"]);
+    expect(recentSessions(list, null, 2).map((x) => x.id)).toEqual(["busy", "wait"]);
+  });
+});
