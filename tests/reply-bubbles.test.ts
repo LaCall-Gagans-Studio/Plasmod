@@ -1,0 +1,109 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createApp } from "../src/server/app";
+import { config } from "../src/server/config";
+import { Hub } from "../src/server/hub";
+import { FixtureSource } from "../src/server/kanban";
+import { Notifier } from "../src/server/notify";
+import { NotifyFeed } from "../src/server/notify-feed";
+import { Store } from "../src/server/store";
+import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, sessionOfHash, swipeOutcome, dragOffset } from "../src/web/reply-bubbles";
+
+const ev = (agent: string, session: string, text = "終わりました", at = 1) => ({ agent, session, text, at });
+
+describe("返事バブルの本文", () => {
+  test("Markdown の印・コードの囲み・空行を外し、2行ぶんを1行にまとめる", () => {
+    expect(previewOf("## 結果\n\n- **完了**しました\n```\nrm -rf /\n```\n[PR](https://x.y/1) を見て")).toBe("結果 完了しました PR を見て");
+  });
+  test("長いものは切って … を付ける・空は空", () => {
+    expect(previewOf("あ".repeat(300))).toHaveLength(120);
+    expect(previewOf("あ".repeat(300)).endsWith("…")).toBe(true);
+    expect(previewOf("  \n```\nx\n```\n")).toBe("");
+  });
+});
+
+describe("返事バブルの積み方", () => {
+  beforeEach(() => resetBubbles());
+
+  test("最新が先頭。同じセッションは1枚に差し替わって先頭へ", () => {
+    pushReply(ev("reki", "a", "一つ目"), "#/");
+    pushReply(ev("mica", "b", "二つ目"), "#/");
+    expect(currentBubbles().map((b) => b.key)).toEqual(["mica:b", "reki:a"]);
+    pushReply(ev("reki", "a", "続き"), "#/");
+    expect(currentBubbles().map((b) => [b.key, b.text])).toEqual([["reki:a", "続き"], ["mica:b", "二つ目"]]);
+  });
+
+  test("いま開いているセッションの返事・本文が空の返事は積まない", () => {
+    expect(pushReply(ev("reki", "a b"), "#/session/reki/a%20b")).toBeNull();
+    expect(pushReply(ev("reki", "a"), "#/session/reki/other")).not.toBeNull();
+    expect(pushReply(ev("mica", "z", "```\n```"), "#/")).toBeNull();
+    expect(currentBubbles()).toHaveLength(1);
+  });
+
+  test("上限を超えた古いものは捨てる。流す・セッションを開いたら消える", () => {
+    for (let i = 0; i < BUBBLE_MAX + 3; i++) pushReply(ev("reki", `s${i}`), "#/");
+    expect(currentBubbles()).toHaveLength(BUBBLE_MAX);
+    expect(currentBubbles()[0].session).toBe(`s${BUBBLE_MAX + 2}`);
+    dismissBubble(`reki:s${BUBBLE_MAX + 2}`);
+    dismissSession("reki", `s${BUBBLE_MAX + 1}`);
+    expect(currentBubbles()).toHaveLength(BUBBLE_MAX - 2);
+    dismissAllBubbles();
+    expect(currentBubbles()).toHaveLength(0);
+  });
+
+  test("開き先と hash の読み", () => {
+    expect(hrefOf({ agent: "reki", session: "a/b" })).toBe("#/session/reki/a%2Fb");
+    expect(sessionOfHash("#/session/reki/a%2Fb")).toEqual({ agent: "reki", id: "a/b" });
+    expect(sessionOfHash("#/memos")).toBeNull();
+  });
+});
+
+describe("スワイプの判定", () => {
+  test("遠くまで、または短くても勢いがあれば流す。動かなければ開く。中途半端なら戻る", () => {
+    expect(swipeOutcome(120, 4, 400)).toBe("dismiss");
+    expect(swipeOutcome(50, 2, 60)).toBe("dismiss");
+    expect(swipeOutcome(50, 2, 900)).toBe("back");
+    expect(swipeOutcome(2, 2, 120)).toBe("open");
+    expect(swipeOutcome(2, 2, 2000)).toBe("back");
+    expect(swipeOutcome(-80, 0, 100)).toBe("back");
+  });
+  test("左へは引っぱるほど重い", () => {
+    expect(dragOffset(100)).toBe(100);
+    expect(dragOffset(-100)).toBeGreaterThan(-30);
+    expect(dragOffset(-400)).toBeGreaterThan(-50);
+  });
+});
+
+describe("返事の知らせ（サーバー）", () => {
+  test("Notifier.reply は agent と session を持つ", () => {
+    const store = new Store(":memory:");
+    const feed = new NotifyFeed(store.db);
+    new Notifier(config, store, feed).reply("reki", "s/1", "了解");
+    const [e] = feed.since(0);
+    expect(e).toMatchObject({ kind: "reply", agent: "reki", session: "s/1" });
+  });
+
+  test("/api/stream に reply イベントが流れる", async () => {
+    const store = new Store(":memory:");
+    const feed = new NotifyFeed(store.db);
+    const cfg = { ...config, devNoAuth: true };
+    const app = createApp(cfg, new Hub(cfg, new FixtureSource(config.fixturePath), store, null, null), store, ".", { feed });
+    const ac = new AbortController();
+    const res = await app.request("/api/stream", { signal: ac.signal });
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    let got = "";
+    const read = async (until: RegExp) => {
+      while (!until.test(got)) {
+        const r = await Promise.race([reader.read(), new Promise<never>((_, rej) => setTimeout(() => rej(new Error("時間切れ: " + got.slice(0, 200))), 3000))]);
+        if (r.done) break;
+        got += dec.decode(r.value);
+      }
+    };
+    await read(/event: snapshot/);
+    new Notifier(config, store, feed).reply("reki", "s1", "できました");
+    await read(/event: reply/);
+    ac.abort();
+    expect(got).toContain("event: reply");
+    expect(got).toContain(JSON.stringify({ agent: "reki", session: "s1", text: "できました", at: JSON.parse(got.split("event: reply\ndata: ")[1].split("\n")[0]).at }));
+  });
+});

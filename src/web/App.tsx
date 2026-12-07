@@ -9,6 +9,7 @@ import { HeldBar } from "./HeldBar";
 import { Home } from "./Home";
 import { OpenLastSession, SessionPage } from "./Session";
 import { Toaster } from "./touch";
+import { ReplyBubbles } from "./ReplyBubbles";
 import { AmoebaLoader } from "./loading";
 import { useAbout } from "./identity";
 import { SessionSwitcher } from "./switcher";
@@ -119,6 +120,7 @@ function Routes() {
     <>
       <Page hash={hash} snap={snap} online={online} />
       {!hash.startsWith("#/share/") && <SessionSwitcher snap={snap} hash={hash} />}
+      {!hash.startsWith("#/share/") && <ReplyBubbles snap={snap} hash={hash} />}
     </>
   );
 }
