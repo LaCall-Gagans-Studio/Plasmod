@@ -1,9 +1,6 @@
 // 聞き続ける音声入力（v2.0 C）。止めるまで続ける。認識が切れたらつなぎ直す。
 // APK は Android の音声認識（SpeechBridge）、ブラウザは Web Speech API。
-import { NOT_ALLOWED, remoteDictation } from "./recorder-dictation";
-import { DEVICE_ENGINE, speechEngine } from "./speech-engine";
-
-export { NOT_ALLOWED };
+export const NOT_ALLOWED = "マイクが許可されていない";
 export type DictationState = "off" | "listening" | "retrying";
 
 export interface DictationEvents {
@@ -46,17 +43,22 @@ const win = () => window as unknown as {
   webkitSpeechRecognition?: WebCtor;
 };
 
-const deviceAvailable = (): boolean => {
+/** 以前の「音声入力のエンジン」の選択（外部 API は取り除いた）。端末に残っていれば消す */
+export function forgetSpeechEngine() {
+  try {
+    localStorage.removeItem("gh-speech-engine");
+  } catch {
+    /* 消せない端末はそのまま（もう読まない） */
+  }
+}
+if (typeof localStorage !== "undefined") forgetSpeechEngine();
+
+/** この端末で音声入力が使えるか */
+export function dictationAvailable(): boolean {
+  if (typeof window === "undefined") return false;
   const w = win();
   if (w.HermesSpeechNative) return w.HermesSpeechNative.available();
   return !!(w.SpeechRecognition ?? w.webkitSpeechRecognition);
-};
-
-/** いま選んでいるエンジンで音声入力が使えるか（サーバー経由は、録音できる端末なら出す） */
-export function dictationAvailable(): boolean {
-  if (typeof window === "undefined") return false;
-  if (speechEngine() !== DEVICE_ENGINE) return !!navigator.mediaDevices?.getUserMedia;
-  return deviceAvailable();
 }
 
 function nativeDictation(n: NativeSpeech, ev: DictationEvents): Dictation {
@@ -137,15 +139,16 @@ function createDeviceDictation(ev: DictationEvents): Dictation | null {
   return Ctor ? webDictation(Ctor, ev) : null;
 }
 
-/** 始めるたびに、そのときの設定（設定→一般→音声入力）のエンジンを使う。切り替えはマイクを押し直せば効く */
+/** 端末標準の音声認識を使う（初めて始めるときに作る） */
 export function createDictation(ev: DictationEvents): Dictation {
-  const made = new Map<string, Dictation | null>();
+  let made = false;
   let active: Dictation | null = null;
   return {
     start() {
-      const id = speechEngine();
-      if (!made.has(id)) made.set(id, id === DEVICE_ENGINE ? createDeviceDictation(ev) : remoteDictation(id, ev));
-      active = made.get(id) ?? null;
+      if (!made) {
+        active = createDeviceDictation(ev);
+        made = true;
+      }
       if (!active) {
         ev.onError?.("この端末では音声入力が使えない");
         ev.onState?.("off");

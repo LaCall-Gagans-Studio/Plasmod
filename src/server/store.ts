@@ -85,6 +85,10 @@ export class Store {
     if (!(this.db.query("PRAGMA table_info(session_marks)").all() as { name: string }[]).some((c) => c.name === "rename")) this.db.exec("ALTER TABLE session_marks ADD COLUMN rename TEXT");
     const cols = (this.db.query("PRAGMA table_info(notifications)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("token_used_at")) this.db.exec("ALTER TABLE notifications ADD COLUMN token_used_at INTEGER");
+    // 取り除いた音声認識 API（Aqua Voice / Typeless）の、画面から保存されたキー（speech_key_<id>）。秘密なので残さない
+    if (this.db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'app_settings'").get()) {
+      this.db.exec("DELETE FROM app_settings WHERE key LIKE 'speech\\_key\\_%' ESCAPE '\\'");
+    }
   }
 
   recordDecision(d: { key: string; choice: string; text?: string; cardCreatedAt: number; via: string; ok: boolean; error?: string }) {

@@ -92,12 +92,9 @@ class Base(unittest.TestCase):
         self.engine.wait_idle()
         return call(self.rs, {"op": "status", "id": rid})
 
-    def test_verify_owner_checks_only(self):
-        self.assertTrue(call(self.as_, {"op": "verify_owner", "password": PW, "by": "owner", "purpose": "speech-key"})["ok"])
-        self.assertEqual(call(self.as_, {"op": "verify_owner", "password": "wrong", "by": "owner"})["code"], "bad_password")
-        self.assertEqual(call(self.as_, {"op": "verify_owner", "by": "owner"})["code"], "bad_password_input")
-        self.assertEqual(call(self.rs, {"op": "verify_owner", "password": PW})["code"], "bad_op")
-        self.assertEqual([x for x in call(self.as_, {"op": "list"})["requests"]], [])
+    def test_verify_owner_is_gone(self):
+        # 音声入力の API キーのためだけにあった本人確認の口は取り除いた
+        self.assertEqual(call(self.as_, {"op": "verify_owner", "password": PW, "by": "owner", "purpose": "speech-key"})["code"], "bad_op")
 
     def test_owner_command_runs_with_password_only_from_app_socket(self):
         r = call(self.as_, {"op": "run", "command": "echo はい\nid -u", "password": PW, "by": "owner"})
