@@ -34,9 +34,9 @@ function PwInput({ value, onChange, label, autoFocus }: { value: string; onChang
 
 const WARN = (
   <ul className="m-0 flex list-disc flex-col gap-1 pl-4 text-[12px] text-ink-2">
-    <li>暗号化されるのは本文だけです。題・ヘッダー画像・タグ・プロジェクト・日時は、そのまま見えます。そこに秘密を書かないでください</li>
+    <li>暗号化されるのは本文だけです。題・ヘッダー画像・タグ・プロジェクト・日時は、そのまま見えます。そこに知られたくないことを書かないでください</li>
     <li>メモパスワードと回復コードの両方を失うと、本文は誰にも戻せません（サーバーにも鍵はありません）</li>
-    <li>秘密のメモは、AI（エージェント）にも本文を読ませません。検索は、この端末で開いているあいだだけ使えます</li>
+    <li>E2EE & Lock のメモは、AI（エージェント）にも本文を読ませません。検索は、この端末で開いているあいだだけ使えます</li>
   </ul>
 );
 
@@ -78,7 +78,7 @@ export function SetupSheet({ onDone, onClose }: { onDone: () => void; onClose: (
   };
   if (code) return <Sheet title="回復コード"><RecoveryCode code={code} onDone={onDone} /></Sheet>;
   return (
-    <Sheet title="秘密のメモを使う準備" onClose={onClose}>
+    <Sheet title="E2EE & Lock を使う準備" onClose={onClose}>
       {WARN}
       <p className="m-0 text-[12.5px] text-ink-2">メモパスワードを決めてください（{PASSWORD_MIN} 文字以上。root 承認のパスワードとは別のものにしてください）。</p>
       <PwInput value={pw} onChange={setPw} label="メモパスワード" autoFocus />
@@ -119,7 +119,7 @@ export function UnlockPanel({ onUnlocked }: { onUnlocked: () => void }) {
     }
   };
   return (
-    <div className="mt-6 flex flex-col gap-3 rounded-xl border border-line px-4 py-4 text-[13px]" role="group" aria-label="秘密のメモを開く">
+    <div className="mt-6 flex flex-col gap-3 rounded-xl border border-line px-4 py-4 text-[13px]" role="group" aria-label="E2EE & Lock のメモを開く">
       <div className="text-[14px] font-bold">🔒 このメモは暗号化されています</div>
       {ring === undefined && <p className="m-0 text-mute">読み込み中…</p>}
       {ring === null && !err && <p className="m-0 text-mute">メモの鍵がまだ設定されていません</p>}
@@ -173,7 +173,7 @@ export function KeySettings() {
   return (
     <>
       {ring === undefined && <p className="m-0 text-mute">読み込み中…</p>}
-      {ring === null && !err && <p className="m-0 text-[13px] text-mute">まだ設定していません。メモの「E2EE & Lock」から始められます</p>}
+      {ring === null && !err && <p className="m-0 text-[13px] text-mute">まだ設定していません。メモの右上のメニュー（…）の「E2EE & Lock をかける」から始められます</p>}
       {ring && (
         <>
           <p className="m-0 text-[12.5px] text-ink-2">変えるときは、いまのメモパスワードを入れてください。</p>

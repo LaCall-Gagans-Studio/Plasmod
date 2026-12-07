@@ -80,7 +80,7 @@ export async function createNativeKey(): Promise<PrfResult> {
   if (!made.alias) throw new Error(made.error ?? "鍵を作れなかった");
   const secret = rand(32);
   try {
-    const blob = await nativeCall((id) => n.memoSeal(id, made.alias!, bytesToB64(secret), "秘密のメモを指紋・顔で開けるようにする"));
+    const blob = await nativeCall((id) => n.memoSeal(id, made.alias!, bytesToB64(secret), "E2EE & Lock のメモを指紋・顔で開けるようにする"));
     return { credId: made.alias, salt: blob, secret };
   } catch (e) {
     n.memoRemove(made.alias);
@@ -138,7 +138,7 @@ export async function getPrfSecret(credId: string, salt: Uint8Array): Promise<Ui
   if (isNativeCred(credId)) {
     const n = nativeMemo();
     if (!n) throw new PrfUnsupported("この端末では使えない");
-    return nativeCall((id) => n.memoOpen(id, credId, bytesToB64(salt), "秘密のメモを開く"));
+    return nativeCall((id) => n.memoOpen(id, credId, bytesToB64(salt), "E2EE & Lock のメモを開く"));
   }
   if (!prfAvailable()) throw new PrfUnsupported("この環境ではパスキーを使えない");
   const got = (await navigator.credentials.get({
