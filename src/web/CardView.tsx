@@ -9,6 +9,7 @@ import { TaskBadges, refsIn } from "./badges";
 import { MicButton } from "./speech";
 import { UploadBar, upload } from "./upload";
 import { Avatar, Icon, ago, profileOf } from "./ui";
+import { SendTo } from "./SendTo";
 import { CopyRef, toast, useLongPress } from "./touch";
 import { AmoebaLoader } from "./loading";
 import { ownerName } from "./identity";
@@ -177,6 +178,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [sent, setSent] = useState<string | null>(null);
+  const [pulse, setPulse] = useState(0);
   /** 添付を送っている間の進み具合 */
   const [uploading, setUploading] = useState<{ files: File[]; ratio: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -342,6 +344,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
       setSent(files.length ? `コメントと添付 ${files.length} 件を送った（カードは残っている）` : "コメントを送った（カードは残っている）");
       setText("");
       setFiles([]);
+      setPulse((n) => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -452,6 +455,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
             )}
             {/* コメント: 改行できる欄。書くほど縦に伸びる（長くなったら中で送る）。⌘/Ctrl+Enter で送る */}
             <div className="flex flex-col rounded-[22px] border border-line-2 focus-within:border-ink">
+              {canComment && <SendTo p={p} pulse={pulse} size={28} className="px-4 pt-2.5" />}
               <label className="flex min-w-0">
                 <span className="sr-only">コメント</span>
                 <textarea

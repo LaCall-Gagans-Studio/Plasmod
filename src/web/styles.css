@@ -536,3 +536,59 @@ html[data-kbd] .pl-switch {
   .pl-switch-card { transition: none; }
   .pl-switch-in { animation: none; }
 }
+
+/* プロファイルのアイコン: 待っている間の息づかい（ゆっくり膨らむ）と、受け取ったときのうなずき。周期は人ごとにずらす（ui.tsx の aliveTiming） */
+@keyframes gh-breathe-av {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-1.5%) scale(1.035);
+  }
+}
+@keyframes gh-nod {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  35% {
+    transform: translateY(8%) scale(0.94);
+  }
+  65% {
+    transform: translateY(-3%) scale(1.06);
+  }
+}
+/* 送ったメッセージが、宛先のアイコンへ飛んでいく */
+@keyframes gh-fly {
+  0% {
+    opacity: 0;
+    transform: translateX(46px) scale(1);
+  }
+  15% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0) scale(0.3);
+  }
+}
+.gh-breathe-av {
+  animation: gh-breathe-av ease-in-out infinite;
+}
+.gh-nod {
+  animation: gh-nod 620ms ease-out 1;
+}
+.gh-fly {
+  animation: gh-fly 560ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .gh-breathe-av,
+  .gh-nod,
+  .gh-fly {
+    animation: none;
+  }
+}

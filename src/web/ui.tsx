@@ -25,7 +25,18 @@ export function profileOf(agents: AgentProfile[], id: string): AgentProfile {
   return agents.find((a) => a.id === id) ?? { id, name: id, initial: id.slice(0, 1).toUpperCase(), color: "var(--color-unknown)" };
 }
 
-export function Avatar({ p, size = 34, ring }: { p: AgentProfile; size?: number; ring?: string }) {
+/** 息づかいの周期と開始のずれ（id から決める。人ごとにテンポが違い、並べても揃わない） */
+export function aliveTiming(id: string): { duration: number; delay: number } {
+  let h = 0;
+  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return { duration: 4200 + (h % 2400), delay: -((h >>> 8) % 4000) };
+}
+
+/**
+ * プロファイルのアイコン。大きめ（40px〜）で自分以外なら、待っている間ゆっくり息をする。
+ * nod が変わるたびに、うなずく（メッセージを受け取ったとき）。動きを減らす設定では止まる
+ */
+export function Avatar({ p, size = 34, ring, alive, nod }: { p: AgentProfile; size?: number; ring?: string; alive?: boolean; nod?: number }) {
   const inner = p.avatar ? (
     <img src={p.avatar} alt={p.name} className="block size-full rounded-full object-cover" draggable={false} />
   ) : (
@@ -36,10 +47,20 @@ export function Avatar({ p, size = 34, ring }: { p: AgentProfile; size?: number;
       {p.initial}
     </span>
   );
-  if (!ring) return <span className="block flex-none" style={{ width: size, height: size }}>{inner}</span>;
+  const breathing = alive ?? (size >= 40 && p.id !== "me");
+  const t = aliveTiming(p.id);
+  const body = (
+    <span
+      className={`block size-full ${breathing ? "gh-breathe-av" : ""}`}
+      style={breathing ? { animationDuration: `${t.duration}ms`, animationDelay: `${t.delay}ms` } : undefined}
+    >
+      {nod ? <span key={nod} className="gh-nod block size-full">{inner}</span> : inner}
+    </span>
+  );
+  if (!ring) return <span className="block flex-none" style={{ width: size, height: size }}>{body}</span>;
   return (
     <span className="block flex-none rounded-full p-[3px]" style={{ width: size, height: size, border: `3px solid ${ring}` }}>
-      {inner}
+      {body}
     </span>
   );
 }
