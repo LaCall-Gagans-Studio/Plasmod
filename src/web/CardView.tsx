@@ -1,7 +1,7 @@
 import { IconButton } from "./sheet";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { ing } from "./dots";
-import type { Card, CardOption, Snapshot, SnoozeKind } from "../shared/types";
+import type { AgentProfile, Card, CardOption, Snapshot, SnoozeKind } from "../shared/types";
 import { act, ActFailed, hideCard, markSeen, refreshSnapshot, unhideCard } from "./api";
 import { submit } from "./outbox";
 import { useAgents } from "./session-data";
@@ -101,54 +101,17 @@ export function talkText(card: Card, note: string): string {
 }
 
 /**
- * 「〇〇と話す」: ほかの選択肢と同じ形のボタン。左の顔を押すと話す相手が順に切り替わる
- * （既定の AI → カードを出したエージェント → ほか）。ボタンを押すと、カードの中身を最初のメッセージにしてチャットを始める（カードは残る）
+ * 話し相手の並び: このカードの担当（コメントが届く相手）→ 既定の AI（任せたいときもここから頼み、振り分けてもらう）
+ * → カードを渡した先 → ほかのエージェント。同じ名前は1つにまとめる
  */
-function TalkOption({ snap, card, note, disabled }: { snap: Snapshot; card: Card; note: string; disabled: boolean }) {
-  const agents = useAgents().filter((a) => a.available);
-  // 既定の AI（default）を先頭に。任せたいときもここから頼み、既定の AI が振り分ける
-  const first = ["default", card.agent, card.delegate].filter((x): x is string => !!x && x !== "me");
-  const rank = (id: string) => {
-    const i = first.findIndex((f) => profileOf(snap.agents, f).name === profileOf(snap.agents, id).name);
-    return i < 0 ? 9 : i;
-  };
-  const sorted = agents.slice().sort((a, b) => rank(a.id) - rank(b.id));
-  const [i, setI] = useState(0);
-  const [busy, setBusy] = useState(false);
-  if (!sorted.length) return null;
-  const agent = sorted[i % sorted.length];
-  const p = profileOf(snap.agents, agent.id);
-  const start = () => {
-    setBusy(true);
-    // 送信中の吹き出しを見せながら新しいセッションの画面へ。番号が付いたら、その画面に置き換える
-    const sent = submit(agent.id, null, talkText(card, note), []);
-    location.hash = `#/session/${agent.id}/new`;
-    void sent.then((sid) => sid && location.replace(`#/session/${agent.id}/${encodeURIComponent(sid)}`));
-  };
-  return (
-    <div className="flex min-h-[52px] items-stretch gap-2">
-      <button
-        onClick={() => setI((x) => (x + 1) % sorted.length)}
-        disabled={disabled || busy || sorted.length < 2}
-        aria-label={`話す相手を切り替える（いまは${p.name}）`}
-        title={sorted.length > 1 ? "押すと話す相手が切り替わる" : undefined}
-        className="relative flex size-[52px] flex-none items-center justify-center rounded-full border border-line-2 disabled:cursor-default"
-      >
-        <Avatar p={p} size={40} />
-        {sorted.length > 1 && (
-          <span className="absolute -bottom-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full border border-line-2 bg-panel text-[10px] text-ink-2" aria-hidden="true">⇄</span>
-        )}
-      </button>
-      <button
-        onClick={start}
-        disabled={disabled || busy}
-        className="flex min-w-0 flex-1 flex-col items-center justify-center rounded-pill border border-line-2 py-1.5 text-[15px] font-bold text-ink disabled:opacity-50"
-      >
-        {busy ? ing("始めています…") : `${p.name}と話す`}
-        <span className="text-[11px] font-normal opacity-70">相談・任せたいときはここから（カードは残る）</span>
-      </button>
-    </div>
-  );
+export function talkTargets(snapAgents: AgentProfile[], available: { id: string }[], card: Card): AgentProfile[] {
+  const ids = [card.agent, "default", card.delegate, ...available.map((a) => a.id)].filter((x): x is string => !!x && x !== "me");
+  const out: AgentProfile[] = [];
+  for (const id of ids) {
+    const p = profileOf(snapAgents, id);
+    if (!out.some((o) => o.id === p.id || o.name === p.name)) out.push(p);
+  }
+  return out;
 }
 
 const SNOOZES: { id: SnoozeKind; label: string }[] = [
@@ -179,6 +142,9 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   const [files, setFiles] = useState<File[]>([]);
   const [sent, setSent] = useState<string | null>(null);
   const [pulse, setPulse] = useState(0);
+  /** 話す相手（コメント欄の顔を押すと切り替わる）。0 はこのカードの担当 */
+  const [who, setWho] = useState(0);
+  const available = useAgents().filter((a) => a.available);
   /** 添付を送っている間の進み具合 */
   const [uploading, setUploading] = useState<{ files: File[]; ratio: number } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -353,6 +319,15 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
     }
   };
 
+  /** 選んだ相手との相談を始める（カードの中身が最初のメッセージ。カードは残る）。添付も一緒に渡す */
+  const startTalk = (agentId: string) => {
+    if (!card) return;
+    setBusy(true);
+    const sentTalk = submit(agentId, null, talkText(card, text), files);
+    location.hash = `#/session/${agentId}/new`;
+    void sentTalk.then((sid) => sid && location.replace(`#/session/${agentId}/${encodeURIComponent(sid)}`));
+  };
+
   if (!snap) {
     return <AmoebaLoader />;
   }
@@ -367,6 +342,10 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   }
 
   const p = profileOf(snap!.agents, card.agent);
+  const targets = talkTargets(snap!.agents, available, card);
+  const to = targets[who % Math.max(targets.length, 1)] ?? p;
+  /** コメントが届くのは、このカードの担当だけ。ほかの相手とは「話す」で相談を始める */
+  const toOwner = to.id === p.id;
   /** 添付はカンバンのカードにだけ付けられる */
   const canAttach = !!card.taskId;
   const canComment = !!(card.taskId || card.appTaskId || card.recordTaskId);
@@ -455,7 +434,15 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
             )}
             {/* コメント: 改行できる欄。書くほど縦に伸びる（長くなったら中で送る）。⌘/Ctrl+Enter で送る */}
             <div className="flex flex-col rounded-[22px] border border-line-2 focus-within:border-ink">
-              {canComment && <SendTo p={p} pulse={pulse} size={28} className="px-4 pt-2.5" />}
+              <SendTo
+                p={to}
+                pulse={toOwner ? pulse : 0}
+                size={44}
+                className="px-3 pt-3"
+                onSwitch={targets.length > 1 ? () => setWho((x) => (x + 1) % targets.length) : undefined}
+                disabled={busy}
+                hint={toOwner && canComment ? "矢印はコメントだけ。「話す」で相談を始める" : "「話す」で、この件の相談を始める"}
+              />
               <label className="flex min-w-0">
                 <span className="sr-only">コメント</span>
                 <textarea
@@ -483,7 +470,16 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                 <MicButton onText={(t) => setText((x) => x + t)} />
                 <span className="flex-1" />
                 {text.includes("\n") && <span className="pr-1 text-[11px] tabular-nums text-mute">{text.split("\n").length} 行</span>}
-                {canComment && (
+                <button
+                  onClick={() => startTalk(to.id)}
+                  disabled={busy}
+                  aria-label={`${to.name}と話す（カードは残る）`}
+                  title="この件の相談を始める（カードは残る）"
+                  className="flex h-10 flex-none items-center rounded-pill border border-line-2 px-4 text-[13.5px] font-bold text-ink disabled:opacity-50"
+                >
+                  {busy ? ing("始めています…") : `${to.name}と話す`}
+                </button>
+                {canComment && toOwner && (
                   <button
                     onClick={() => void sendComment()}
                     disabled={busy || (!text.trim() && !files.length)}
@@ -515,7 +511,6 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                 {o.hint && <span className="text-[11px] font-normal opacity-70">{o.hint}</span>}
               </button>
             ))}
-            <TalkOption snap={snap!} card={card} note={text} disabled={busy} />
             {/* 控えめな選択肢（あとで・不要）は、つなげて1本のボタンにする */}
             {quiet.length > 0 && (
               <div className="flex min-h-[52px] overflow-hidden rounded-pill border border-line">
