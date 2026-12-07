@@ -955,6 +955,17 @@ export interface AppNotice {
   priority: number;
   path: string;
   actions: { label: string; option?: string; path?: string }[];
+  /** kind が reply のとき、返事をしたエージェントとセッション（画面の返事バブルが、開いているセッションかを見分ける） */
+  agent?: string;
+  session?: string;
+}
+
+/** 画面（/api/stream の reply イベント）に流す、エージェントの返事 */
+export interface ReplyEvent {
+  agent: string;
+  session: string;
+  text: string;
+  at: number;
 }
 export type NoticeEvent = AppNotice | { id: number; at: number; type: "clear"; key: string };
 
