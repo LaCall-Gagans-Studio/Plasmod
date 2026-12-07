@@ -7,6 +7,7 @@ import { RichText } from "./markdown";
 import { Composer } from "./Composer";
 import { UploadBar, upload } from "./upload";
 import { Avatar, COL, Icon, ago, profileOf } from "./ui";
+import { SendTo, isAgentTarget } from "./SendTo";
 import { Skeleton } from "./loading";
 
 export const KANBAN_STATUS: Record<string, { label: string; cls: string }> = {
@@ -107,6 +108,7 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
   const [d, setD] = useState<TaskDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [pulse, setPulse] = useState(0);
   const [sendError, setSendError] = useState<string | null>(null);
   /** 添付を送っている間の進み具合（送り終わったら null） */
   const [uploading, setUploading] = useState<{ files: File[]; ratio: number } | null>(null);
@@ -152,6 +154,7 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
       }
       if (!b.ok) throw new Error(b.error ?? `HTTP ${status}`);
       if (b.detail) setD(b.detail);
+      setPulse((n) => n + 1);
       // 新しいカードを開く（戻ると元のカード）
       if (asFollowUp && b.id) location.hash = `#/task/${encodeURIComponent(b.id)}`;
     } catch (e) {
@@ -261,12 +264,17 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
               {d!.comments.length === 0 && <div className="text-[12.5px] text-mute">まだコメントはない</div>}
               {d!.comments.map((c, i) => {
                 const p = who(c.author);
+                const to = isAgentTarget(t.assignee) ? who(t.assignee) : null;
                 const mine = c.author === "owner";
                 return (
                   <div key={i} className={`flex gap-2 ${mine ? "flex-row-reverse" : ""}`}>
                     {p && <Avatar p={p} size={26} />}
                     <div className={`flex min-w-0 max-w-[85%] flex-col gap-0.5 rounded-xl px-3 py-2 text-[13px] leading-6 ${mine ? "bg-ink text-paper" : "border border-line bg-panel"}`}>
-                      <span className={`text-[10.5px] ${mine ? "opacity-70" : "text-mute"}`}>{p?.name ?? c.author} · {ago(sec(c.created_at))}</span>
+                      <span className={`flex items-center gap-1 text-[10.5px] ${mine ? "opacity-70" : "text-mute"}`}>
+                        {p?.name ?? c.author}
+                        {mine && to && <><span aria-hidden="true">→</span><Avatar p={to} size={14} alive={false} />{to.name}</>}
+                        {" "}· {ago(sec(c.created_at))}
+                      </span>
                       <div className="break-words"><RichText text={c.body} /></div>
                     </div>
                   </div>
@@ -325,6 +333,7 @@ export function TaskView({ snap, id }: { snap: Snapshot | null; id: string }) {
               </span>
             </label>
           )}
+          {assignee && isAgentTarget(t.assignee) && (!canFollowUp || followUp) && <SendTo p={assignee} pulse={pulse} size={28} className="mb-1.5 px-1" />}
           <Composer
             placeholder={sending ? "送っている…" : asFollowUp ? "追加の指示を書く…" : "コメントを書く…"}
             busy={sending}
