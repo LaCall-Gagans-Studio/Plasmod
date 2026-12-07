@@ -1,6 +1,20 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionInfo } from "../src/shared/types";
 import { previousOf, pushTrail, recentSessions, sessionOfHash } from "../src/web/switcher";
+import { firstLine } from "../src/server/sessions";
+
+describe("返事の1行目", () => {
+  test("空行・コードの囲み・区切り線を飛ばし、Markdown の印を外す", () => {
+    expect(firstLine("\n\n# 見出し\n本文")).toBe("見出し");
+    expect(firstLine("```ts\nconst a = 1;\n```\n作りました！")).toBe("作りました！");
+    expect(firstLine("---\n> **PR** を出しました")).toBe("PR を出しました");
+    expect(firstLine("- [x] [#151](https://example.com) をマージ")).toBe("#151 をマージ");
+    expect(firstLine("1. `bun test` が通った")).toBe("bun test が通った");
+    expect(firstLine("| a | b |\n|---|---|")).toBe("| a | b |");
+    expect(firstLine("")).toBe("");
+    expect(firstLine("あ".repeat(200))).toHaveLength(140);
+  });
+});
 
 const s = (agent: string, id: string, last: number, extra: Partial<SessionInfo> = {}): SessionInfo => ({ agent, id, title: id, last, alive: true, working: false, ...extra });
 

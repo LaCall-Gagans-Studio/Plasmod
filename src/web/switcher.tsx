@@ -3,9 +3,9 @@
 // 長押し: 中央に直近5件を出す。指を離さずに行の上まで動かして離すと、そのセッションへ飛ぶ。行の外で離すとやめる
 import { useEffect, useRef, useState } from "react";
 import type { SessionInfo, Snapshot } from "../shared/types";
-import { cachedSessions, loadAllSessionsOnce, recall, remember, sessionKey, useAgents } from "./session-data";
+import { cachedLastLine, cachedSessions, loadAllSessionsOnce, loadLastLine, recall, remember, sessionKey, useAgents } from "./session-data";
 import { haptic } from "./touch";
-import { ago, profileOf } from "./ui";
+import { ago, Avatar, profileOf } from "./ui";
 import { t } from "./i18n";
 
 /** 一覧に出す数 */
@@ -86,11 +86,31 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
   const press = useRef<{ x: number; y: number; id: number; timer: ReturnType<typeof setTimeout> | null; held: boolean; moved: boolean } | null>(null);
   const hotRef = useRef<string | null>(null);
 
+  const [lines, setLines] = useState<Record<string, string>>({});
+  /** 並べた数件だけ、最新の返事の1行目を読む（覚えている分は先に出す） */
+  const loadLines = (list: SessionInfo[]) => {
+    const known: Record<string, string> = {};
+    for (const s of list) {
+      const c = cachedLastLine(s);
+      if (c !== null) known[sessionKey(s)] = c;
+    }
+    setLines(known);
+    for (const s of list)
+      void loadLastLine(s)
+        .then((text) => setLines((m) => (m[sessionKey(s)] === text ? m : { ...m, [sessionKey(s)]: text })))
+        .catch(() => {});
+  };
   const load = () => {
     const now = idsRef.current;
     const cached = cachedSessions(now);
-    setItems(cached.length ? recentSessions(cached, currentRef.current) : null);
-    void loadAllSessionsOnce(now).then((all) => setItems(recentSessions(all, currentRef.current)));
+    const first = cached.length ? recentSessions(cached, currentRef.current) : null;
+    setItems(first);
+    if (first) loadLines(first);
+    void loadAllSessionsOnce(now).then((all) => {
+      const list = recentSessions(all, currentRef.current);
+      setItems(list);
+      loadLines(list);
+    });
   };
   const close = () => {
     setOpen(false);
@@ -186,39 +206,46 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
         </span>
       </button>
       {open && (
-        <div className="fixed inset-0 z-[45] flex items-center justify-center bg-black/30 px-6" onClick={close} role="dialog" aria-label={t("直近のセッション")}>
-          <div className="w-full max-w-[360px] overflow-hidden rounded-2xl border border-line-2 bg-paper shadow-2xl">
-            <div className="border-b border-line px-4 py-2 text-[11.5px] text-mute">{t("指を動かして離すと切り替え")}</div>
+        <div className="pl-switch-veil fixed inset-0 z-[45] flex items-center justify-center bg-black/55 px-5" onClick={close} role="dialog" aria-label={t("直近のセッション")}>
+          <div className="w-full max-w-[400px]">
+            <div className="mb-2.5 px-1 text-center text-[11.5px] font-medium text-white/80">{t("指を動かして離すと切り替え")}</div>
             {items === null ? (
-              <div className="px-4 py-6 text-center text-[13px] text-mute">{t("読み込み中…")}</div>
+              <div className="pl-switch-card rounded-2xl px-4 py-6 text-center text-[13px] text-mute">{t("読み込み中…")}</div>
             ) : items.length === 0 ? (
-              <div className="px-4 py-6 text-center text-[13px] text-mute">{t("ほかのセッションがない")}</div>
+              <div className="pl-switch-card rounded-2xl px-4 py-6 text-center text-[13px] text-mute">{t("ほかのセッションがない")}</div>
             ) : (
-              <ul>
-                {items.map((s) => {
+              <ul className="flex flex-col gap-3">
+                {items.map((s, i) => {
                   const key = sessionKey(s);
                   const who = profileOf(snap?.agents ?? [], s.agent);
                   const st = status(s);
+                  const line = lines[key];
+                  const on = hot === key;
                   return (
-                    <li key={key}>
+                    <li key={key} className="pl-switch-in" style={{ animationDelay: `${i * 28}ms` }}>
                       <button
                         type="button"
                         data-switch={key}
+                        data-hot={on || undefined}
                         onClick={(e) => {
                           e.stopPropagation();
                           jump(key);
                         }}
-                        className={`flex min-h-14 w-full items-center gap-3 border-b border-line px-4 py-2 text-left last:border-b-0 ${hot === key ? "bg-ink/10" : ""}`}
-                        style={hot === key ? { boxShadow: `inset 4px 0 0 0 ${who.color}` } : undefined}
+                        className="pl-switch-card flex min-h-[78px] w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left"
+                        style={on ? { boxShadow: `0 0 0 2px ${who.color}, 0 14px 34px -10px rgb(0 0 0 / 0.55)` } : undefined}
                       >
-                        <span className="size-2.5 flex-none rounded-full" style={{ background: who.color }} />
+                        <Avatar p={who} size={46} />
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-semibold text-ink">{s.title || t("新しいセッション")}</span>
-                          <span className="block truncate text-[11.5px] text-mute">{who.name}</span>
-                        </span>
-                        <span className="flex flex-none items-center gap-1.5 text-[11.5px] text-mute">
-                          {st.dot && <span className={`size-1.5 rounded-full ${st.dot}`} />}
-                          {st.text}
+                          <span className="flex items-baseline gap-2">
+                            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold text-ink">{s.title || t("新しいセッション")}</span>
+                            <span className="flex flex-none items-center gap-1.5 text-[11px] text-mute">
+                              {st.dot && <span className={`size-1.5 rounded-full ${st.dot}`} />}
+                              {st.text}
+                            </span>
+                          </span>
+                          <span className={`mt-1 block truncate text-[12.5px] leading-snug ${line ? "text-ink-2" : "text-mute"}`}>
+                            {line === undefined ? "…" : line || t("まだ返事がない")}
+                          </span>
                         </span>
                       </button>
                     </li>

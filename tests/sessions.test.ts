@@ -169,6 +169,18 @@ describe("Hermes の API サーバー", () => {
     expect(done.kind === "chat" && [done.working, done.messages.map((m) => m.role)]).toEqual([false, ["user", "steps", "assistant"]]);
   });
 
+  test("切り替えの一覧に出す、最新の返事の1行目（後ろの発言・途中経過は飛ばす。返事が無ければ空）", async () => {
+    messages.lr = [
+      { role: "user", content: "調べて" },
+      { role: "assistant", content: "## 結果\n\n**宿**は3件ありました。\n- A\n- B" },
+      { role: "user", content: "ありがとう" },
+    ];
+    messages.lr0 = [{ role: "user", content: "まだ" }];
+    const svc = new SessionService(null, new Map([["default", api()]]));
+    expect(await svc.lastLine("default", "lr")).toBe("結果");
+    expect(await svc.lastLine("default", "lr0")).toBe("");
+  });
+
   test("toolLabel: 引数の取り方・MCP・引数を出さない道具", () => {
     expect(toolLabel("terminal", { command: "ls -la\nrm x" })).toBe("実行中: ls -la");
     expect(toolLabel("read_file", '{"path": "/home/hermes/notes/plan.md"}')).toBe("読み込み中: plan.md");
