@@ -7,7 +7,7 @@ import { submit } from "./outbox";
 import { useAgents } from "./session-data";
 import { TaskBadges, refsIn } from "./badges";
 import { MicButton } from "./speech";
-import { UploadBar, upload } from "./upload";
+import { UploadBar } from "./upload";
 import { Avatar, Icon, ago, profileOf } from "./ui";
 import { SendTo } from "./SendTo";
 import { CopyRef, toast, useLongPress } from "./touch";
@@ -140,8 +140,6 @@ function QuietOption({ o, first, busy, onChoose, onLong }: { o: CardOption; firs
 export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: string }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
-  const [sent, setSent] = useState<string | null>(null);
-  const [pulse, setPulse] = useState(0);
   /** 話す相手（コメント欄の顔を押すと切り替わる）。0 はこのカードの担当 */
   const [who, setWho] = useState(0);
   const available = useAgents().filter((a) => a.available);
@@ -171,7 +169,6 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   useEffect(() => {
     setText("");
     setFiles([]);
-    setSent(null);
     setError(null);
     setDone(null);
     setStale(false);
@@ -294,31 +291,6 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
     setFiles((x) => [...x, ...picked].slice(0, 10));
   };
 
-  /** コメント（と添付）だけ送る。カードはそのまま残る。タスクの記録に残り、カンバンのカードならそちらにも */
-  const sendComment = async () => {
-    if (!text.trim() && !files.length) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const fd = new FormData();
-      fd.append("text", text.trim());
-      for (const f of files) fd.append("files", f);
-      const sending = files;
-      if (sending.length) setUploading({ files: sending, ratio: 0 });
-      const u = await upload(`/api/cards/${encodeURIComponent(cardKey)}/comment`, fd, (ratio) => setUploading({ files: sending, ratio }));
-      if (!u.ok || !u.json.ok) throw new Error(String(u.json.error ?? `HTTP ${u.status}`));
-      setSent(files.length ? `コメントと添付 ${files.length} 件を送った（カードは残っている）` : "コメントを送った（カードは残っている）");
-      setText("");
-      setFiles([]);
-      setPulse((n) => n + 1);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
-      setUploading(null);
-    }
-  };
-
   /** 選んだ相手との相談を始める（カードの中身が最初のメッセージ。カードは残る）。添付も一緒に渡す */
   const startTalk = (agentId: string) => {
     if (!card) return;
@@ -344,11 +316,8 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   const p = profileOf(snap!.agents, card.agent);
   const targets = talkTargets(snap!.agents, available, card);
   const to = targets[who % Math.max(targets.length, 1)] ?? p;
-  /** コメントが届くのは、このカードの担当だけ。ほかの相手とは「話す」で相談を始める */
-  const toOwner = to.id === p.id;
   /** 添付はカンバンのカードにだけ付けられる */
   const canAttach = !!card.taskId;
-  const canComment = !!(card.taskId || card.appTaskId || card.recordTaskId);
   const main = card.options.filter((o) => o.tone !== "quiet");
   const quiet = card.options.filter((o) => o.tone === "quiet");
   return (
@@ -418,7 +387,6 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
       {/* 広い画面: 返事と選択肢は右の列（本文を読みながら選べる） */}
       <div className="flex flex-col gap-2.5 p-4 pb-[max(env(safe-area-inset-bottom),18px)] lg:self-start lg:pt-4">
         {error && <div className="rounded-xl bg-orange/10 px-3 py-2 text-sm text-orange-ink" role="alert">{error}</div>}
-        {sent && !done && <div className="rounded-xl bg-lime-soft px-3 py-2 text-sm text-lime-ink" role="status">{sent}</div>}
         {uploading && <div className="px-2"><UploadBar ratio={uploading.ratio} files={uploading.files} /></div>}
         {!done && (
           <div className="flex flex-col gap-1.5">
@@ -436,12 +404,11 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
             <div className="flex flex-col rounded-[22px] border border-line-2 focus-within:border-ink">
               <SendTo
                 p={to}
-                pulse={toOwner ? pulse : 0}
                 size={44}
                 className="px-3 pt-3"
                 onSwitch={targets.length > 1 ? () => setWho((x) => (x + 1) % targets.length) : undefined}
                 disabled={busy}
-                hint={toOwner && canComment ? "矢印はコメントだけ。「話す」で相談を始める" : "「話す」で、この件の相談を始める"}
+                hint="矢印で話し始める。コメントを書けば、一緒に伝わる"
               />
               <label className="flex min-w-0">
                 <span className="sr-only">コメント</span>
@@ -451,9 +418,9 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                   rows={1}
                   onChange={(e) => setText(e.target.value)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && canComment) {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && !busy) {
                       e.preventDefault();
-                      void sendComment();
+                      startTalk(to.id);
                     }
                   }}
                   placeholder="コメントを書く…（改行できます）"
@@ -474,22 +441,11 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                   onClick={() => startTalk(to.id)}
                   disabled={busy}
                   aria-label={`${to.name}と話す（カードは残る）`}
-                  title="この件の相談を始める（カードは残る）"
-                  className="flex h-10 flex-none items-center rounded-pill border border-line-2 px-4 text-[13.5px] font-bold text-ink disabled:opacity-50"
+                  title={`${to.name}と話す（⌘/Ctrl+Enter）。書いたコメントがあれば、一緒に伝わる`}
+                  className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:opacity-50"
                 >
-                  {busy ? ing("始めています…") : `${to.name}と話す`}
+                  <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                 </button>
-                {canComment && toOwner && (
-                  <button
-                    onClick={() => void sendComment()}
-                    disabled={busy || (!text.trim() && !files.length)}
-                    aria-label="コメントだけ送る（カードは残る）"
-                    title="コメントだけ送る（⌘/Ctrl+Enter）"
-                    className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:opacity-30"
-                  >
-                    <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
-                  </button>
-                )}
               </div>
             </div>
           </div>
