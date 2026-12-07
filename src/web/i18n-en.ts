@@ -111,4 +111,8 @@ export const EN: Record<string, string> = {
   自動: "Auto",
   白: "Light",
   黒: "Dark",
+  "セッションを切り替える（押す: 1つ前へ・長押し: 直近の一覧）": "Switch sessions (tap: previous, hold: recent list)",
+  直近のセッション: "Recent sessions",
+  指を動かして離すと切り替え: "Slide and release to switch",
+  ほかのセッションがない: "No other sessions",
 };

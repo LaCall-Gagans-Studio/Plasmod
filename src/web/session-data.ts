@@ -91,6 +91,23 @@ const visible = (list: SessionInfo[], hideCron: boolean) => (hideCron ? list.fil
 const sessionsCache = new Map<string, SessionInfo[]>();
 const viewCache = new Map<string, SessionView>();
 
+/** 覚えている一覧を、エージェントをまたいで1本にする（まだ読んでいないエージェントの分は無い） */
+export function cachedSessions(agents: string[]): SessionInfo[] {
+  return agents.flatMap((id) => sessionsCache.get(id) ?? []);
+}
+
+/** エージェントすべての一覧を1回だけ読み直す（読めなかった分は覚えている一覧を使う）。cron の回は省く */
+export async function loadAllSessionsOnce(agents: string[]): Promise<SessionInfo[]> {
+  const got = await Promise.all(
+    agents.map((id) =>
+      getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
+        .then((b) => (sessionsCache.set(id, b.sessions), b.sessions))
+        .catch(() => sessionsCache.get(id) ?? []),
+    ),
+  );
+  return got.flat().filter((s) => !s.cron);
+}
+
 export function useSessions(agent: string | null, refreshKey = 0) {
   const [sessions, setSessions] = useState<SessionInfo[] | null>(() => (agent ? sessionsCache.get(agent) ?? null : null));
   const [error, setError] = useState<string | null>(null);

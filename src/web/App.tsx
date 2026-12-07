@@ -11,6 +11,8 @@ import { OpenLastSession, SessionPage } from "./Session";
 import { Toaster } from "./touch";
 import { AmoebaLoader } from "./loading";
 import { useAbout } from "./identity";
+import { SessionSwitcher } from "./switcher";
+import type { Snapshot } from "../shared/types";
 
 // メモはエディタ（CodeMirror）が大きいので、開いたときに読み込む
 // ホームに要らない画面は、最初の読み込みから外す（起動のスクリプトを軽くする）。表示のあと手すきに先読みする
@@ -112,6 +114,16 @@ function Routes() {
   const hash = useHash();
   const { snap, online } = useSnapshot();
   if (useAbout().setupDone === false) return <Welcome />;
+  // 右端の縦3点（セッションの切り替え）は、どの画面にも出す
+  return (
+    <>
+      <Page hash={hash} snap={snap} online={online} />
+      {!hash.startsWith("#/share/") && <SessionSwitcher snap={snap} hash={hash} />}
+    </>
+  );
+}
+
+function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; online: boolean }) {
   if (hash.startsWith("#/card/")) return <CardView snap={snap} cardKey={decodeURIComponent(hash.slice("#/card/".length))} />;
   if (hash === "#/watching" || hash === "#/dev") return <Watching snap={snap} />;
   const task = hash.match(/^#\/task\/([A-Za-z0-9_-]{1,64})$/);
