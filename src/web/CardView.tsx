@@ -14,7 +14,7 @@ import { AmoebaLoader } from "./loading";
 import { ownerName } from "./identity";
 
 const TONE: Record<CardOption["tone"], string> = {
-  primary: "bg-lime text-on-lime border-transparent",
+  primary: "bg-approve text-on-approve border-transparent",
   default: "border-line-2 text-ink",
   quiet: "border-line text-mute",
   danger: "border-red-line text-red-ink",

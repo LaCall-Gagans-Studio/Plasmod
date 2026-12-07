@@ -46,6 +46,9 @@
   --color-paper: #ffffff;
   /* アクセントの塗り（bg-lime）の上の文字。旧版はライムに黒、新版は青に白 */
   --color-on-lime: #17171a;
+  /* 承認・許可・決定の塗り。見た目（Moss / Cobalt）や白黒に関わらず、アメーバと同じネオンの黄に黒文字 */
+  --color-approve: #fcee0a;
+  --color-on-approve: #0d0d0f;
   /* 横長のボタン・絞り込み（旧版はまるいピル、新版は角の小さい四角） */
   --radius-pill: 9999px;
   /* 小さな見出し（新版は大文字・字間広め・青） */

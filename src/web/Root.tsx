@@ -337,7 +337,7 @@ function RootDetail({ id }: { id: string }) {
                 <label className="text-[13px] font-bold" htmlFor="rootpw">{method === "passkey" ? `${biometricLabel()}で` : "パスワードを入れて"}承認すると、上の内容がそのまま root で実行されます</label>
                 <SecretInput id="rootpw" value={pw} onChange={setPw} className="rounded-lg border border-line-2 bg-ground px-3 py-2 text-[15px]" />
                 <div className="flex gap-2">
-                  <button type="submit" disabled={busy || !ready(pw)} className="flex-1 rounded-lg bg-ink px-3 py-2.5 text-sm font-bold text-paper disabled:opacity-40">承認して実行</button>
+                  <button type="submit" disabled={busy || !ready(pw)} className="flex-1 rounded-lg bg-approve px-3 py-2.5 text-sm font-bold text-on-approve disabled:opacity-40">承認して実行</button>
                   <button type="button" onClick={() => void reject()} disabled={busy} className="rounded-lg border border-line-2 px-4 py-2.5 text-sm">却下</button>
                 </div>
               </form>
