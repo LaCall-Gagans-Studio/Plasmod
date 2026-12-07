@@ -13,7 +13,7 @@ import { isNewLook } from "./theme";
 const slideMs = (s: ReportSlide) => (isHands(s) ? 12000 : s.kind === "digest" || s.kind === "watch" || s.kind === "routine" ? 9000 : 5000);
 /** 中身を押して使う枚。左右の押す場所は置かない（下の ‹ › でも動ける）。自動で進むのは、触っていない間だけ */
 const isHands = (s: ReportSlide | undefined) => s?.kind === "tasks" || s?.kind === "mine" || s?.kind === "memos" || s?.kind === "habits";
-const BG = ["#C8F25A", "#FF8A3D", "#8FB8FF", "#F3F1EC"];
+const BG = ["#FCEE0A", "#FF8A3D", "#8FB8FF", "#F3F1EC"];
 /** 新版: 白×青の淡い地（文字は濃紺のまま読める） */
 const BG_NEW = ["#DCE7FF", "#FFFFFF", "#C7D8FF", "#EEF3FB"];
 
