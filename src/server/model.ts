@@ -12,7 +12,7 @@ import { tzOffsetMs } from "../shared/time";
 const LATER: CardOption = { id: "later", label: "あとで", tone: "quiet", hint: "BackLog のまま、しばらく伏せる" };
 const DISMISS: CardOption = { id: "dismiss", label: "不要", tone: "quiet", hint: "→ Done（不要）。誰にも頼まない" };
 const MINE: CardOption = { id: "mine", label: "自分でやる", tone: "default", hint: "→ Todo。自分のタスクに残す" };
-const DONE: CardOption = { id: "ok", label: "完了", tone: "default", hint: "→ Done。見たので閉じる" };
+const DONE: CardOption = { id: "ok", label: "完了", tone: "muted", hint: "→ Done。見たので閉じる" };
 // カンバンのカード（止まった・レビュー・仕分け）でも、どの種類にも「自分でやる」「不要」を出す。カンバンのカードはアーカイブする
 const MINE_KANBAN: CardOption = { id: "mine", label: "自分でやる", tone: "default", hint: "→ Todo。カンバンのカードは片付ける" };
 const DISMISS_KANBAN: CardOption = { id: "dismiss", label: "不要", tone: "quiet", hint: "→ Done（不要）。カンバンも片付け" };
@@ -26,14 +26,14 @@ export const OPTIONS = {
     DISMISS_KANBAN,
   ],
   review: [
-    { id: "complete", label: "完了", tone: "primary", hint: "→ Done。カンバンのカードも完了にする" },
+    { id: "complete", label: "完了", tone: "muted", hint: "→ Done。カンバンのカードも完了にする" },
     { id: "changes", label: "やり直し", tone: "default", needsText: true, hint: "→ AI-Driven。書いた内容でやり直してもらう" },
     MINE_KANBAN,
     LATER,
     DISMISS_KANBAN,
   ],
   note: [
-    { id: "done", label: "完了", tone: "primary", hint: "→ Done。メモを閉じる" },
+    { id: "done", label: "完了", tone: "muted", hint: "→ Done。メモを閉じる" },
     MINE,
     LATER,
   ],

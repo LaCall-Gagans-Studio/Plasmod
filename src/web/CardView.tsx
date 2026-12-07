@@ -17,6 +17,7 @@ import { ownerName } from "./identity";
 const TONE: Record<CardOption["tone"], string> = {
   primary: "bg-approve text-on-approve border-transparent",
   default: "border-line-2 text-ink",
+  muted: "border-transparent bg-chip text-ink-2",
   quiet: "border-line text-mute",
   danger: "border-red-line text-red-ink",
 };
@@ -444,7 +445,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                   disabled={busy}
                   aria-label={`${to.name}と話す（カードは残る）`}
                   title={`${to.name}と話す（⌘/Ctrl+Enter）。書いたコメントがあれば、一緒に伝わる`}
-                  className="flex size-10 flex-none items-center justify-center rounded-full bg-ink text-paper disabled:opacity-50"
+                  className="flex size-10 flex-none items-center justify-center rounded-full bg-approve text-on-approve disabled:opacity-50"
                 >
                   <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
                 </button>
