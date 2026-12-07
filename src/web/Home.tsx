@@ -119,7 +119,7 @@ export function Home({ snap, online }: { snap: Snapshot | null; online: boolean 
           {/* 右端は薄くして、カードが続いていることを見せる（右上の小さなマスで切れて見えないように） */}
           <div className="flex min-w-0 flex-1 gap-3.5 overflow-x-auto pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-28px),transparent)] [scrollbar-width:none]" role="list" aria-label="BackLog のカード">
             <a href="#/report" className="flex w-[68px] flex-none flex-col items-center gap-1.5" role="listitem">
-              <span className="flex size-16 items-center justify-center rounded-full border-[3px] border-ring-lime p-[3px]">
+              <span className="flex size-16 items-center justify-center rounded-full border-[3px] border-approve p-[3px]">
                 <span className="flex size-full items-center justify-center rounded-full bg-ink text-paper"><Icon name="insights" size={26} /></span>
               </span>
               <span className="text-[11px]">レポート</span>
