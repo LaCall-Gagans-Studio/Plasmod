@@ -455,3 +455,26 @@ export const CHAT_PICK = "gh-chat-pick";
 /** 「全員」で選ぶセッションは、エージェントが違っても id が被らないよう agent 付きで覚える */
 export const sessionKey = (s: { agent: string; id: string }) => `${s.agent}:${s.id}`;
 
+
+/** 途中経過を畳んだときに出す行数と、最新の塊を積み重ねて出すときの上限（多すぎると重いので、古い分は「…ほか n 件」で畳む） */
+export const STEPS_FOLDED = 3;
+export const STEPS_LIVE_MAX = 40;
+
+/**
+ * 会話の最後の途中経過の塊（それより後ろに AI の返事・ユーザーの発言が無いもの）の位置。無ければ -1。
+ * システム通知は AI・ユーザーの発言ではないので、塊を閉じない
+ */
+export function liveStepsIndex(msgs: HermesMessage[]): number {
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (m.role === "steps") return i;
+    if (!m.notice) return -1;
+  }
+  return -1;
+}
+
+/** 途中経過の塊で、隠す（「…ほか n 件」にまとめる）古い行の数。最新の塊は上限まで積み重ね、それ以外は3行に畳む。押して開いたら全部出す */
+export function hiddenSteps(count: number, live: boolean, opened: boolean): number {
+  if (opened) return 0;
+  return Math.max(0, count - (live ? STEPS_LIVE_MAX : STEPS_FOLDED));
+}

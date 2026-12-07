@@ -11,7 +11,7 @@ import { MediaList } from "./Media";
 import { ChoiceContext, Linkify, RichText } from "./markdown";
 import { parseTerminal, type TermBlock } from "./terminal";
 import { UploadBar } from "./upload";
-import { usd, creditsUsed, claudeLimitItems, type OlderState } from "./session-data";
+import { usd, creditsUsed, claudeLimitItems, hiddenSteps, liveStepsIndex, type OlderState } from "./session-data";
 import { Skeleton } from "./loading";
 
 /** 自分の発言の吹き出し（右寄せ）。広い画面では横に伸びすぎないよう幅を絞る */
@@ -200,10 +200,13 @@ function Scroller({ content, resetKey, className, children, onTop, prepended = 0
   );
 }
 
-/** Hermes の途中経過（「ウェブを検索中: …」）。長いときは最後の3行だけ出して、残りは押すと開く */
-function StepsView({ steps, compact }: { steps: string[]; compact: boolean }) {
+/**
+ * Hermes の途中経過（「ウェブを検索中: …」）。長いときは最後の3行だけ出して、残りは押すと開く。
+ * 会話の最後の塊（live）は動いているのが分かるように畳まず積み重ねる（上限あり）。AI の返事かユーザーの発言が来たら畳む
+ */
+function StepsView({ steps, compact, live = false }: { steps: string[]; compact: boolean; live?: boolean }) {
   const [all, setAll] = useState(false);
-  const hidden = all ? 0 : Math.max(0, steps.length - 3);
+  const hidden = hiddenSteps(steps.length, live && !compact, all);
   return (
     <div className="flex flex-col gap-0.5 border-l-2 border-line-2 pl-2.5 text-[11.5px] leading-snug text-mute">
       {hidden > 0 && !compact && (
@@ -416,13 +419,15 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
   }
   const all = [...((history?.items ?? []) as HermesMessage[]), ...view.messages];
   const msgs = compact ? all.slice(-4) : all;
+  // 送った発言がまだ記録に載っていなくても、送った時点で直前の塊は畳む
+  const live = sending.length ? -1 : liveStepsIndex(msgs);
   return box(
     "flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4 font-mono text-[12.5px] leading-relaxed",
     <>
       {msgs.length === 0 && <div className="text-mute">まだ何も話していない</div>}
       {msgs.map((m, i) =>
         m.role === "steps" ? (
-          <StepsView key={i} steps={m.steps ?? []} compact={compact} />
+          <StepsView key={i} steps={m.steps ?? []} compact={compact} live={i === live} />
         ) : m.notice ? (
           <NoticeView key={i} text={m.text} compact={compact} />
         ) : m.role === "user" ? (
