@@ -769,13 +769,6 @@ class Engine:
         with self.lock:
             return self.owner.challenge()
 
-    def verify_owner(self, auth, by, purpose=""):
-        """本人確認だけをする（何も書き換えない）。アプリが自分の持つ秘密（API キーなど）を変える前の関門に使う"""
-        with self.lock:
-            self.check_owner(auth, by)
-            self.audit("owner_verified", by=by, purpose=str(purpose)[:40])
-        return {}
-
     def change_password(self, auth, new_password, by):
         if not isinstance(new_password, str) or len(new_password) < MIN_PASSWORD_LEN or len(new_password) > MAX_PASSWORD_LEN:
             raise Refuse(f"新しいパスワードは {MIN_PASSWORD_LEN} 文字以上", "bad_new_password")
@@ -1827,8 +1820,6 @@ class Handlers:
                     return {"ok": True, **self.actions.undo_for_app(uid, req.get("id"), auth, by)}
                 if op == "approve":
                     return {"ok": True, **self.engine.approve(req.get("id"), req.get("digest"), auth, by)}
-                if op == "verify_owner":
-                    return {"ok": True, **self.engine.verify_owner(auth, by, req.get("purpose", ""))}
                 if op == "security":
                     return {"ok": True, **self.engine.security_info()}
                 if op == "auth_challenge":

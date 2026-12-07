@@ -20,6 +20,7 @@ import { claudeName, ownerName } from "./identity";
 import { CLAUDE_AGENT } from "../shared/types";
 import * as vault from "./memo-vault";
 import { SetupSheet, Sheet, UnlockPanel, secretWarning, useUnlocked } from "./SecretMemo";
+import { t } from "./i18n";
 
 /** 広い画面（lg 以上）でメモの左に出す一覧。同じプロジェクトのメモに切り替えられる（「すべて」にも） */
 function MemoSidePane({ current, project }: { current: number | null; project: string | null }) {
@@ -163,7 +164,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const memoCur = useRef<Memo | null>(null);
   const [bodyOpen, setBodyOpen] = useState(true);
   const bodyOpenRef = useRef(true);
-  const [sheet, setSheet] = useState<null | "setup" | "unlock">(null);
+  const [sheet, setSheet] = useState<null | "setup" | "unlock" | "open">(null);
   const locked = secret && !bodyOpen;
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [children, setChildren] = useState<MemoSummary[]>([]);
@@ -359,7 +360,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     try {
       res = await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: d.title, body, project: d.project.trim() || null, tags: d.tags, headerImage: d.headerImage.trim() || null, baseUpdatedAt: cur.updatedAt }) });
     } catch {
-      throw new Error("秘密のメモは、つながっているときだけ保存できます（書いた内容はこの画面に残っています）");
+      throw new Error("E2EE & Lock のメモは、つながっているときだけ保存できます（書いた内容はこの画面に残っています）");
     }
     const m = await json<Memo>(res);
     await memoSync.adopt(m);
@@ -453,7 +454,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     if (idRef.current === null) return;
     await flush();
     await memoSync.run();
-    if (idRef.current < 0 || memoSync.status.offline || (await memoSync.isPending(idRef.current))) return void toast("秘密にするのは、保存が済んで、つながっているときにできる", "error");
+    if (idRef.current < 0 || memoSync.status.offline || (await memoSync.isPending(idRef.current))) return void toast("E2EE & Lock は、保存が済んで、つながっているときにかけられる", "error");
     try {
       const ks = await vault.loadKeyring();
       if (!ks.keyring) return setSheet("setup");
@@ -489,7 +490,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const cur = memoCur.current;
     const d = latest.current;
     if (id === null || !cur || !d || !bodyOpenRef.current) return;
-    if (!confirm("秘密をやめて、本文を暗号化せずに保存します。サーバー・検索・AI から本文が読めるようになります。よいですか？")) return;
+    if (!confirm("E2EE & Lock を外して、本文を暗号化せずに保存します。サーバー・検索・AI から本文が読めるようになります。よいですか？")) return;
     try {
       await flush();
       const m = await json<Memo>(await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: false, body: latest.current?.body ?? d.body, baseUpdatedAt: memoCur.current?.updatedAt ?? cur.updatedAt }) }));
@@ -497,7 +498,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       memoCur.current = m;
       secretRef.current = false;
       setMemo(m);
-      toast("秘密をやめた");
+      toast("E2EE & Lock を外した");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
     }
@@ -613,11 +614,18 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                       {memo?.pinnedAt ? "ピン留めを外す" : "ピン留めする"}
                     </button>
                   )}
-                  {secret && unlocked && (
-                    <button role="menuitem" onClick={() => (setMenu(false), vault.lock())} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">ロックする（鍵を閉じる）</button>
+                  {/* E2EE & Lock: 状態に応じて 1 項目（かける／ロックする／開く）。開いているときだけ外せる */}
+                  {!secret && id !== null && id > 0 && !archived && (
+                    <button role="menuitem" onClick={() => void makeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock をかける")}</button>
                   )}
-                  {secret && !archived && (
-                    <button role="menuitem" onClick={() => void unmakeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">秘密をやめる</button>
+                  {secret && !locked && (
+                    <button role="menuitem" onClick={() => (setMenu(false), vault.lock())} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock: ロックする")}</button>
+                  )}
+                  {locked && (
+                    <button role="menuitem" onClick={() => (setMenu(false), unlocked ? void openBody() : setSheet("open"))} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock: 開く")}</button>
+                  )}
+                  {secret && !locked && !archived && (
+                    <button role="menuitem" onClick={() => void unmakeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock を外す")}</button>
                   )}
                   <button role="menuitem" onClick={showHistory} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">履歴を見る</button>
                   <button role="menuitem" onClick={() => void setArchived(!archived)} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">
@@ -698,23 +706,11 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><TagIcon />タグ</span>
                   <TagField tags={draft.tags} onChange={(tags) => !archived && !locked && change({ tags })} suggestions={known?.tags.map((t) => t.name) ?? []} />
                 </div>
-                {id !== null && id > 0 && !archived && (
-                  <div className="flex items-center gap-3">
-                    <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute">🔒 秘密</span>
-                    {secret ? (
-                      <>
-                        <span className="min-w-0 flex-1 text-ink-2">暗号化済み（{unlocked ? "開いています" : "ロック中"}）</span>
-                        {unlocked && <button onClick={() => vault.lock()} className="flex-none rounded-pill border border-line px-3 py-1 text-[12px] font-semibold text-ink-2">ロック</button>}
-                      </>
-                    ) : (
-                      <button onClick={() => void makeSecret()} className="flex-none rounded-pill border border-line px-3 py-1 text-[12px] font-semibold text-ink-2">E2EE &amp; Lock</button>
-                    )}
-                  </div>
-                )}
               </div>
 
               {memo && (
                 <div className="pt-2 text-[11.5px] text-mute">
+                  {secret && <><span role="img" aria-label={t(locked ? "E2EE & Lock（ロック中）" : "E2EE & Lock（開いています）")} title={t(locked ? "E2EE & Lock（ロック中）" : "E2EE & Lock（開いています）")}>{locked ? "🔒" : "🔓"}</span> · </>}
                   {ref && <><CopyRef text={ref} className="font-mono" /> · </>}作成 {memoDate(memo.createdAt)} · 更新 {memoDate(memo.updatedAt)}
                 </div>
               )}
@@ -839,6 +835,17 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
         </Sheet>
       )}
 
+      {sheet === "open" && (
+        <Sheet title="メモの鍵を開く" onClose={() => setSheet(null)}>
+          <UnlockPanel
+            onUnlocked={() => {
+              setSheet(null);
+              void openBody();
+            }}
+          />
+        </Sheet>
+      )}
+
       {pickingParent && <ParentPicker self={id} onPick={(p) => void changeParent(p)} onClose={() => setPickingParent(false)} />}
 
       {/* 履歴（下からのシート） */}
@@ -861,7 +868,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                     </summary>
                     <div className="pt-2 text-[11.5px] text-mute">{[e.project, ...e.tags.map((t) => `#${t}`)].filter(Boolean).join(" ")}</div>
                     <div className="pt-1 text-sm font-bold">{e.title}</div>
-                    <pre className="m-0 whitespace-pre-wrap pt-1 font-sans text-xs leading-relaxed text-ink-2">{secret ? "（秘密のメモの本文は、履歴に残しません）" : e.body}</pre>
+                    <pre className="m-0 whitespace-pre-wrap pt-1 font-sans text-xs leading-relaxed text-ink-2">{secret ? "（E2EE & Lock のメモの本文は、履歴に残しません）" : e.body}</pre>
                   </details>
                 </li>
               ))}

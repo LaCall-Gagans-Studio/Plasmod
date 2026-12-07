@@ -27,6 +27,7 @@
   input { height: 48px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 0 12px; font-size: 15px; }
   /* つないでいる間: Plasmod の起動画面（src/web/index.html）と同じ絵を同じ位置に出し、そのまま読み込み画面へ続ける */
   #connecting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #connecting svg { filter: drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 0.6px #0d0d0f) drop-shadow(0 0 5px rgb(252 238 10 / .45)); }
   #connecting g.a { transform-origin: 100px 100px; animation: gh-sway 2.6s ease-in-out infinite alternate; }
   #connecting g.a:nth-child(2n) { animation-duration: 1.9s; animation-direction: alternate-reverse; }
   #connecting g.a:nth-child(3n) { animation-duration: 2.2s; }
@@ -49,7 +50,7 @@
   <div id="connecting" hidden>
       <svg width="200" height="200" viewBox="0 0 200 200" aria-hidden="true">
         <defs><filter id="gh-splash-goo" x="0" y="0" width="200" height="200" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="4" /><feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" /></filter></defs>
-        <g filter="url(#gh-splash-goo)" fill="none" stroke="#a3c93a" stroke-width="11" stroke-linecap="round">
+        <g filter="url(#gh-splash-goo)" fill="none" stroke="#fcee0a" stroke-width="11" stroke-linecap="round">
           <g class="a"><path d="M100 78C94 58 106 44 98 24" /></g>
           <g class="a"><path d="M116 84C130 72 134 64 148 58" /></g>
           <g class="a"><path d="M122 100C142 94 152 108 174 100" /></g>
@@ -58,7 +59,7 @@
           <g class="a"><path d="M84 116C72 126 66 136 54 142" /></g>
           <g class="a"><path d="M78 100C58 106 48 92 26 100" /></g>
           <g class="a"><path d="M84 84C74 72 64 70 56 54" /></g>
-          <circle cx="100" cy="100" r="30" fill="#a3c93a" stroke="none" />
+          <circle cx="100" cy="100" r="30" fill="#fcee0a" stroke="none" />
         </g>
         <circle cx="100" cy="100" r="17" fill="#F3F1EC" />
         <g class="p"><circle cx="100" cy="100" r="9.5" fill="#0D0D0F" /><circle cx="97" cy="96" r="2.6" fill="#fff" /></g>

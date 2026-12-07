@@ -233,7 +233,7 @@ const MENU: { href: string; to?: string; label: string; icon: string; badge?: ke
     match: ["#/session", "#/watching", "#/task/", "#/search"],
     sub: [{ href: "#/session", label: "セッション", match: "#/session/" }, { href: "#/watching", label: "カンバン", match: "#/task/", badge: "watching" }, { href: "#/search", label: "検索", match: "#/search" }],
   },
-  { href: "#/pj", to: "#/todos", label: "プロジェクト", icon: "pj", match: ["#/memo", "#/todo", "#/calendar"], sub: [{ href: "#/todos", label: "タスク" }, { href: "#/memos", label: "メモ" }, { href: "#/todos?sort=due", label: "タスク（期限順）" }, { href: "#/calendar", label: "タスクカレンダー" }] },
+  { href: "#/pj", to: "#/todos", label: "プロジェクト", icon: "pj", match: ["#/memo", "#/todo", "#/calendar"], sub: [{ href: "#/todos", label: "タスク" }, { href: "#/memos", label: "メモ" }, { href: "#/calendar", label: "タスクカレンダー" }] },
   { href: "#/habits", label: "統計", icon: "habit" },
   { href: "#/report", label: "レポート", icon: "insights", match: ["#/watch"], sub: [{ href: "#/report", label: "今日のレポート" }, { href: "#/watch", label: "定期報告" }] },
   {
@@ -267,9 +267,9 @@ function readOpened(): string[] {
 }
 
 /** メニューの文字の下に敷く、地の色の小さな座布団（左下のアメーバと重なっても読める） */
-const HALO = "-mx-1.5 rounded-md bg-ground/85 px-1.5 py-0.5 backdrop-blur-[2px]";
+const HALO = "-mx-1.5 rounded-md bg-ground/85 px-1.5 py-0.5";
 /** 選んでいる行は地が chip なので、座布団も chip に */
-const HALO_ON = "-mx-1.5 rounded-md bg-chip/85 px-1.5 py-0.5 backdrop-blur-[2px]";
+const HALO_ON = "-mx-1.5 rounded-md bg-chip/85 px-1.5 py-0.5";
 
 const inSection = (hash: string, m: (typeof MENU)[number]) =>
   (m.href === "#/" ? hash === "#/" || hash === "" : hash === m.href || hash.startsWith(`${m.href}?`) || hash.startsWith(`${m.href}/`)) || (m.match ?? []).some((x) => hash.startsWith(x) && !(x === "#/watch" && hash.startsWith("#/watching")));

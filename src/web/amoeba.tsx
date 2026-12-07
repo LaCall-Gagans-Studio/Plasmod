@@ -201,7 +201,14 @@ export function AmoebaBurst({ active }: { active: boolean }) {
     let lookAt = 0;
     let target = { x: 0, y: 0 };
     let blinkAt = t0 + 2200;
+    let last = -Infinity;
     const frame = (now: number) => {
+      // 30 コマ/秒で足りる（60 で描くとフィルターのぼかしが倍かかる）。つまんでいる間だけ指に合わせて毎コマ
+      if (now - last < 30 && !grabbed.current) {
+        raf = requestAnimationFrame(frame);
+        return;
+      }
+      last = now;
       const t = still ? 0 : (now - t0) / 1000;
       // 開いた瞬間に角からバーンと広がる（少し行き過ぎて戻る）
       const grow = still ? 1 : easeOutBack(Math.min(1, t / 0.75));
@@ -261,13 +268,34 @@ export function AmoebaBurst({ active }: { active: boolean }) {
 
   const initial = shape(0, active ? 0 : 1, new Map());
   return (
-    <svg ref={svgEl} viewBox="0 0 400 400" preserveAspectRatio="xMinYMax meet" overflow="visible" className="gh-amoeba pl-neon absolute inset-0 size-full overflow-visible" role="img" aria-label="アメーバ">
+    <svg ref={svgEl} viewBox="0 0 400 400" preserveAspectRatio="xMinYMax meet" overflow="visible" className="gh-amoeba absolute inset-0 size-full overflow-visible" role="img" aria-label="アメーバ">
       <style>{".gh-amoeba{--am-body:var(--color-amoeba)}"}</style>
       <defs>
         {/* ぼかしてから濃いところだけ残す: 重なったところが水滴のようにくっつく */}
+        {/* ネオンの光りも同じぼかし（b）から作る。CSS の drop-shadow を重ねると毎フレームぼかしが3回増えて重い */}
         <filter id="gh-am-goo" x="-60" y="-280" width="540" height="720" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
           <feGaussianBlur in="SourceGraphic" stdDeviation="7" result="b" />
-          <feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" />
+          <feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" result="goo" />
+          <feColorMatrix in="b" values="0 0 0 0 0.988  0 0 0 0 0.933  0 0 0 0 0.039  0 0 0 0.8 0" result="halo" />
+          <feMorphology in="goo" operator="dilate" radius="1" result="fat" />
+          <feFlood style={{ floodColor: "var(--amoeba-edge)" }} result="ink" />
+          <feComposite in="ink" in2="fat" operator="in" result="edge" />
+          <feMerge>
+            <feMergeNode in="halo" />
+            <feMergeNode in="edge" />
+            <feMergeNode in="goo" />
+          </feMerge>
+        </filter>
+        <filter id="gh-am-glow" x="-60" y="-280" width="540" height="720" filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="3" result="halo" />
+          <feMorphology in="SourceAlpha" operator="dilate" radius="0.8" result="fat" />
+          <feFlood style={{ floodColor: "var(--amoeba-edge)" }} result="ink" />
+          <feComposite in="ink" in2="fat" operator="in" result="edge" />
+          <feMerge>
+            <feMergeNode in="halo" />
+            <feMergeNode in="edge" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
         </filter>
         <marker id="gh-am-joint" viewBox="0 0 8 8" refX="4" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse">
           <circle cx="4" cy="4" r="2.6" fill="var(--am-body)" />
@@ -276,66 +304,69 @@ export function AmoebaBurst({ active }: { active: boolean }) {
           <circle cx="6" cy="6" r="4" fill="var(--color-panel)" stroke="var(--am-body)" strokeWidth="1.6" />
         </marker>
       </defs>
-      <g
-        {...(line
-          ? { fill: "none", stroke: "var(--am-body)", strokeWidth: 2.4, strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
-          : { filter: "url(#gh-am-goo)", fill: "var(--am-body)" })}
-        className="pointer-events-auto cursor-grab touch-none active:cursor-grabbing"
-        // メニューを閉じる左スワイプに取られないように
-        onTouchStart={(e) => e.stopPropagation()}
-        onTouchMove={(e) => e.stopPropagation()}
-        onPointerDown={(e) => {
-          const p = toSvg(e);
-          if (!p || !active) return;
-          // いちばん近い先端をつまむ
-          let best = -1;
-          let bd = GRAB_R;
-          tips.current.forEach((tip, i) => {
-            const d = dist(tip, p);
-            if (d < bd) [best, bd] = [i, d];
-          });
-          if (best < 0) return;
-          e.stopPropagation();
-          (e.target as Element).setPointerCapture(e.pointerId);
-          grabbed.current = { limb: best, pointer: e.pointerId };
-          const prev = pulls.current.get(best);
-          pulls.current.set(best, { held: true, tx: p[0], ty: p[1], amt: prev?.amt ?? 0, vel: 0 });
-        }}
-        onPointerMove={(e) => {
-          const g = grabbed.current;
-          const p = g?.pointer === e.pointerId ? toSvg(e) : null;
-          const pull = g && pulls.current.get(g.limb);
-          if (!p || !pull) return;
-          pull.tx = p[0];
-          pull.ty = p[1];
-        }}
-        onPointerUp={(e) => release(e.pointerId)}
-        onPointerCancel={(e) => release(e.pointerId)}
-      >
-        <path ref={coreEl} d={line ? initial.body : initial.core} {...(line ? { fill: "var(--color-panel)" } : {})} />
-        {(line ? initial.spines : initial.limbs).map((d, i) => (
-          <path key={i} ref={(el) => void (limbEls.current[i] = el)} d={d} {...(line ? { markerMid: "url(#gh-am-joint)", markerEnd: "url(#gh-am-tip)" } : {})} />
-        ))}
-        {line &&
-          initial.spines.map((d, i) => <path key={`hit${i}`} ref={(el) => void (hitEls.current[i] = el)} d={d} stroke="transparent" strokeWidth={36} markerMid="none" markerEnd="none" />)}
-      </g>
-      <g ref={eyeG} className="pointer-events-none">
-        <g ref={lidEl}>
-          <path ref={eyeEl} id="gh-am-sclera" d={sclera(0)} fill={line ? "var(--color-panel)" : "#F3F1EC"} {...(line ? { stroke: "var(--am-body)", strokeWidth: 2 } : {})} />
-          {/* 黒目は白目の中だけに出す */}
-          <clipPath id="gh-am-eye">
-            <use href="#gh-am-sclera" />
-          </clipPath>
-          <g clipPath="url(#gh-am-eye)">
-            <g ref={pupilEl}>
-              <circle cx={EX + 4} cy={EY + 2} r={line ? 13 : 22} fill={line ? "var(--am-body)" : "#0D0D0F"} />
-              <circle cx={EX - 4} cy={EY - 6} r={line ? 3.5 : 6} fill="#FFFFFF" />
-              <circle cx={EX + 11} cy={EY + 10} r="2.6" fill="#FFFFFF" opacity=".7" />
+      {/* 新版（線）は目も含めて全体を光らせて縁取る */}
+      <g filter={line ? "url(#gh-am-glow)" : undefined}>
+        <g
+          {...(line
+            ? { fill: "none", stroke: "var(--am-body)", strokeWidth: 2.4, strokeLinecap: "round" as const, strokeLinejoin: "round" as const }
+            : { filter: "url(#gh-am-goo)", fill: "var(--am-body)" })}
+          className="pointer-events-auto cursor-grab touch-none active:cursor-grabbing"
+          // メニューを閉じる左スワイプに取られないように
+          onTouchStart={(e) => e.stopPropagation()}
+          onTouchMove={(e) => e.stopPropagation()}
+          onPointerDown={(e) => {
+            const p = toSvg(e);
+            if (!p || !active) return;
+            // いちばん近い先端をつまむ
+            let best = -1;
+            let bd = GRAB_R;
+            tips.current.forEach((tip, i) => {
+              const d = dist(tip, p);
+              if (d < bd) [best, bd] = [i, d];
+            });
+            if (best < 0) return;
+            e.stopPropagation();
+            (e.target as Element).setPointerCapture(e.pointerId);
+            grabbed.current = { limb: best, pointer: e.pointerId };
+            const prev = pulls.current.get(best);
+            pulls.current.set(best, { held: true, tx: p[0], ty: p[1], amt: prev?.amt ?? 0, vel: 0 });
+          }}
+          onPointerMove={(e) => {
+            const g = grabbed.current;
+            const p = g?.pointer === e.pointerId ? toSvg(e) : null;
+            const pull = g && pulls.current.get(g.limb);
+            if (!p || !pull) return;
+            pull.tx = p[0];
+            pull.ty = p[1];
+          }}
+          onPointerUp={(e) => release(e.pointerId)}
+          onPointerCancel={(e) => release(e.pointerId)}
+        >
+          <path ref={coreEl} d={line ? initial.body : initial.core} {...(line ? { fill: "var(--color-panel)" } : {})} />
+          {(line ? initial.spines : initial.limbs).map((d, i) => (
+            <path key={i} ref={(el) => void (limbEls.current[i] = el)} d={d} {...(line ? { markerMid: "url(#gh-am-joint)", markerEnd: "url(#gh-am-tip)" } : {})} />
+          ))}
+          {line &&
+            initial.spines.map((d, i) => <path key={`hit${i}`} ref={(el) => void (hitEls.current[i] = el)} d={d} stroke="transparent" strokeWidth={36} markerMid="none" markerEnd="none" />)}
+        </g>
+        <g ref={eyeG} className="pointer-events-none">
+          <g ref={lidEl}>
+            <path ref={eyeEl} id="gh-am-sclera" d={sclera(0)} fill={line ? "var(--color-panel)" : "#F3F1EC"} {...(line ? { stroke: "var(--am-body)", strokeWidth: 2 } : {})} />
+            {/* 黒目は白目の中だけに出す */}
+            <clipPath id="gh-am-eye">
+              <use href="#gh-am-sclera" />
+            </clipPath>
+            <g clipPath="url(#gh-am-eye)">
+              <g ref={pupilEl}>
+                <circle cx={EX + 4} cy={EY + 2} r={line ? 13 : 22} fill={line ? "var(--am-body)" : "#0D0D0F"} />
+                <circle cx={EX - 4} cy={EY - 6} r={line ? 3.5 : 6} fill="#FFFFFF" />
+                <circle cx={EX + 11} cy={EY + 10} r="2.6" fill="#FFFFFF" opacity=".7" />
+              </g>
             </g>
           </g>
+          {!line && <circle cx="122" cy="368" r="8" fill="#F3F1EC" opacity=".3" />}
+          {!line && <circle cx="34" cy="292" r="6" fill="#F3F1EC" opacity=".3" />}
         </g>
-        {!line && <circle cx="122" cy="368" r="8" fill="#F3F1EC" opacity=".3" />}
-        {!line && <circle cx="34" cy="292" r="6" fill="#F3F1EC" opacity=".3" />}
       </g>
     </svg>
   );
