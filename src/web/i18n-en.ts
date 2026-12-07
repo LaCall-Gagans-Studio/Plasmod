@@ -19,7 +19,6 @@ export const EN: Record<string, string> = {
   検索: "Search",
   メモ: "Memos",
   タスク: "Tasks",
-  "タスク（期限順）": "Tasks by due date",
   カンバン: "Kanban",
   セッション: "Sessions",
   レポート: "Report",
