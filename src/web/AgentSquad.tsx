@@ -273,7 +273,7 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
       </Field>
 
       {teams.length > 1 && (
-        <Field label="チーム" hint={team.delegable ? "仕事を任せられる" : "仕事の任せ先には出ない"}>
+        <Field label="チーム" hint={team.delegable ? "仕事を任せられる" : "任せ先・話す相手の選択肢には出ない"}>
           <div role="radiogroup" aria-label={`${a.name}のチーム`} className="flex flex-wrap gap-1.5">
             {teams.map((t) => {
               const on = t.id === team.id;
@@ -379,7 +379,7 @@ function TeamSheet({ t, onClose, patch, remove }: { t: Team; onClose: () => void
           <span className="text-[11px] font-semibold text-mute">模様</span>
           <PatternPicker team={t} onPick={(p) => patch({ flag: { ...flag, pattern: p } }, true)} />
         </div>
-        <Toggle on={t.delegable} label="仕事を任せられる" note="カードの「〇〇に任せる」に出す" onChange={(v) => patch({ delegable: v }, true)} />
+        <Toggle on={t.delegable} label="仕事を任せられる" note="カードの「〇〇に任せる」と「〇〇と話す」の選択肢に出す" onChange={(v) => patch({ delegable: v }, true)} />
         {t.id !== DEFAULT_TEAM && (
           <IconButton name="trash" label="このチームを消す" onClick={() => ask(`「${t.name}」を消します。メンバーは最初のチームに移ります。`, () => (onClose(), remove()))} tone="danger" className="self-start" />
         )}
@@ -398,7 +398,7 @@ function TeamRow({ t, members, patch, remove }: { t: Team; members: ManagedAgent
         <TeamFlag team={t} width={22} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[14.5px] font-bold">{t.name}</span>
-          <span className="truncate text-[11.5px] text-mute">{t.delegable ? "任せ先" : "任せ先に出さない"}</span>
+          <span className="truncate text-[11.5px] text-mute">{t.delegable ? "任せ先・話す相手" : "任せ先・話す相手に出さない"}</span>
         </span>
         <span className="flex flex-none -space-x-2">
           {members.slice(0, 4).map((a) => <span key={a.id} className="rounded-full ring-2 ring-panel"><Avatar p={a} size={26} /></span>)}

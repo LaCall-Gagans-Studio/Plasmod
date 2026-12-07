@@ -1,7 +1,7 @@
 import { IconButton } from "./sheet";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { ing } from "./dots";
-import type { AgentProfile, Card, CardOption, Snapshot, SnoozeKind } from "../shared/types";
+import { type AgentProfile, type Card, type CardOption, DEFAULT_TEAMS, type Snapshot, type SnoozeKind, type Team, teamOfProfile } from "../shared/types";
 import { act, ActFailed, hideCard, markSeen, refreshSnapshot, unhideCard } from "./api";
 import { submit } from "./outbox";
 import { useAgents } from "./session-data";
@@ -102,13 +102,15 @@ export function talkText(card: Card, note: string): string {
 
 /**
  * 話し相手の並び: このカードの担当（コメントが届く相手）→ 既定の AI（任せたいときもここから頼み、振り分けてもらう）
- * → カードを渡した先 → ほかのエージェント。同じ名前は1つにまとめる
+ * → カードを渡した先 → ほかのエージェント。同じ名前は1つにまとめる。設定のチームで「仕事を任せられる」を切った人は、担当でなければ出さない
  */
-export function talkTargets(snapAgents: AgentProfile[], available: { id: string }[], card: Card): AgentProfile[] {
+export function talkTargets(snapAgents: AgentProfile[], available: { id: string }[], card: Card, teams: Team[] = DEFAULT_TEAMS): AgentProfile[] {
   const ids = [card.agent, "default", card.delegate, ...available.map((a) => a.id)].filter((x): x is string => !!x && x !== "me");
   const out: AgentProfile[] = [];
   for (const id of ids) {
     const p = profileOf(snapAgents, id);
+    // 「仕事を任せられる」でないチーム（設定）の人は出さない。ただしこのカードの担当は、コメントの宛先なので残す
+    if (id !== card.agent && !teamOfProfile(p, teams).delegable) continue;
     if (!out.some((o) => o.id === p.id || o.name === p.name)) out.push(p);
   }
   return out;
@@ -314,7 +316,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   }
 
   const p = profileOf(snap!.agents, card.agent);
-  const targets = talkTargets(snap!.agents, available, card);
+  const targets = talkTargets(snap!.agents, available, card, snap!.teams ?? DEFAULT_TEAMS);
   const to = targets[who % Math.max(targets.length, 1)] ?? p;
   /** 添付はカンバンのカードにだけ付けられる */
   const canAttach = !!card.taskId;

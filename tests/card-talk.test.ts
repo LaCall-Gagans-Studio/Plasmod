@@ -34,3 +34,27 @@ describe("話す相手の並び", () => {
     expect(t.map((x) => x.id)).toEqual(["reki", "default"]);
   });
 });
+
+describe("任せ先に出さないチームの人は、話す相手に出ない", () => {
+  const agents = [
+    { id: "default", name: "Mica", initial: "M", color: "#1" },
+    { id: "reki", name: "レキ", initial: "レ", color: "#2", team: "work" },
+    { id: "auditor", name: "監査", initial: "監", color: "#3", team: "watch" },
+  ] as import("../src/shared/types").AgentProfile[];
+  const teams = [
+    { id: "work", name: "実働", color: "#111111", delegable: true },
+    { id: "watch", name: "監察", color: "#222222", delegable: false },
+  ] as import("../src/shared/types").Team[];
+  const avail = [{ id: "reki" }, { id: "auditor" }, { id: "default" }];
+  const card = { key: "k", kind: "reply", agent: "reki", title: "t", body: "", statusLabel: "x", createdAt: 1, options: [] } as unknown as Card;
+  test("監察のチームは出さない", () => {
+    expect(talkTargets(agents, avail, card, teams).map((x) => x.id)).toEqual(["reki", "default"]);
+  });
+  test("設定で「任せられる」にすれば出る", () => {
+    const on = teams.map((t) => ({ ...t, delegable: true }));
+    expect(talkTargets(agents, avail, card, on).map((x) => x.id)).toEqual(["reki", "default", "auditor"]);
+  });
+  test("カードの担当は、任せ先に出さないチームでも宛先として残る", () => {
+    expect(talkTargets(agents, avail, { ...card, agent: "auditor" } as Card, teams).map((x) => x.id)).toEqual(["auditor", "default", "reki"]);
+  });
+});
