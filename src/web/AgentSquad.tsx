@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { type AgentInfo, type AgentProfile, DEFAULT_TEAM, type NameSync, type Team, teamOfProfile } from "../shared/types";
 import { fetchRetry } from "./api";
 import { Avatar } from "./ui";
+import { AvatarCrop } from "./AvatarCrop";
 import { PatternPicker, TeamFlag, flagColors, flagPatternOf } from "./team-flag";
 import { ColorButton, ColorPicker } from "./color-picker";
 
@@ -222,6 +223,7 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
   const color = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color.toLowerCase() : "#2f6fdb";
   const custom = !SWATCHES.some((c) => c.toLowerCase() === color);
   const team = teamOfProfile(a, teams);
+  const [picked, setPicked] = useState<File | null>(null);
   const commit = (el: HTMLInputElement, cur: string, key: "name" | "role") => {
     const v = el.value.trim();
     if (key === "name" && !v) el.value = cur;
@@ -233,13 +235,32 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
         <label className="group relative flex-none cursor-pointer" title="顔の画像を変える">
           <Avatar p={a} size={64} />
           <span className="absolute -bottom-0.5 -right-0.5 flex size-6 items-center justify-center rounded-full border border-line-2 bg-panel text-[12px] text-ink-2 shadow-sm group-hover:bg-chip" aria-hidden="true">✎</span>
-          <input type="file" accept="image/png,image/jpeg,image/webp" aria-label={`${a.name}の顔の画像`} className="sr-only" onChange={(e) => upload(a.id, e.target.files?.[0])} />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label={`${a.name}の顔の画像`}
+            className="sr-only"
+            onChange={(e) => {
+              setPicked(e.target.files?.[0] ?? null);
+              e.target.value = ""; // 同じ画像を選び直しても開くように
+            }}
+          />
         </label>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-[15px] font-bold text-ink">{a.name}</span>
-          <span className="text-[11px] text-mute">顔をタップで画像を変える（PNG・JPEG・WebP、2MBまで）</span>
+          <span className="text-[11px] text-mute">顔をタップで画像を選び、使う範囲を決める（PNG・JPEG・WebP）</span>
         </div>
       </div>
+      {picked && (
+        <AvatarCrop
+          file={picked}
+          onCancel={() => setPicked(null)}
+          onDone={(f) => {
+            setPicked(null);
+            upload(a.id, f);
+          }}
+        />
+      )}
 
       <Field label="名前">
         <input key={`n:${a.name}`} defaultValue={a.name} maxLength={40} onBlur={(e) => commit(e.target, a.name, "name")} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} aria-label={`${a.id} の名前`} className={input} />
