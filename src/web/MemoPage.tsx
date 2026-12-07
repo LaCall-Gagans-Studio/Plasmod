@@ -10,6 +10,7 @@ import { attribute } from "./memo-authorship";
 import { MicButton } from "./speech";
 import { Icon, ago } from "./ui";
 import { json, FolderIcon, TagIcon } from "./memo-light";
+import { E2eeIcon, LockIcon, SecretBadges } from "./memo-badge";
 import { TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
 import { Skeleton } from "./loading";
@@ -69,7 +70,7 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
               aria-current={m.id === current ? "page" : undefined}
               className={`flex flex-col rounded-md px-2.5 py-2 no-underline ${m.id === current ? "bg-chip text-ink" : "text-ink-2 hover:bg-chip/60"}`}
             >
-              <span className="truncate text-[13px] font-semibold">{m.secret ? "🔒 " : ""}{m.title}</span>
+              <span className="truncate text-[13px] font-semibold">{m.secret && <><SecretBadges size={12} /> </>}{m.title}</span>
               <span className="flex items-center gap-2 text-[11px] text-mute">
                 <span className="min-w-0 flex-1 truncate">{m.excerpt !== m.title ? m.excerpt : ""}</span>
                 {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px]" />}
@@ -110,7 +111,7 @@ function ParentPicker({ self, onPick, onClose }: { self: number | null; onPick: 
           {list?.map((m) => (
             <li key={m.id}>
               <button onClick={() => onPick(m.id)} className="flex min-h-11 w-full items-center gap-2 border-t border-line text-left text-[13.5px]">
-                <span className="min-w-0 flex-1 truncate">{m.secret ? "🔒 " : ""}{m.title}</span>
+                <span className="min-w-0 flex-1 truncate">{m.secret && <><SecretBadges size={12} /> </>}{m.title}</span>
                 <span className="flex-none font-mono text-[10.5px] text-mute">{memoRef(m.id)}</span>
               </button>
             </li>
@@ -614,18 +615,18 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                       {memo?.pinnedAt ? "ピン留めを外す" : "ピン留めする"}
                     </button>
                   )}
-                  {/* E2EE & Lock: 状態に応じて 1 項目（かける／ロックする／開く）。開いているときだけ外せる */}
+                  {/* E2EE とロックは別の操作: E2EE化 → 非E2EE化 → ロックをかける（開いているとき）／ロックを開く（閉じているとき）。外せるのは開いているときだけ */}
                   {!secret && id !== null && id > 0 && !archived && (
-                    <button role="menuitem" onClick={() => void makeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock をかける")}</button>
-                  )}
-                  {secret && !locked && (
-                    <button role="menuitem" onClick={() => (setMenu(false), vault.lock())} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock: ロックする")}</button>
-                  )}
-                  {locked && (
-                    <button role="menuitem" onClick={() => (setMenu(false), unlocked ? void openBody() : setSheet("open"))} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock: 開く")}</button>
+                    <button role="menuitem" onClick={() => void makeSecret()} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip"><E2eeIcon size={16} />{t("E2EE化")}</button>
                   )}
                   {secret && !locked && !archived && (
-                    <button role="menuitem" onClick={() => void unmakeSecret()} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">{t("E2EE & Lock を外す")}</button>
+                    <button role="menuitem" onClick={() => void unmakeSecret()} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip"><E2eeIcon size={16} />{t("非E2EE化")}</button>
+                  )}
+                  {secret && !locked && (
+                    <button role="menuitem" onClick={() => (setMenu(false), vault.lock())} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip"><LockIcon size={16} />{t("ロックをかける")}</button>
+                  )}
+                  {locked && (
+                    <button role="menuitem" onClick={() => (setMenu(false), unlocked ? void openBody() : setSheet("open"))} className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-[13.5px] hover:bg-chip"><LockIcon size={16} open />{t("ロックを開く")}</button>
                   )}
                   <button role="menuitem" onClick={showHistory} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">履歴を見る</button>
                   <button role="menuitem" onClick={() => void setArchived(!archived)} className="block w-full px-4 py-2.5 text-left text-[13.5px] hover:bg-chip">
@@ -710,7 +711,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
 
               {memo && (
                 <div className="pt-2 text-[11.5px] text-mute">
-                  {secret && <><span role="img" aria-label={t(locked ? "E2EE & Lock（ロック中）" : "E2EE & Lock（開いています）")} title={t(locked ? "E2EE & Lock（ロック中）" : "E2EE & Lock（開いています）")}>{locked ? "🔒" : "🔓"}</span> · </>}
+                  {secret && <><SecretBadges locked={locked} /> · </>}
                   {ref && <><CopyRef text={ref} className="font-mono" /> · </>}作成 {memoDate(memo.createdAt)} · 更新 {memoDate(memo.updatedAt)}
                 </div>
               )}
