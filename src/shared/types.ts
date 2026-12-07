@@ -209,7 +209,7 @@ export type CardKind = "blocked" | "review" | "triage" | "permission" | "note" |
 export interface CardOption {
   id: string;
   label: string;
-  tone: "primary" | "default" | "quiet" | "danger";
+  tone: "primary" | "default" | "muted" | "quiet" | "danger";
   /** true なら自由入力の返事が必須（「指示を付けて戻す」など） */
   needsText?: boolean;
   /** 押すと何が起きるか（ボタンの下に小さく出す） */
