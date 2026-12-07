@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { SnoozeKind, Snapshot } from "../shared/types";
 import { reportSnapshotSplit, reportStartup } from "./perf";
+import { pushReply } from "./reply-bubbles";
 import { type Progress, upload } from "./upload";
 
 /**
@@ -120,6 +121,15 @@ export function useSnapshot(): { snap: Snapshot | null; online: boolean } {
         setSnap(JSON.parse((e as MessageEvent).data));
         reportStartup(Date.now(), retries);
         setOnline(true);
+      });
+      // エージェントの返事（開いていないセッションなら、画面の上にバブルで知らせる）
+      es.addEventListener("reply", (e) => {
+        lastMsg = Date.now();
+        try {
+          pushReply(JSON.parse((e as MessageEvent).data));
+        } catch {
+          /* 壊れた知らせは捨てる */
+        }
       });
       es.addEventListener("ping", () => {
         lastMsg = Date.now();

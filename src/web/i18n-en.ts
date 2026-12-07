@@ -109,4 +109,10 @@ export const EN: Record<string, string> = {
   指を動かして離すと切り替え: "Slide and release to switch",
   ほかのセッションがない: "No other sessions",
   まだ返事がない: "No reply yet",
+  エージェントからの返事: "Replies from agents",
+  たたむ: "Collapse",
+  ほか: "+",
+  件: "more",
+  すべて流す: "Dismiss all",
+  流す: "Dismiss",
 };

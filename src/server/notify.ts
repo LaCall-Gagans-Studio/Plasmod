@@ -41,6 +41,8 @@ export class Notifier {
       priority: 3,
       path: `#/session/${agent}/${encodeURIComponent(session)}`,
       actions: [],
+      agent,
+      session,
     });
   }
 

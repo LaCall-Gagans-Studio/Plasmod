@@ -7,7 +7,7 @@ import type { RouteContext } from "./context";
 import { devTarget } from "./dev";
 import { AppSettings } from "../profiles";
 import { TokenTotal } from "../token-total";
-import { CLAUDE_AGENT } from "../../shared/types";
+import { CLAUDE_AGENT, type ReplyEvent } from "../../shared/types";
 import pkg from "../../../package.json";
 import { getTimeZone } from "../../shared/time";
 
@@ -87,9 +87,16 @@ export function liveRoutes(ctx: RouteContext) {
       let alive = true;
       const send = (s: unknown) => stream.writeSSE({ event: "snapshot", data: JSON.stringify(s) });
       const off = hub.subscribe((s) => void send(s));
+      // エージェントの返事: 開いていないセッションの返事を、画面の上に浮かぶバブルで知らせる（つながっていなかった間の分は流さない）
+      const offReply = feed?.subscribe((e) => {
+        if (e.type !== "notice" || e.kind !== "reply" || !e.agent || !e.session) return;
+        const body: ReplyEvent = { agent: e.agent, session: e.session, text: e.message, at: e.at };
+        void stream.writeSSE({ event: "reply", data: JSON.stringify(body) });
+      });
       stream.onAbort(() => {
         alive = false;
         off();
+        offReply?.();
       });
       await send(hub.snapshot());
       while (alive) {
