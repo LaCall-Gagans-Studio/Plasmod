@@ -53,6 +53,14 @@ export function sessionsRoutes({ app, store, sessions }: RouteContext) {
       return c.json(fail(e), 500);
     }
   });
+  app.get("/api/sessions/:agent/:id/last", async (c) => {
+    if (!sessions || !AGENT_RE.test(c.req.param("agent"))) return c.json(fail("知らないエージェント"), 404);
+    try {
+      return c.json({ ok: true, text: await sessions.lastLine(c.req.param("agent"), c.req.param("id")) });
+    } catch (e) {
+      return c.json(fail(e), 500);
+    }
+  });
   app.post("/api/sessions/:agent/send", async (c) => {
     if (!sessions || !AGENT_RE.test(c.req.param("agent"))) return c.json(fail("知らないエージェント"), 404);
     try {

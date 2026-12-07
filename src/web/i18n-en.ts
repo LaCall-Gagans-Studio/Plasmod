@@ -115,4 +115,5 @@ export const EN: Record<string, string> = {
   直近のセッション: "Recent sessions",
   指を動かして離すと切り替え: "Slide and release to switch",
   ほかのセッションがない: "No other sessions",
+  まだ返事がない: "No reply yet",
 };
