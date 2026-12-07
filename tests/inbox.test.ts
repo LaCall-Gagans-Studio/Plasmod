@@ -110,3 +110,14 @@ describe("受信箱の判断", () => {
     expect(once.at(-1)!.has("task:t_8f2a")).toBe(false);
   });
 });
+
+test("確認カードの「完了」は灰色（muted）のまま。強調（primary）は提案などの先頭に付く", async () => {
+  const { inboxOptions } = await import("../src/server/model");
+  const confirm = inboxOptions({ kind: "confirm", propose: [], text: "" }, "x");
+  expect(confirm[0]).toMatchObject({ id: "ok", label: "完了", tone: "muted" });
+  const withTask = inboxOptions({ kind: "confirm", propose: ["task"], text: "" }, "x");
+  expect(withTask[0].tone).toBe("muted");
+  expect(withTask.find((o) => o.id === "task")?.tone).toBe("default");
+  const reply = inboxOptions({ kind: "reply", propose: [], text: "" }, "x");
+  expect(reply[0].tone).toBe("primary");
+});
