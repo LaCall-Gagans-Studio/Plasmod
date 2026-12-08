@@ -147,6 +147,17 @@ describe("Hermes の API サーバー", () => {
     ]);
   });
 
+  test("カンバンの通知（[kanban] で始まる user 発言）は notice＋noticeFrom=kanban で返す。接頭辞は外す", async () => {
+    messages.k1 = [
+      { role: "user", content: "進めて" },
+      { role: "user", content: "[kanban] Task t_1 completed.\nTitle: テスト\nResult: できた" },
+    ];
+    expect(await api().messages("k1")).toEqual([
+      { role: "user", text: "進めて" },
+      { role: "user", text: "Task t_1 completed.\nTitle: テスト\nResult: できた", notice: true, noticeFrom: "kanban" },
+    ]);
+  });
+
   test("途中経過: 記録の tool_calls を 読める言い回しの行にまとめる（道具の結果は出さない）", async () => {
     const now = Date.now();
     const call = (name: string, args: unknown) => ({ id: name, type: "function", function: { name, arguments: JSON.stringify(args) } });

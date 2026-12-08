@@ -308,8 +308,10 @@ export class HermesApi {
       if (role !== "user" && role !== "assistant") continue; // tool（道具の結果）は出さない
       const x = extractMedia(textOf(m.content ?? m.text));
       const media = mediaOf([...new Set([...x.paths, ...attachedPaths(m)])]);
-      const notice = role === "user" && m.display_kind === "internal_notification";
-      if (x.text || media.length) out.push({ role, text: x.text, ...(notice ? { notice: true } : {}), ...(media.length ? { media } : {}) });
+      // カンバンの通知（"[kanban] Task … completed." で始まる）は role=user で届くが、本人の発言ではない
+      const kanban = role === "user" && /^\[kanban\] /.test(x.text);
+      const notice = kanban || (role === "user" && m.display_kind === "internal_notification");
+      if (x.text || media.length) out.push({ role, text: kanban ? x.text.replace(/^\[kanban\] /, "") : x.text, ...(notice ? { notice: true } : {}), ...(kanban ? { noticeFrom: "kanban" as const } : {}), ...(media.length ? { media } : {}) });
       if (role === "assistant" && Array.isArray(m.tool_calls)) pushSteps(out, callLabels(m.tool_calls), toMs(m.timestamp ?? m.created_at) || undefined);
     }
     return out;
