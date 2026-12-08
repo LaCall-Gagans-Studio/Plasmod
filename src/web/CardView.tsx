@@ -2,7 +2,7 @@ import { IconButton } from "./sheet";
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { ing } from "./dots";
 import { type AgentProfile, type Card, type CardOption, DEFAULT_TEAMS, type Snapshot, type SnoozeKind, type Team, teamOfProfile } from "../shared/types";
-import { act, ActFailed, hideCard, markSeen, refreshSnapshot, unhideCard } from "./api";
+import { act, ActFailed, hideCard, isHiddenCard, markSeen, refreshSnapshot, unhideCard } from "./api";
 import { submit } from "./outbox";
 import { useAgents } from "./session-data";
 import { TaskBadges, refsIn } from "./badges";
@@ -186,6 +186,24 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
     if (present) markSeen(cardKey);
   }, [cardKey, present]);
 
+  /** 一覧を取り直しても無かったカード（ok=取り直しがサーバーから取れたか） */
+  const [gone, setGone] = useState<{ key: string; ok: boolean }>({ key: "", ok: false });
+  const haveSnap = !!snap;
+  useEffect(() => {
+    if (!haveSnap || present || isHiddenCard(cardKey)) return;
+    let alive = true;
+    void refreshSnapshot().then((ok) => alive && setGone({ key: cardKey, ok }));
+    return () => {
+      alive = false;
+    };
+  }, [cardKey, haveSnap, present]);
+  // 取り直した一覧にも無い: 次のカードへ（履歴は積まない。戻るで無いカードに戻らない）
+  useEffect(() => {
+    if (present || gone.key !== cardKey || !gone.ok || done || stale || isHiddenCard(cardKey)) return;
+    toast("そのカードは、もう判断済みでした");
+    location.replace(nextHref());
+  }, [present, gone, cardKey]);
+
   /**
    * 判断したあとに開くカード: 今のカードの次（3枚目を判断したら、繰り上がった新しい3枚目＝前の4枚目）。
    * 最後のカードなら1つ前、無ければチャットへ。伏せたカードは BackLog のあとに並ぶ
@@ -306,6 +324,10 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   if (!snap) {
     return <AmoebaLoader />;
   }
+
+  // 無いカードを開いても行き止まりの画面にしない。まず今の一覧を取り直し（前回の写しが古いだけかもしれない）、
+  // それでも無ければ判断済み。次のカード（無ければホーム）へ静かに移る
+  if (!card && !done && !stale && !isHiddenCard(cardKey) && gone.key !== cardKey) return <AmoebaLoader />;
 
   if (!card) {
     return (
