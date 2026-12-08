@@ -216,6 +216,7 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
             pointerEvents: interactive && visible ? "auto" : "none",
             opacity: innerOpacity,
             transform: inner,
+            ["--bubble-accent" as string]: p.color,
             transition: dragging ? "none" : "opacity 200ms ease-out, transform 200ms var(--ease-out)",
           }}
         >

@@ -311,6 +311,14 @@ button:not(:disabled):active {
   box-shadow: 0 14px 32px -14px rgb(0 0 0 / 0.38), 0 2px 6px -2px rgb(0 0 0 / 0.14);
   animation: gh-bubble-in 560ms cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
 }
+/* 黒背景でも浮いて見えるように、暗いテーマでは縁を明るくして、エージェントの色を弱く外側へにじませる（静的な影だけ。動かさない） */
+:root[data-theme="dark"] .gh-bubble {
+  border-color: color-mix(in srgb, var(--color-ink) 24%, transparent);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-ink) 7%, transparent),
+    0 0 20px -2px color-mix(in srgb, var(--bubble-accent, var(--color-ink)) 38%, transparent),
+    0 14px 32px -14px rgb(0 0 0 / 0.6);
+}
 @keyframes gh-bubble-sheen {
   from { transform: translate3d(-120%, 0, 0); }
   to { transform: translate3d(120%, 0, 0); }
