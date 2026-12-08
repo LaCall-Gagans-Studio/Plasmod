@@ -512,3 +512,14 @@ export function hiddenSteps(count: number, live: boolean, opened: boolean): numb
   if (opened) return 0;
   return Math.max(0, count - (live ? STEPS_LIVE_MAX : STEPS_FOLDED));
 }
+
+/** 一番下へ流れる時間（ms）。近いと短く、遠くても 0.9 秒まで */
+export function glideMs(dist: number) {
+  return Math.round(Math.min(900, Math.max(350, 300 + Math.sqrt(Math.max(0, dist)) * 8)));
+}
+
+/** 出だしと着地がなめらかな進み方（0〜1 → 0〜1） */
+export function glideEase(p: number) {
+  const t = Math.min(1, Math.max(0, p));
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
