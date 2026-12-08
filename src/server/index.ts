@@ -61,6 +61,8 @@ hub.start();
 // serveStatic は cwd からの相対パスを取る
 const webRoot = relative(process.cwd(), join(import.meta.dir, "../../dist/web")) || ".";
 const hermes = new Map([...parseHermesApi(config.hermesApi)].map(([id, ep]) => [id, new HermesApi(id, ep)]));
+// 「[kanban] Task …」の形の発言が本当にカンバンの通知かを、カードの記録と突き合わせて確かめる
+HermesApi.kanbanTask = (id) => source.task(id);
 const sessions = new SessionService(bridge, hermes, () => hub.changed(), (id) => {
   const p = findProfile(config.profiles, id);
   return p ? config.profiles.indexOf(p) : config.profiles.length;

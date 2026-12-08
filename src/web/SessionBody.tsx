@@ -264,7 +264,8 @@ function StepsView({ steps, compact, live = false }: { steps: string[]; compact:
 }
 
 /** Hermes の内部通知（担当の処理結果など）。本人の発言ではないので、吹き出しにせず薄い通知として出す。長いときは押すと開く */
-function NoticeView({ text, compact }: { text: string; compact: boolean }) {
+function NoticeView({ text, compact, from }: { text: string; compact: boolean; from?: "kanban" }) {
+  if (from === "kanban") return <KanbanNotice text={text} compact={compact} />;
   const [open, setOpen] = useState(false);
   const long = text.length > 140 || text.includes("\n");
   const shown = open || compact ? text : text.split("\n")[0].slice(0, 140);
@@ -273,6 +274,34 @@ function NoticeView({ text, compact }: { text: string; compact: boolean }) {
       <span className="text-[10.5px] font-bold tracking-wide">システム通知（あなたの発言ではない）</span>
       <span className="whitespace-pre-wrap break-words">{shown}{long && !open && !compact ? "…" : ""}</span>
       {long && !compact && <button onClick={() => setOpen(!open)} className="self-start underline-offset-2 hover:underline">{open ? "閉じる" : "全文を開く"}</button>}
+    </div>
+  );
+}
+
+/**
+ * カンバンからの通知（担当カードの状態）。画面の中央に、カンバンからだと分かる札として出す
+ * （本人の発言の右寄せの吹き出しと取り違えない）。通常は1〜2行、押すと全文
+ */
+function KanbanNotice({ text, compact }: { text: string; compact: boolean }) {
+  const [open, setOpen] = useState(false);
+  const lines = text.split("\n").filter((l) => l.trim());
+  const head = lines.find((l) => /^Task /.test(l)) ?? lines[0] ?? "";
+  const title = lines.find((l) => l.startsWith("Title:"))?.slice(6).trim();
+  const result = lines.find((l) => l.startsWith("Result:"))?.slice(7).trim();
+  const done = /completed/.test(head);
+  const blocked = /blocked/.test(head);
+  return (
+    <div role="note" aria-label="カンバンからの通知" className="flex w-full justify-center">
+      <div className="flex w-full max-w-[92%] flex-col gap-1 rounded-xl border border-line-2 bg-chip/50 px-3 py-2 text-center font-sans text-[11.5px] leading-snug text-mute md:max-w-[78%]">
+        <span className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold tracking-wide">
+          <span className="rounded-full border border-line-2 px-1.5 py-px">カンバン</span>
+          {done ? "完了" : blocked ? "止まっています" : "通知"}
+        </span>
+        {title && <span className="break-words text-[12px] font-semibold text-ink">{title}</span>}
+        {!open && compact && result ? <span className="whitespace-pre-wrap break-words">{result}</span> : !title && <span className="break-words">{head}</span>}
+        {open && !compact && <span className="whitespace-pre-wrap break-words text-left opacity-80">{text}</span>}
+        {!compact && <button onClick={() => setOpen(!open)} className="self-center underline-offset-2 hover:underline">{open ? "閉じる" : "全文を開く"}</button>}
+      </div>
     </div>
   );
 }
@@ -475,7 +504,7 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
         m.role === "steps" ? (
           <StepsView key={i} steps={m.steps ?? []} compact={compact} live={i === live} />
         ) : m.notice ? (
-          <NoticeView key={i} text={m.text} compact={compact} />
+          <NoticeView key={i} text={m.text} compact={compact} from={m.noticeFrom} />
         ) : m.role === "user" ? (
           <div key={i} className={BUBBLE}><Linkify text={m.text} />{m.media && <MediaList items={m.media} />}</div>
         ) : (

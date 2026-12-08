@@ -1,5 +1,5 @@
 // セッション。Claude Code は plasmod-bridge、Hermes のエージェント（ハブ・経理エージェント…）は Hermes の API サーバーにつなぐ。
-import type { ChatMessage, HermesApproval, HermesMessage, HistoryCursor, MediaItem, OlderPage, SessionInfo, SessionView } from "../shared/types";
+import type { ChatMessage, HermesApproval, TaskDetail, HermesMessage, HistoryCursor, MediaItem, OlderPage, SessionInfo, SessionView } from "../shared/types";
 import { CLAUDE_AGENT, type RuntimeKind } from "../shared/types";
 import { hermesApprovalCard, permissionCard } from "./model";
 import type { BridgeClient } from "./bridge";
@@ -243,7 +243,62 @@ class HermesHttpError extends Error {
   }
 }
 
+/** カンバンの通知として疑う発言（"[kanban] Task <id> <状態>." の1行目）の、見分けに使う中身 */
+interface KanbanClaim {
+  taskId: string;
+  title: string;
+  /** 発言の時刻（ms）。分からなければ 0 */
+  at: number;
+  /** 通知として扱わないとき、元の本文に戻す */
+  original: string;
+  /** Hermes 本体が内部通知の印（display_kind）を付けていたか。付いていれば通知のままにする */
+  internal: boolean;
+}
+
+/** 通知の時刻と、カンバンの出来事の時刻の許容差。通知は出来事の直後に届く */
+const KANBAN_EVENT_BEFORE_MS = 10 * 60_000;
+const KANBAN_EVENT_AFTER_MS = 60_000;
+
+/** 本文が「カンバンの通知の形」か。形だけでは決めない（本人が打てる）ので、実在の確認は verifyKanban */
+function kanbanClaim(text: string, at: number, internal: boolean): KanbanClaim | null {
+  const m = /^\[kanban\] Task (\S+) [^\n]*\.\nTitle: ([^\n]*)/.exec(text);
+  return m ? { taskId: m[1], title: m[2].trim(), at, original: text, internal } : null;
+}
+
 export class HermesApi {
+  /**
+   * カンバンのカードの詳細を引く口（index.ts で仲介につなぐ）。
+   * 通知の形の発言が本当にカンバンから来たかを、カードの実在・題名・出来事の時刻で確かめるのに使う。無ければ全部「本人の発言」のまま
+   */
+  static kanbanTask: ((id: string) => Promise<TaskDetail>) | null = null;
+  private kanbanChecked = new Map<string, boolean>();
+
+  /** 形が通知でも、カードが実在し、題名が合い、近い時刻に出来事があるものだけをカンバンの通知と認める */
+  private async verifyKanban(c: KanbanClaim): Promise<boolean> {
+    const key = `${c.taskId}\n${c.at}\n${c.title}`;
+    const hit = this.kanbanChecked.get(key);
+    if (hit !== undefined) return hit;
+    let ok = false;
+    try {
+      const d = HermesApi.kanbanTask ? await HermesApi.kanbanTask(c.taskId) : null;
+      ok =
+        !!d &&
+        d.task.title.trim() === c.title &&
+        c.at > 0 &&
+        d.events.some((e) => {
+          const t = toMs(e.created_at);
+          return t >= c.at - KANBAN_EVENT_BEFORE_MS && t <= c.at + KANBAN_EVENT_AFTER_MS;
+        });
+    } catch {
+      ok = false; // 確かめられないときは、本人の発言として出す
+    }
+    if (this.kanbanChecked.size > 500) this.kanbanChecked.clear();
+    this.kanbanChecked.set(key, ok);
+    return ok;
+  }
+
+  private claims = new WeakMap<HermesMessage, KanbanClaim>();
+
   constructor(
     readonly profile: string,
     private ep: HermesEndpoint,
@@ -298,7 +353,18 @@ export class HermesApi {
     const raw = rows.length;
     if (opts.before !== undefined) rows = rows.filter((m) => !(typeof m.id === "number" && m.id >= opts.before!));
     const ids = rows.map((m) => m.id).filter((v): v is number => typeof v === "number");
-    return { messages: this.toMessages(rows), raw, oldest: ids.length ? Math.min(...ids) : null };
+    const messages = this.toMessages(rows);
+    await Promise.all(
+      messages.map(async (m) => {
+        const c = this.claims.get(m);
+        if (!c || (await this.verifyKanban(c))) return;
+        // 通知の形をしているだけで、カンバンの記録に裏づけがない（本人が打った可能性）。本人の発言のまま出す
+        m.text = c.original;
+        delete m.noticeFrom;
+        if (!c.internal) delete m.notice;
+      }),
+    );
+    return { messages, raw, oldest: ids.length ? Math.min(...ids) : null };
   }
 
   private toMessages(rows: Record<string, unknown>[]): HermesMessage[] {
@@ -308,8 +374,16 @@ export class HermesApi {
       if (role !== "user" && role !== "assistant") continue; // tool（道具の結果）は出さない
       const x = extractMedia(textOf(m.content ?? m.text));
       const media = mediaOf([...new Set([...x.paths, ...attachedPaths(m)])]);
-      const notice = role === "user" && m.display_kind === "internal_notification";
-      if (x.text || media.length) out.push({ role, text: x.text, ...(notice ? { notice: true } : {}), ...(media.length ? { media } : {}) });
+      // カンバンの通知は role=user で届くが本人の発言ではない。形（"[kanban] Task … / Title: …"）だけでは本人が打てるので、
+      // ここでは「疑い」を付けるだけにして、page() がカンバンの記録と突き合わせて確定する
+      const internal = role === "user" && m.display_kind === "internal_notification";
+      const claim = role === "user" ? kanbanClaim(x.text, toMs(m.timestamp ?? m.created_at), internal) : null;
+      const notice = !!claim || internal;
+      if (x.text || media.length) {
+        const msg: HermesMessage = { role, text: claim ? x.text.replace(/^\[kanban\] /, "") : x.text, ...(notice ? { notice: true } : {}), ...(claim ? { noticeFrom: "kanban" as const } : {}), ...(media.length ? { media } : {}) };
+        if (claim) this.claims.set(msg, claim);
+        out.push(msg);
+      }
       if (role === "assistant" && Array.isArray(m.tool_calls)) pushSteps(out, callLabels(m.tool_calls), toMs(m.timestamp ?? m.created_at) || undefined);
     }
     return out;
