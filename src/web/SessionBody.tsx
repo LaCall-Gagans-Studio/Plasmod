@@ -235,9 +235,12 @@ function Scroller({ content, resetKey, className, children, onTop, prepended = 0
         {children}
       </div>
       {away && (
-        <button onClick={glideToBottom} aria-label="一番下へ" className="pl-jump absolute bottom-2.5 right-3 flex size-9 items-center justify-center rounded-full border border-line-2 bg-panel text-ink shadow-md">
-          <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
-        </button>
+        // 下中央（幅いっぱいの枠は押せないようにして、ボタンだけ押せる）
+        <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center">
+          <button onClick={glideToBottom} aria-label="一番下へ" className="pl-jump pointer-events-auto flex size-9 items-center justify-center rounded-full border border-line-2 bg-panel text-ink shadow-md">
+            <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
+          </button>
+        </div>
       )}
     </div>
   );
