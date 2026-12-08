@@ -629,3 +629,17 @@ html[data-kbd] .pl-switch {
     animation: none;
   }
 }
+@keyframes pl-jump-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.9);
+  }
+}
+.pl-jump {
+  animation: pl-jump-in var(--motion-base) var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pl-jump {
+    animation: none;
+  }
+}

@@ -11,7 +11,7 @@ import { MediaList } from "./Media";
 import { ChoiceContext, Linkify, RichText } from "./markdown";
 import { parseTerminal, type TermBlock } from "./terminal";
 import { UploadBar } from "./upload";
-import { usd, creditsUsed, claudeLimitItems, hiddenSteps, liveStepsIndex, type OlderState } from "./session-data";
+import { glideEase, glideMs, usd, creditsUsed, claudeLimitItems, hiddenSteps, liveStepsIndex, type OlderState } from "./session-data";
 import { Skeleton } from "./loading";
 
 /** 自分の発言の吹き出し（右寄せ）。広い画面では横に伸びすぎないよう幅を絞る */
@@ -167,11 +167,49 @@ function Scroller({ content, resetKey, className, children, onTop, prepended = 0
     lastHeight.current = el.scrollHeight;
   });
   const [away, setAway] = useState(false);
+  // 「↓」で一番下へ流れている間の rAF。0 なら流れていない
+  const glide = useRef(0);
+  const stopGlide = () => {
+    if (glide.current) cancelAnimationFrame(glide.current);
+    glide.current = 0;
+  };
+  /** 流れている途中で触れたとき。その場で止めて、「↓」を出し直す */
+  const interrupt = () => {
+    if (!glide.current) return;
+    stopGlide();
+    const el = ref.current;
+    if (!el) return;
+    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+    setAway(!stick.current);
+  };
   const toBottom = () => {
+    stopGlide();
     if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
     stick.current = true;
     setAway(false);
   };
+  /** 一番下へふわっと流れる。終点は毎フレーム取り直す（流れている間に増えた分も含める）。触れたらその場で止める */
+  const glideToBottom = () => {
+    const el = ref.current;
+    if (!el) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return toBottom();
+    stopGlide();
+    const from = el.scrollTop;
+    const dist = el.scrollHeight - el.clientHeight - from;
+    if (dist < 2) return toBottom();
+    const ms = glideMs(dist);
+    const t0 = performance.now();
+    setAway(false);
+    const step = (now: number) => {
+      const p = Math.min(1, (now - t0) / ms);
+      const to = el.scrollHeight - el.clientHeight;
+      el.scrollTop = from + (to - from) * glideEase(p);
+      if (p < 1) glide.current = requestAnimationFrame(step);
+      else toBottom();
+    };
+    glide.current = requestAnimationFrame(step);
+  };
+  useEffect(() => stopGlide, []);
   // セッションを切り替えた・自分が送ったときは一番下から
   useEffect(toBottom, [resetKey]);
   useEffect(() => {
@@ -181,8 +219,13 @@ function Scroller({ content, resetKey, className, children, onTop, prepended = 0
     <div className="relative flex min-h-0 flex-1 flex-col">
       <div
         ref={ref}
+        onWheel={interrupt}
+        onTouchStart={interrupt}
+        onPointerDown={interrupt}
         onScroll={(e) => {
           const el = e.currentTarget;
+          // 流れている間は「離れた」とは見なさない（ボタンを出し直さない・追従も切らない）
+          if (glide.current) return;
           stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
           setAway(!stick.current);
           if (onTop && el.scrollTop < 160) onTop();
@@ -192,7 +235,7 @@ function Scroller({ content, resetKey, className, children, onTop, prepended = 0
         {children}
       </div>
       {away && (
-        <button onClick={toBottom} aria-label="一番下へ" className="absolute bottom-2.5 right-3 flex size-9 items-center justify-center rounded-full border border-line-2 bg-panel text-ink shadow-md">
+        <button onClick={glideToBottom} aria-label="一番下へ" className="pl-jump absolute bottom-2.5 right-3 flex size-9 items-center justify-center rounded-full border border-line-2 bg-panel text-ink shadow-md">
           <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg>
         </button>
       )}
