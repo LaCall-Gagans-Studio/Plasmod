@@ -3,13 +3,14 @@ import { ActError } from "../hub";
 import { type ShareFile, checkFiles } from "../share";
 import type { SnoozeKind } from "../../shared/types";
 import { filterHits } from "../search";
+import type { ProfileRegistry } from "../profiles";
 import type { RouteContext } from "./context";
 import { readForm } from "./form";
 import { memoIdOf } from "../../shared/memo-ref";
 
 const SNOOZE_KINDS: SnoozeKind[] = ["3h", "morning", "week"];
 
-export function cardsRoutes({ app, hub, tasks, memos }: RouteContext) {
+export function cardsRoutes({ app, hub, tasks, memos }: RouteContext, registry?: ProfileRegistry) {
   const act = async (key: string, option: string, text: string, via: string, files: ShareFile[] = [], snooze?: SnoozeKind) => {
     try {
       await hub.act(key, option, text, via, files, snooze);
@@ -63,7 +64,9 @@ export function cardsRoutes({ app, hub, tasks, memos }: RouteContext) {
 
   app.get("/api/search", (c) => {
     const q = (c.req.query("q") ?? "").slice(0, 200);
-    let hits = hub.find(q);
+    // 「検索に出さない」にしたエージェントの会話は、索引から外れる前でも結果に出さない
+    const excluded = registry?.searchExcluded() ?? new Set<string>();
+    let hits = hub.find(q).filter((h) => !(h.kind === "session" && excluded.has(h.ref.split("/")[0])));
     // 番号（MEMO-9）そのものなら、そのメモを一番上に（アーカイブ済みも番号なら引ける）
     const memoId = memoIdOf(q);
     const memo = memoId !== null ? memos?.get(memoId) : null;

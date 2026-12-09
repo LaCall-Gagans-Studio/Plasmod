@@ -22,7 +22,8 @@ function setup() {
       return texts[id];
     },
   };
-  return { search, lists, texts, reads, marks, ix: new SessionIndexer(source, search, (a) => marks[a] ?? [], 0) };
+  const excluded = new Set<string>();
+  return { search, lists, texts, reads, marks, excluded, ix: new SessionIndexer(source, search, (a) => marks[a] ?? [], 0, () => excluded) };
 }
 
 describe("会話の索引", () => {
@@ -59,6 +60,22 @@ describe("会話の索引", () => {
     marks.default = [{ id: "h", hidden_at: 5 } as unknown as SessionMark];
     await ix.run();
     expect(search.search("消す予定")).toEqual([]);
+  });
+
+  test("「検索に出さない」のエージェントは入れず、入っていたものも外す。戻せば入れ直す", async () => {
+    const { search, lists, texts, excluded, ix } = setup();
+    lists.default = [info({ id: "a", last: 1 })];
+    lists.dev = [info({ agent: "dev", id: "b", last: 1 })];
+    texts.a = "共通の話題 default 側";
+    texts.b = "共通の話題 dev 側";
+    await ix.run();
+    expect(search.search("共通の話題")).toHaveLength(2);
+    excluded.add("dev");
+    await ix.run();
+    expect(search.search("共通の話題").map((h) => h.ref)).toEqual(["default/a"]);
+    excluded.delete("dev");
+    await ix.run();
+    expect(search.search("共通の話題")).toHaveLength(2);
   });
 
   test("読めないセッションがあっても他は進み、次の周でまた試す", async () => {

@@ -144,14 +144,15 @@ export function agentsRoutes({ app, cfg, hub, store, teams, names, roles }: Rout
 
   app.patch("/api/agents-settings/:id", async (c) => {
     if (!registry) return c.json({ ok: false, error: "使えない" }, 404);
-    const b = await c.req.json<{ name?: unknown; color?: unknown; hidden?: unknown; avatar?: unknown; role?: unknown; team?: unknown }>().catch(() => ({}) as Record<string, unknown>);
-    const patch: { name?: string; color?: string; hidden?: boolean; avatar?: null; role?: string; team?: string } = {};
+    const b = await c.req.json<{ name?: unknown; color?: unknown; hidden?: unknown; avatar?: unknown; role?: unknown; team?: unknown; noSearch?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    const patch: { name?: string; color?: string; hidden?: boolean; avatar?: null; role?: string; team?: string; noSearch?: boolean } = {};
     if (typeof b.name === "string") patch.name = b.name.trim().slice(0, 40);
     if (typeof b.color === "string") {
       if (!COLOR.test(b.color)) return c.json({ ok: false, error: "色が不正" }, 400);
       patch.color = b.color;
     }
     if (typeof b.hidden === "boolean") patch.hidden = b.hidden;
+    if (typeof b.noSearch === "boolean") patch.noSearch = b.noSearch;
     if (typeof b.role === "string") patch.role = b.role.trim().slice(0, 40);
     if (b.avatar === null) patch.avatar = null;
     if (b.team !== undefined) {
