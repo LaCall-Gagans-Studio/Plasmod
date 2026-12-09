@@ -264,8 +264,10 @@ function StepsView({ steps, compact, live = false }: { steps: string[]; compact:
 }
 
 /** Hermes の内部通知（担当の処理結果など）。本人の発言ではないので、吹き出しにせず薄い通知として出す。長いときは押すと開く */
-function NoticeView({ text, compact, from }: { text: string; compact: boolean; from?: "kanban" }) {
+function NoticeView({ text, compact, from }: { text: string; compact: boolean; from?: "kanban" | "cron" | "talk" }) {
   if (from === "kanban") return <KanbanNotice text={text} compact={compact} />;
+  if (from === "cron") return <CenterCard kind="cron" text={text} compact={compact} />;
+  if (from === "talk") return <CenterCard kind="talk" text={text} compact={compact} />;
   const [open, setOpen] = useState(false);
   const long = text.length > 140 || text.includes("\n");
   const shown = open || compact ? text : text.split("\n")[0].slice(0, 140);
@@ -274,6 +276,43 @@ function NoticeView({ text, compact, from }: { text: string; compact: boolean; f
       <span className="text-[10.5px] font-bold tracking-wide">システム通知（あなたの発言ではない）</span>
       <span className="whitespace-pre-wrap break-words">{shown}{long && !open && !compact ? "…" : ""}</span>
       {long && !compact && <button onClick={() => setOpen(!open)} className="self-start underline-offset-2 hover:underline">{open ? "閉じる" : "全文を開く"}</button>}
+    </div>
+  );
+}
+
+/**
+ * 定期実行（cron）の指示と、カードから「〇〇と話す」で送った相談の最初の発言。
+ * どちらも長い指示文なので、右寄せの吹き出しにせず、画面の中央に「何が始めたか」が分かる札として出す。通常は要点だけ、押すと全文
+ * アイコンは Lucide（ISC License, https://lucide.dev）の clock / message-circle
+ */
+function CenterCard({ kind, text, compact }: { kind: "cron" | "talk"; text: string; compact: boolean }) {
+  const [open, setOpen] = useState(false);
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const cron = kind === "cron";
+  // 相談: 1行目は「カードの題名（相談）」。末尾の「〇〇から: …」（無ければ既定の依頼文）が、本人のひとこと
+  const title = cron ? undefined : lines[0]?.replace(/（相談）$/, "");
+  const note = cron ? undefined : [...lines].reverse().find((l) => /^[^:：\s]{1,20}から[:：]/.test(l))?.replace(/^[^:：]*[:：]\s*/, "") ?? lines.at(-1);
+  const summary = cron ? lines[0]?.slice(0, 120) : note?.slice(0, 120);
+  const icon = cron ? (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <polyline points="12 6 12 12 16 14" />
+    </>
+  ) : (
+    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+  );
+  return (
+    <div role="note" aria-label={cron ? "定期実行の指示" : "カードから始めた相談"} className="flex w-full justify-center">
+      <div className="flex w-full max-w-[92%] flex-col items-center gap-1.5 rounded-2xl border border-line-2 bg-chip/50 px-4 py-3 text-center font-sans text-[12px] leading-snug text-mute md:max-w-[78%]">
+        <span className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold tracking-wide">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icon}</svg>
+          {cron ? "定期実行で始まりました" : "カードから相談を始めました"}
+        </span>
+        {title && <span className="break-words text-[13px] font-semibold text-ink">{title}</span>}
+        {!open && summary && <span className="break-words">{summary}{!compact && (cron ? lines.length > 1 || (lines[0]?.length ?? 0) > 120 : (note?.length ?? 0) > 120) ? "…" : ""}</span>}
+        {open && !compact && <span className="whitespace-pre-wrap break-words text-left text-[11.5px] opacity-80">{text}</span>}
+        {!compact && <button onClick={() => setOpen(!open)} className="underline-offset-2 hover:underline">{open ? "閉じる" : cron ? "指示の全文を開く" : "送った内容を開く"}</button>}
+      </div>
     </div>
   );
 }
