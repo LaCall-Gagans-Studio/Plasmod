@@ -338,6 +338,49 @@ button:not(:disabled):active {
   .gh-bubble-sheen, .gh-bubble-fade { animation: none; }
 }
 
+/* つながらなかったときの表示（loading.tsx の Unreachable）: 触手が窓口へ伸びて、×の火花に弾かれて縮む。3.2秒の繰り返し */
+@keyframes gh-unr-arm {
+  0%, 8% { transform: scaleX(0.12); }
+  38% { transform: scaleX(1); }
+  46% { transform: scaleX(1); }
+  54% { transform: scaleX(0.82); }
+  88%, 100% { transform: scaleX(0.12); }
+}
+@keyframes gh-unr-spark {
+  0%, 38% { opacity: 0; transform: scale(0.4); }
+  44% { opacity: 1; transform: scale(1.25); }
+  58% { opacity: 1; transform: scale(1); }
+  74%, 100% { opacity: 0; transform: scale(1); }
+}
+@keyframes gh-unr-port {
+  0%, 38%, 62%, 100% { transform: translate3d(0, 0, 0); }
+  42% { transform: translate3d(3px, 0, 0); }
+  46% { transform: translate3d(-3px, 0, 0); }
+  50% { transform: translate3d(2px, 0, 0); }
+  54% { transform: translate3d(-1px, 0, 0); }
+}
+@keyframes gh-unr-body {
+  0%, 38%, 100% { transform: scale(1, 1); }
+  52% { transform: scale(0.92, 1.06) translate3d(-3px, 0, 0); }
+  66% { transform: scale(1.04, 0.97); }
+}
+@keyframes gh-unr-pupil {
+  0%, 8% { transform: translate3d(-1px, 0, 0); }
+  38%, 54% { transform: translate3d(2px, 0, 0); }
+  88%, 100% { transform: translate3d(-1px, 0, 0); }
+}
+.gh-unr-arm, .gh-unr-spark, .gh-unr-port, .gh-unr-body, .gh-unr-pupil { transform-box: fill-box; }
+.gh-unr-arm { transform-origin: 0 50%; animation: gh-unr-arm 3.2s ease-in-out infinite; }
+.gh-unr-spark { transform-origin: 50% 50%; animation: gh-unr-spark 3.2s ease-out infinite; opacity: 0; }
+.gh-unr-port { animation: gh-unr-port 3.2s ease-out infinite; }
+.gh-unr-body { transform-origin: 50% 50%; animation: gh-unr-body 3.2s ease-in-out infinite; }
+.gh-unr-pupil { animation: gh-unr-pupil 3.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .gh-unr-arm, .gh-unr-port, .gh-unr-body, .gh-unr-pupil { animation: none; }
+  .gh-unr-arm { transform: scaleX(0.9); }
+  .gh-unr-spark { animation: none; opacity: 1; }
+}
+
 /* レポートの動き（Material の emphasized decelerate に寄せる）。動きを減らす設定なら出さない */
 /* 問題のある接続の丸 */
 @keyframes gh-pulse {

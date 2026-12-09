@@ -284,6 +284,38 @@ export function AmoebaLoader() {
   );
 }
 
+/**
+ * サーバーに届かなかった（502〜504・つながらない）ときの表示。体から触手を窓口へ伸ばし、×の火花に弾かれて縮める動きを繰り返す
+ * （Seeking は「待っている」、こちらは「届かなかった」）。動かすのは transform と opacity だけ、動きを減らす設定では止める
+ */
+export function Unreachable({ error, onRetry }: { error: string | null; onRetry: () => void }) {
+  const line = isNewLook();
+  const gateway = !!error && /\b50[234]\b/.test(error);
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 px-4 py-7 text-center" role="alert">
+      <svg width={132} height={64} viewBox="0 0 132 64" aria-hidden="true" className="pl-neon overflow-visible">
+        <g className="gh-unr-port">
+          <circle cx={118} cy={32} r={7} fill="none" stroke="var(--color-mute)" strokeWidth={1.6} />
+          <circle cx={118} cy={32} r={1.8} fill="var(--color-mute)" />
+        </g>
+        <path className="gh-unr-spark" d="M112 26l12 12M124 26l-12 12" stroke="var(--color-orange, #f97316)" strokeWidth={2.4} strokeLinecap="round" fill="none" />
+        <line className="gh-unr-arm" x1={42} y1={32} x2={104} y2={32} stroke={line ? "var(--color-amoeba)" : "var(--color-amoeba)"} strokeWidth={line ? 2.2 : 7} strokeLinecap="round" />
+        <g className="gh-unr-body">
+          <circle cx={30} cy={32} r={line ? 15 : 17} fill={line ? "var(--color-ground)" : "var(--color-amoeba)"} stroke={line ? "var(--color-amoeba)" : "none"} strokeWidth={2.2} />
+          <circle cx={31} cy={31} r={8} fill="#F3F1EC" />
+          <circle className="gh-unr-pupil" cx={33} cy={31} r={4.4} fill="#0D0D0F" />
+        </g>
+      </svg>
+      <div className="text-[13px] font-semibold text-ink">{gateway ? "サーバーにつながりませんでした" : "窓口に届きませんでした"}</div>
+      <div className="max-w-[300px] text-[11.5px] leading-snug text-mute">
+        {gateway ? "アプリの更新や再起動の途中かもしれません。少し待ってから、もう一度つないでください" : "通信が切れたか、サーバーが応えていません"}
+        {error && <span className="mt-1 block font-mono text-[10.5px] opacity-70">{error}</span>}
+      </div>
+      <button onClick={onRetry} className="mt-1 min-h-9 rounded-pill border border-line-2 px-4 text-[12.5px] text-ink active:bg-chip">もう一度つなぐ</button>
+    </div>
+  );
+}
+
 export function Skeleton({ rows = 3, className = "" }: { rows?: number; className?: string }) {
   return (
     <div className={`flex flex-col gap-2.5 px-4 py-3 ${className}`} role="status" aria-label="読み込み中">

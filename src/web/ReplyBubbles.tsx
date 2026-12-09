@@ -209,6 +209,7 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
               open();
             } else if (e.key === "Delete" || e.key === "Backspace" || e.key === "Escape") dismiss();
           }}
+          data-noswipe="1"
           className="gh-bubble group relative h-full select-none overflow-hidden rounded-2xl border border-line bg-panel text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink"
           style={{
             touchAction: "pan-y",
