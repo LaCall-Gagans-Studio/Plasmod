@@ -20,6 +20,11 @@ export function hideCard(key: string) {
   for (const fn of hiddenListeners) fn();
 }
 
+/** ここで判断して畳んだカードか（開いたままの画面が「無いカード」と取り違えないための印） */
+export function isHiddenCard(key: string) {
+  return hidden.has(key);
+}
+
 /** 畳んだのを取り消す（送れなかったとき、カードを列に戻す） */
 export function unhideCard(key: string) {
   if (!hidden.delete(key)) return;
@@ -36,10 +41,10 @@ export function withoutHidden(s: Snapshot, now = Date.now()): Snapshot {
   return { ...s, cards: s.cards.filter((c) => !hidden.has(c.key)), snoozed: s.snoozed?.filter((c) => !hidden.has(c.key)) };
 }
 
-let refetchSnapshot: () => void = () => {};
-/** 判断のあとなど、ストリームを待たずに今の一覧を取り直す */
-export function refreshSnapshot() {
-  refetchSnapshot();
+let refetchSnapshot: () => Promise<boolean> = async () => false;
+/** 判断のあとなど、ストリームを待たずに今の一覧を取り直す。サーバーから取れたら true */
+export function refreshSnapshot(): Promise<boolean> {
+  return refetchSnapshot();
 }
 
 const SNAP_KEY = "gh-last-snapshot";
@@ -79,7 +84,7 @@ export function useSnapshot(): { snap: Snapshot | null; online: boolean } {
     let firstDone = false;
     let retries = 0;
     let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    const load = (): Promise<void> => {
+    const load = (): Promise<boolean> => {
       const t0 = performance.now();
       return fetch("/api/snapshot", { cache: "no-store" })
         .then((r) => {
@@ -91,17 +96,19 @@ export function useSnapshot(): { snap: Snapshot | null; online: boolean } {
           firstDone = true;
           setSnap(s);
           reportStartup(Date.now(), retries);
+          return true;
         })
         .catch(() => {
-          if (firstDone || retryTimer) return;
+          if (firstDone || retryTimer) return false;
           retries++;
           retryTimer = setTimeout(() => {
             retryTimer = null;
             void load();
           }, Math.min(8000, 500 * 2 ** Math.min(retries, 5)));
+          return false;
         });
     };
-    refetchSnapshot = () => void load();
+    refetchSnapshot = load;
     // 最初の1枚はすぐ取りに行き、以降はストリームで受ける
     void load();
     const noStream = new URLSearchParams(location.search).has("nostream"); // ヘッドレスでのスクショ確認用
