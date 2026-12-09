@@ -17,6 +17,19 @@ describe("順番待ちの発言", () => {
   });
 });
 
+describe("カードから話した相談（中央の札）と送信中の吹き出し", () => {
+  const talk = "請求書（相談）\n\nPlasmod のカードについて相談したいです。";
+  const view = (): SessionView => ({ kind: "chat", messages: [{ role: "user", text: talk, notice: true, noticeFrom: "talk" }], alive: true, working: true });
+  test("履歴に札として載ったら、同じ発言の吹き出しは引っ込める（二重に出さない）", () => {
+    expect(isDelivered(out({ text: talk, status: "sending", at: Date.now() }), view())).toBe(true);
+    expect(isDelivered(out({ text: talk, status: "sent", at: Date.now() }), view())).toBe(true);
+  });
+  test("カンバンなどの通知は本人の発言として数えない", () => {
+    const v: SessionView = { kind: "chat", messages: [{ role: "user", text: talk, notice: true, noticeFrom: "kanban" }], alive: true, working: true };
+    expect(isDelivered(out({ text: talk, status: "sending", at: Date.now() }), v)).toBe(false);
+  });
+});
+
 describe("送信中の吹き出し（二重表示の判定）", () => {
   // ChatMessage.at はミリ秒（sessions.ts の toChat で直している）
   test("失敗は常に出し続ける。送信中でも、送り始めより後に同じ発言が記録されたら引っ込める", () => {

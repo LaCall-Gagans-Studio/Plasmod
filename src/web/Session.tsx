@@ -723,8 +723,8 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
 
   return (
     <div className="flex h-full bg-ground font-mono text-ink">
-      {/* 広い画面: 常に右に出す */}
-      <aside className="order-last hidden w-[280px] flex-none border-l border-line md:block">{sidebar}</aside>
+      {/* 広い画面（タブレット・PC）: 従来どおり常に左に出す。右側にするのはスマホの引き出しだけ */}
+      <aside className="hidden w-[280px] flex-none border-r border-line md:block">{sidebar}</aside>
       {/* スマホ: 右から出る引き出し。出し入れは動かす（右から左へなぞっても開く）。開いている間は左のメニューを出さない */}
       <div data-noswipe="1" className={`fixed inset-0 z-20 flex flex-row-reverse md:hidden ${open ? "" : "pointer-events-none"}`} aria-hidden={!open}>
         <aside

@@ -1,5 +1,6 @@
 // 速さを測ってサーバーに残す（v2.0 の基準値）。測れなくても画面には何も影響させない。
 import type { ChatMessage, HermesMessage, PerfName, SessionView } from "../shared/types";
+import { isOwnMessage } from "../shared/messages";
 
 const via = () => (/; wv\)/.test(navigator.userAgent) ? "apk" : "browser");
 
@@ -59,7 +60,7 @@ export function replySeen(view: SessionView, text: string): boolean {
   const t = text.trim();
   if (view.kind === "chat") {
     const ms: HermesMessage[] = view.messages;
-    const i = ms.findLastIndex((m) => m.role === "user" && !m.notice && m.text.trim().startsWith(t));
+    const i = ms.findLastIndex((m) => isOwnMessage(m) && m.text.trim().startsWith(t));
     return i >= 0 && ms.slice(i + 1).some((m) => m.role === "assistant" && m.text.trim() !== "");
   }
   const ms: ChatMessage[] = view.messages ?? [];
