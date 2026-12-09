@@ -91,6 +91,16 @@ describe("エージェントの一覧", () => {
     expect(() => r.setOverride("none", { name: "x" })).toThrow("無い");
   });
 
+  test("検索に出さない設定を保存し、検索から外す対象として返す", () => {
+    const r = new ProfileRegistry(new Database(":memory:"), [P("default", "元")], () => false);
+    r.setDiscovered(["default", "acct"]);
+    expect(r.searchExcluded().size).toBe(0);
+    r.setOverride("acct", { noSearch: true, hidden: true });
+    expect([...r.searchExcluded()]).toEqual(["acct"]);
+    r.setOverride("acct", { noSearch: false });
+    expect(r.searchExcluded().size).toBe(0);
+  });
+
   test("呼び名の保存", () => {
     const s = new AppSettings(new Database(":memory:"));
     expect(s.get("owner")).toBeNull();

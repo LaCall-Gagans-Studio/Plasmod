@@ -8,7 +8,7 @@ import { AvatarCrop } from "./AvatarCrop";
 import { PatternPicker, TeamFlag, flagColors, flagPatternOf } from "./team-flag";
 import { ColorButton, ColorPicker } from "./color-picker";
 
-export type ManagedAgent = AgentProfile & { hidden?: boolean; nameSync?: NameSync; roleSync?: NameSync };
+export type ManagedAgent = AgentProfile & { hidden?: boolean; noSearch?: boolean; nameSync?: NameSync; roleSync?: NameSync };
 
 /** 色の明るさから、上に載せる文字の色を決める（WCAG の相対輝度） */
 export function inkOn(color: string): "#17171a" | "#ffffff" {
@@ -57,7 +57,7 @@ export function useAgentSettings() {
     const at = ++edits.current;
     setSave({ state: "saving" });
     // 返事を待たずに、画面にはすぐ反映する。失敗したらサーバーの値に戻す
-    setAgents((cur) => cur && cur.map((a) => (a.id === id ? { ...a, ...Object.fromEntries(Object.entries(body).filter(([k, v]) => ["name", "role", "color", "team", "hidden"].includes(k) && v !== undefined).map(([k, v]) => [k, typeof v === "string" && (k === "name" || k === "role") ? v.trim() : v])) } : a)));
+    setAgents((cur) => cur && cur.map((a) => (a.id === id ? { ...a, ...Object.fromEntries(Object.entries(body).filter(([k, v]) => ["name", "role", "color", "team", "hidden", "noSearch"].includes(k) && v !== undefined).map(([k, v]) => [k, typeof v === "string" && (k === "name" || k === "role") ? v.trim() : v])) } : a)));
     return fetch(`/api/agents-settings/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(async (r) => {
         await take(r, at);
@@ -323,6 +323,15 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
         </span>
         <span className={`relative h-6 w-10 flex-none rounded-pill transition-colors ${a.hidden ? "bg-ink" : "bg-line-2"}`}>
           <span className={`absolute top-0.5 size-5 rounded-full bg-paper shadow-sm transition-transform ${a.hidden ? "translate-x-[18px]" : "translate-x-0.5"}`} />
+        </span>
+      </button>
+      <button role="switch" aria-checked={!!a.noSearch} onClick={() => void patch(a.id, { noSearch: !a.noSearch })} className="flex min-h-11 items-center gap-3 border-t border-line pt-3 text-left">
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="text-[13px] text-ink">検索に出さない</span>
+          <span className="text-[11px] text-mute">このエージェントの会話を、検索の結果に出さない。あとで戻せる</span>
+        </span>
+        <span className={`relative h-6 w-10 flex-none rounded-pill transition-colors ${a.noSearch ? "bg-ink" : "bg-line-2"}`}>
+          <span className={`absolute top-0.5 size-5 rounded-full bg-paper shadow-sm transition-transform ${a.noSearch ? "translate-x-[18px]" : "translate-x-0.5"}`} />
         </span>
       </button>
       {save && save.state !== "idle" && (

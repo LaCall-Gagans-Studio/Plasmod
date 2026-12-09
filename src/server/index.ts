@@ -99,7 +99,7 @@ if (source instanceof BrokerSource) {
     });
   void boot(0);
 }
-new SessionIndexer(sessions, hub.search, (agent) => store.sessionMarks(agent)).start();
+new SessionIndexer(sessions, hub.search, (agent) => store.sessionMarks(agent), undefined, () => registry.searchExcluded()).start();
 const dev = new DevService(config.githubToken ? new GitHub(config.githubToken, fetch, config.githubApi) : null, config.githubOwner);
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.sweep(), 3600_000);

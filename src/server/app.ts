@@ -43,7 +43,7 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   const ctx: RouteContext = { ...services, app, cfg, hub, store };
   liveRoutes(ctx);
   agentsRoutes(ctx, services.registry);
-  cardsRoutes(ctx);
+  cardsRoutes(ctx, services.registry);
   reportsRoutes(ctx);
   kanbanRoutes(ctx);
   sharesRoutes(ctx);
