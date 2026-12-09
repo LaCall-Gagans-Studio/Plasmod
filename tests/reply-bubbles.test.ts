@@ -6,7 +6,7 @@ import { FixtureSource } from "../src/server/kanban";
 import { Notifier } from "../src/server/notify";
 import { NotifyFeed } from "../src/server/notify-feed";
 import { Store } from "../src/server/store";
-import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, sessionOfHash, swipeOutcome, dragOffset } from "../src/web/reply-bubbles";
+import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, setPanelSession, sessionOfHash, swipeOutcome, dragOffset } from "../src/web/reply-bubbles";
 
 const ev = (agent: string, session: string, text = "終わりました", at = 1) => ({ agent, session, text, at });
 
@@ -23,6 +23,17 @@ describe("返事バブルの本文", () => {
 
 describe("返事バブルの積み方", () => {
   beforeEach(() => resetBubbles());
+
+  test("トップ画面の小窓で開いているセッションの返事は積まない。閉じれば積む。開いたら残っていたバブルも流す", () => {
+    pushReply(ev("reki", "a", "先に届いた"), "#/");
+    expect(currentBubbles().length).toBe(1);
+    setPanelSession({ agent: "reki", id: "a" });
+    expect(currentBubbles().length).toBe(0);
+    expect(pushReply(ev("reki", "a", "見ている最中"), "#/")).toBeNull();
+    expect(pushReply(ev("reki", "other", "別のセッション"), "#/")).not.toBeNull();
+    setPanelSession(null);
+    expect(pushReply(ev("reki", "a", "閉じたあと"), "#/")).not.toBeNull();
+  });
 
   test("最新が先頭。同じセッションは1枚に差し替わって先頭へ", () => {
     pushReply(ev("reki", "a", "一つ目"), "#/");

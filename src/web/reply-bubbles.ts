@@ -70,13 +70,24 @@ export const subscribeBubbles = (fn: () => void) => {
 };
 export const currentBubbles = () => list;
 
+/** トップ画面の小窓（SessionPanel）で開いているセッション。全画面（hash）ではなくても「見ている」ので、その返事は積まない */
+let panelOpen: { agent: string; id: string } | null = null;
+
+/** 小窓で開いているセッションを知らせる（閉じた・別の画面に移ったら null）。開いたセッションのバブルは見たので流す */
+export function setPanelSession(s: { agent: string; id: string } | null) {
+  if (panelOpen?.agent === s?.agent && panelOpen?.id === s?.id) return;
+  panelOpen = s;
+  if (s) dismissSession(s.agent, s.id);
+}
+
 /**
- * 返事を積む。見ているセッション（hash）の返事・本文が空の返事は積まない。
+ * 返事を積む。見ているセッション（hash の全画面・トップ画面の小窓）の返事・本文が空の返事は積まない。
  * 同じセッションのバブルが残っていれば、それを最新の返事に差し替えて先頭へ
  */
 export function pushReply(e: ReplyEvent, hash: string = typeof location === "undefined" ? "" : location.hash): Bubble | null {
   const open = sessionOfHash(hash);
   if (open && open.agent === e.agent && open.id === e.session) return null;
+  if (panelOpen && panelOpen.agent === e.agent && panelOpen.id === e.session) return null;
   const text = previewOf(e.text);
   if (!text) return null;
   const key = bubbleKey(e.agent, e.session);
@@ -108,6 +119,7 @@ export function dismissSession(agent: string, session: string) {
 
 /** テスト用 */
 export function resetBubbles() {
+  panelOpen = null;
   list = [];
   uid = 1;
   emit();

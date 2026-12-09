@@ -151,7 +151,7 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
       <button
         type="button"
         aria-label={t("セッションを切り替える（押す: 1つ前へ・長押し: 直近の一覧）")}
-        className="pl-switch gh-nocallout fixed right-[3px] top-1/2 z-40 flex h-14 w-6 -translate-y-1/2 touch-none select-none items-center justify-center"
+        data-noswipe="1" className="pl-switch gh-nocallout fixed right-[3px] top-1/2 z-40 flex h-14 w-6 -translate-y-1/2 touch-none select-none items-center justify-center"
         onContextMenu={(e) => e.preventDefault()}
         onPointerDown={(e) => {
           if (e.button !== 0) return;
