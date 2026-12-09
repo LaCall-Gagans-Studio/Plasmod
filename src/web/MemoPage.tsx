@@ -456,6 +456,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     await flush();
     await memoSync.run();
     if (idRef.current < 0 || memoSync.status.offline || (await memoSync.isPending(idRef.current))) return void toast("E2EE & Lock は、保存が済んで、つながっているときにかけられる", "error");
+    // 送ったあとはサーバーが updatedAt を付け直している。手元の古い版のまま baseUpdatedAt に使うと、誰も触っていなくても 409 になる
+    await refreshCur();
     try {
       const ks = await vault.loadKeyring();
       if (!ks.keyring) return setSheet("setup");
@@ -466,7 +468,18 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     await convertToSecret();
   };
 
+  /** 送り終えている写し（サーバーが付けた updatedAt）を memoCur に取り込む。送っていない変更があれば何もしない */
+  const refreshCur = async () => {
+    const id = idRef.current;
+    if (id === null || id < 0) return;
+    const m = await memoSync.synced(id).catch(() => undefined);
+    // 端末の時計とサーバーの時計は比べない（端末が進んでいても、送り終えた写しが正）
+    if (m && m.id === id) memoCur.current = m;
+  };
+
   const convertToSecret = async () => {
+    // 開錠・パスワード設定の画面を経由したあとにも、最新の版で
+    await refreshCur();
     const id = idRef.current;
     const cur = memoCur.current;
     const d = latest.current;

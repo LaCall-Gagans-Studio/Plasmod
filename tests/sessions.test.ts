@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -145,6 +145,75 @@ describe("Hermes の API サーバー", () => {
       { role: "user", text: "調べて" },
       { role: "user", text: "担当の処理が終わった: …", notice: true },
     ]);
+  });
+
+  test("カードから話した最初の発言は notice＋noticeFrom=talk（中央の札用）。ふつうの発言は変えない", async () => {
+    const talk = "請求書の確認（相談）\n\nPlasmod のカードについて相談したいです。まだ判断はしていません（カードは残してあります）。\n\nとうまから: 見て";
+    messages.t1 = [
+      { role: "user", content: talk },
+      { role: "assistant", content: "はい" },
+      { role: "user", content: "（相談）と書いただけ" },
+    ];
+    expect(await api().messages("t1")).toEqual([
+      { role: "user", text: talk, notice: true, noticeFrom: "talk" },
+      { role: "assistant", text: "はい" },
+      { role: "user", text: "（相談）と書いただけ" },
+    ]);
+  });
+
+  test("定期実行の回（cron_ で始まる id）の最初の発言は noticeFrom=cron。ふつうのセッションは変えない", async () => {
+    messages.cron_a_1 = [
+      { role: "user", content: "見回りをして" },
+      { role: "assistant", content: "異常なし" },
+    ];
+    expect(await api().messages("cron_a_1")).toEqual([
+      { role: "user", text: "見回りをして", notice: true, noticeFrom: "cron" },
+      { role: "assistant", text: "異常なし" },
+    ]);
+    messages.plain_1 = [{ role: "user", content: "見回りをして" }];
+    expect(await api().messages("plain_1")).toEqual([{ role: "user", text: "見回りをして" }]);
+    // 履歴の途中のページ（最初に届いていない）では印を付けない
+    messages.cron_b_1 = [1, 2, 3].map((n) => ({ role: "user", content: `u${n}` }));
+    const mid = await api().page("cron_b_1", { limit: 2, offset: 0 });
+    expect(mid.messages.some((m) => m.noticeFrom)).toBe(false);
+  });
+
+  describe("カンバンの通知の見分け（形だけでなくカンバンの記録と突き合わせる）", () => {
+    const body = "[kanban] Task t_1 completed.\nTitle: テスト\nResult: できた";
+    const now = Date.now();
+    const detail = (title: string, at: number) => ({ task: { id: "t_1", title }, events: [{ kind: "completed", created_at: at / 1000, run_id: null, detail: null }] }) as never;
+    const old = HermesApi.kanbanTask;
+    afterEach(() => {
+      HermesApi.kanbanTask = old;
+    });
+    const read = async (id: string, content: string, at = now) => {
+      messages[id] = [{ role: "user", content, timestamp: at / 1000 }];
+      return (await api().messages(id))[0];
+    };
+
+    test("カードが実在し、題名と出来事の時刻が合えば notice＋noticeFrom=kanban。接頭辞は外す", async () => {
+      HermesApi.kanbanTask = async () => detail("テスト", now - 5000);
+      expect(await read("k1", body)).toEqual({ role: "user", text: "Task t_1 completed.\nTitle: テスト\nResult: できた", notice: true, noticeFrom: "kanban" });
+    });
+    test("本人が同じ形を打っても、カードが無ければ本人の発言のまま", async () => {
+      HermesApi.kanbanTask = async () => {
+        throw new Error("not found");
+      };
+      expect(await read("k2", body)).toEqual({ role: "user", text: body });
+    });
+    test("題名が違う・出来事が遠い時刻・口が無いときも本人の発言のまま", async () => {
+      HermesApi.kanbanTask = async () => detail("別の題名", now - 5000);
+      expect(await read("k3", body)).toEqual({ role: "user", text: body });
+      HermesApi.kanbanTask = async () => detail("テスト", now - 3 * 3600_000);
+      expect(await read("k4", body)).toEqual({ role: "user", text: body });
+      HermesApi.kanbanTask = null;
+      expect(await read("k5", body)).toEqual({ role: "user", text: body });
+    });
+    test("Hermes 本体の内部通知の印があれば、裏づけが取れなくても通知のまま（カンバン札にはしない）", async () => {
+      HermesApi.kanbanTask = null;
+      messages.k6 = [{ role: "user", content: body, display_kind: "internal_notification", timestamp: now / 1000 }];
+      expect((await api().messages("k6"))[0]).toEqual({ role: "user", text: body, notice: true });
+    });
   });
 
   test("途中経過: 記録の tool_calls を 読める言い回しの行にまとめる（道具の結果は出さない）", async () => {
@@ -300,6 +369,16 @@ describe("Hermes の API サーバー", () => {
     }
     const end = await svc.view("acct1", id);
     expect(end.kind === "chat" && end.messages.map((m) => m.text)).toEqual(["ゆっくり考えて", "考え中"]);
+  });
+
+  test("カードから話した相談（札になる発言）も、走っている途中に二重に足さない", async () => {
+    const talk = "ゆっくり請求書（相談）\n\nPlasmod のカードについて相談したいです。まだ判断はしていません（カードは残してあります）。";
+    const svc = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const id = await svc.send("acct1", null, talk);
+    await Bun.sleep(100);
+    const mid = await svc.view("acct1", id);
+    expect(mid.kind === "chat" && mid.messages.filter((m) => m.text.startsWith("ゆっくり請求書")).length).toBe(1);
+    expect(mid.kind === "chat" && mid.messages[0]).toMatchObject({ notice: true, noticeFrom: "talk" });
   });
 
   test("Hermes のエージェントにファイルを送る: 仲介が置いたパスを本文に添える。仲介が無ければ断る", async () => {

@@ -502,7 +502,7 @@ export function liveStepsIndex(msgs: HermesMessage[]): number {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
     if (m.role === "steps") return i;
-    if (!m.notice) return -1;
+    if (!m.notice || m.noticeFrom === "talk") return -1;
   }
   return -1;
 }

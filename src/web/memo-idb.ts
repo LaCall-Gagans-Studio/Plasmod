@@ -3,6 +3,7 @@
 // 一覧は更新日の索引を新しい方から数えて LIST_LIMIT 件で止める（件数が増えても、読むのは出す分だけ）。
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
 import { memoIdOf } from "../shared/memo-ref";
+import { tagMatches } from "../shared/tag-path";
 import type { LocalListOptions, MemoDb, PendingChange } from "./memo-sync";
 
 export const LIST_LIMIT = 200;
@@ -21,7 +22,7 @@ const plain = ({ a: _a, p: _p, ...s }: Row): MemoSummary => s;
 
 /** 絞り込み。本文を見ない部分（一覧の行だけで決まる） */
 export function matchesFilter(m: { project: string | null; tags: string[]; parentId?: number | null; archived: boolean }, o: LocalListOptions): boolean {
-  return (o.parent ? true : m.archived === !!o.archived) && (o.project === "" ? !m.project : o.project ? m.project === o.project : true) && (!o.tag || m.tags.includes(o.tag)) && (!o.parent || m.parentId === o.parent);
+  return (o.parent ? true : m.archived === !!o.archived) && (o.project === "" ? !m.project : o.project ? m.project === o.project : true) && (!o.tag || m.tags.some((t) => tagMatches(t, o.tag!))) && (!o.parent || m.parentId === o.parent);
 }
 
 export function count(names: string[]) {

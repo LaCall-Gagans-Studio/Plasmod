@@ -21,9 +21,11 @@ export class SessionIndexer {
 
   constructor(
     private source: TranscriptSource,
-    private search: Pick<SearchIndex, "upsert" | "remove">,
+    private search: Pick<SearchIndex, "upsert" | "remove" | "removeSessionsOf">,
     private marks: (agent: string) => SessionMark[],
     private gapMs = GAP_MS,
+    /** 検索に出さない設定のエージェント */
+    private excluded: () => ReadonlySet<string> = () => new Set(),
   ) {}
 
   /** 1周する。入れ直した数を返す */
@@ -32,7 +34,12 @@ export class SessionIndexer {
     this.running = true;
     let n = 0;
     try {
+      const skip = this.excluded();
       for (const { id: agent, available } of this.source.agents()) {
+        if (skip.has(agent)) {
+          this.purge(agent);
+          continue;
+        }
         if (!available) continue;
         try {
           n += await this.runAgent(agent);
@@ -44,6 +51,12 @@ export class SessionIndexer {
       this.running = false;
     }
     return n;
+  }
+
+  /** 索引から外し、あとで設定を戻したときに入れ直せるよう読み済みの記録も消す */
+  private purge(agent: string) {
+    this.search.removeSessionsOf(agent);
+    for (const ref of [...this.seen.keys()]) if (ref.startsWith(`${agent}/`)) this.seen.delete(ref);
   }
 
   private async runAgent(agent: string): Promise<number> {

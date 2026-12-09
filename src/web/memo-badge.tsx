@@ -19,14 +19,33 @@ export const LockIcon = ({ size = 14, open = false }: { size?: number; open?: bo
   </svg>
 );
 
-/** E2EE の印とロックの印を並べる。locked を渡さなければ、メモの鍵（この画面のメモリ）が閉じているかで決める（一覧用） */
+/**
+ * E2EE の印とロックの印を並べる（一覧・詳細の状態表示）。アプリの黄色（--color-approve）に合わせる:
+ * - E2EE（暗号化している）= 黄色の角丸の四角に、黒の盾
+ * - ロック中（鍵が閉じている）= 黄色の丸に、黒の閉じた錠
+ * - ロック解除中 = 黄色の縁だけの丸に、開いた錠（塗らない＝「いまは開いている」）
+ * 形（四角／丸）と塗りで、白地・黒地のどちらでも2つを見分けられる。
+ * locked を渡さなければ、メモの鍵（この画面のメモリ）が閉じているかで決める（一覧用）
+ */
 export function SecretBadges({ size = 14, locked }: { size?: number; locked?: boolean }) {
   const unlocked = useSyncExternalStore(vault.subscribe, vault.isUnlocked);
   const lk = locked ?? !unlocked;
+  const icon = Math.round(size * 0.78);
+  const box = { width: size + 4, height: size + 4 };
   return (
-    <span className="inline-flex flex-none items-center gap-1 align-[-2px] text-mute">
-      <span role="img" aria-label="E2EE" title="E2EE"><E2eeIcon size={size} /></span>
-      <span role="img" aria-label={lk ? "ロック中" : "ロック解除中"} title={lk ? "ロック中" : "ロック解除中"}><LockIcon size={size} open={!lk} /></span>
+    <span className="inline-flex flex-none items-center gap-1 align-[-3px]">
+      <span role="img" aria-label="E2EE" title="E2EE" style={box} className="inline-flex items-center justify-center rounded-[5px] bg-approve text-on-approve">
+        <E2eeIcon size={icon} />
+      </span>
+      <span
+        role="img"
+        aria-label={lk ? "ロック中" : "ロック解除中"}
+        title={lk ? "ロック中" : "ロック解除中"}
+        style={box}
+        className={`inline-flex items-center justify-center rounded-full ${lk ? "bg-approve text-on-approve" : "text-ink shadow-[inset_0_0_0_1.5px_var(--color-approve)]"}`}
+      >
+        <LockIcon size={icon} open={!lk} />
+      </span>
     </span>
   );
 }

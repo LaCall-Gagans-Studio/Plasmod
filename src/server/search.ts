@@ -26,6 +26,11 @@ export class SearchIndex {
     this.db.query("DELETE FROM search_fts WHERE kind = ? AND ref = ?").run(kind, ref);
   }
 
+  /** あるエージェントの会話をすべて索引から外す */
+  removeSessionsOf(agent: string) {
+    this.db.query("DELETE FROM search_fts WHERE kind = 'session' AND ref LIKE ? ESCAPE '\\'").run(`${agent.replace(/[\\%_]/g, (m) => `\\${m}`)}/%`);
+  }
+
   search(q: string, limit = 50): SearchHit[] {
     const words = q.trim().split(/\s+/).filter(Boolean);
     if (words.length === 0) return [];

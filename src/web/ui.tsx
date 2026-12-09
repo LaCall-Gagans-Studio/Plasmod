@@ -296,7 +296,7 @@ const inSection = (hash: string, m: (typeof MENU)[number]) =>
   (m.href === "#/" ? hash === "#/" || hash === "" : hash === m.href || hash.startsWith(`${m.href}?`) || hash.startsWith(`${m.href}/`)) || (m.match ?? []).some((x) => hash.startsWith(x) && !(x === "#/watch" && hash.startsWith("#/watching")));
 
 /** 右へなぞってもメニューを開かないところ: 入力欄・エディタと、横に動かせるもの */
-function swipeBlocked(target: EventTarget | null): boolean {
+export function swipeBlocked(target: EventTarget | null): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== document.body; el = el.parentElement) {
     if (el.matches("input, textarea, select, pre, table, .cm-editor, [data-noswipe]")) return true;
     if (el.scrollWidth > el.clientWidth + 1 && ["auto", "scroll"].includes(getComputedStyle(el).overflowX)) return true;

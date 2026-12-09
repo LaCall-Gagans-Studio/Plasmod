@@ -107,6 +107,15 @@ export class MemoSync {
     return (await this.db.allPending()).some((p) => p.id === id);
   }
 
+  /**
+   * 送り終えた（送っていない変更が無い）メモの写し。送ったあとの updatedAt はサーバーが付け直すので、
+   * 保存時に手元で持っていた版（端末の時計の updatedAt）は古くなっている。baseUpdatedAt を付けて直接書くとき（E2EE 化など）は、これを使う
+   */
+  async synced(id: number): Promise<Memo | undefined> {
+    if (await this.isPending(id)) return undefined;
+    return this.db.getMemo(id);
+  }
+
   /** 書いた内容を端末に残す。新しいメモ（id=null）は、同期するまで負の番号 */
   async save(id: number | null, f: MemoFields): Promise<Memo> {
     const at = this.now();

@@ -4,7 +4,7 @@ import type { Snapshot } from "../shared/types";
 import { capsOfAgent } from "../shared/types";
 import { submit, useOutgoing } from "./outbox";
 import { PinMark, SessionRow } from "./sessionmenu";
-import { Avatar, Icon, ago, profileOf } from "./ui";
+import { Avatar, Icon, ago, profileOf, swipeBlocked } from "./ui";
 import { Sheet, SheetCard } from "./sheet";
 import type { AgentProfile, SessionInfo } from "../shared/types";
 import { DEFAULT_TEAM, DEFAULT_TEAMS, offlineAgents, teamOfProfile, type Team } from "../shared/types";
@@ -12,7 +12,8 @@ import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, us
 import { ClaudeLimitsLine, CreditsLine, ViewBody } from "./SessionBody";
 import { Composer } from "./Composer";
 import { useLongPress } from "./touch";
-import { Beckon, Seeking, Skeleton } from "./loading";
+import { Beckon, Seeking, Skeleton, Unreachable } from "./loading";
+import { setPanelSession } from "./reply-bubbles";
 import { blobPath } from "./amoeba";
 import { TeamFlag } from "./team-flag";
 
@@ -278,6 +279,13 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
   const { view } = useView(target, latest?.id ?? null, 3000);
   const outgoing = useOutgoing(target ?? "", latest?.id ?? null);
   const unread = useChatUnread(all, target);
+  // 小窓で開いているセッションは「見ている」ので、その返事を上のバブルで知らせない（この画面を離れたら戻す）
+  const watchedAgent = latest?.agent ?? null;
+  const watchedId = latest?.id ?? null;
+  useEffect(() => {
+    setPanelSession(watchedAgent && watchedId ? { agent: watchedAgent, id: watchedId } : null);
+    return () => setPanelSession(null);
+  }, [watchedAgent, watchedId]);
   /** いまのチームの Team 型（旗を表示するときに使う） */
   const curTeam = liveTeams.find((t) => t.id === team);
   /** 長押しで、チームを直接選ぶ */
@@ -477,10 +485,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
 
           {agents.length === 0 && list.state === "loading" && <Seeking since={list.since} />}
           {agents.length === 0 && list.state === "error" && (
-            <div className="flex flex-col items-center gap-2 p-6 text-center text-[12.5px] text-mute">
-              <span>セッションの窓口に届かない（{list.error}）</span>
-              <button onClick={list.retry} className="min-h-9 rounded-pill border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
-            </div>
+            <Unreachable error={list.error} onRetry={list.retry} />
           )}
           {agents.length === 0 && list.state === "ok" && (
             <div className="p-4 text-[12.5px] text-mute">
@@ -544,10 +549,14 @@ export function OpenLastSession() {
   }, [ids]);
   if (list.state === "loading" || agents.length) return <Seeking since={list.since} />;
   return (
-    <div className="flex flex-col items-center gap-2 p-8 text-center text-[13px] text-mute">
-      <span>{list.state === "error" ? `セッションの窓口に届かない（${list.error}）` : "話せるエージェントがいない"}</span>
-      <button onClick={list.retry} className="min-h-9 rounded-pill border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
-    </div>
+    list.state === "error" ? (
+      <Unreachable error={list.error} onRetry={list.retry} />
+    ) : (
+      <div className="flex flex-col items-center gap-2 p-8 text-center text-[13px] text-mute">
+        <span>話せるエージェントがいない</span>
+        <button onClick={list.retry} className="min-h-9 rounded-pill border border-line-2 px-4 text-[12.5px] text-ink">もう一度つなぐ</button>
+      </div>
+    )
   );
 }
 
@@ -588,6 +597,39 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
   useEffect(() => {
     remember(CHAT_TEAM, team);
   }, [team]);
+
+  // 右から左へなぞると、セッションの一覧が出る（左のメニューを右へなぞって出すのと対）。狭い画面だけ
+  useEffect(() => {
+    let start: { x: number; y: number } | null = null;
+    const down = (e: TouchEvent) => {
+      const t = e.touches[0];
+      start = e.touches.length === 1 && !matchMedia("(min-width: 768px)").matches && !swipeBlocked(e.target) ? { x: t.clientX, y: t.clientY } : null;
+    };
+    const move = (e: TouchEvent) => {
+      if (!start) return;
+      const t = e.touches[0];
+      const dx = t.clientX - start.x;
+      if (Math.abs(t.clientY - start.y) > 30 || dx > 10) start = null;
+      else if (dx < -70) {
+        start = null;
+        setOpen(true);
+      }
+    };
+    addEventListener("touchstart", down, { passive: true });
+    addEventListener("touchmove", move, { passive: true });
+    return () => {
+      removeEventListener("touchstart", down);
+      removeEventListener("touchmove", move);
+    };
+  }, []);
+  // 開いている一覧は、右へなぞる・Esc で閉じる
+  const closeSwipe = useRef<number | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [open]);
 
   const go = (a: string, s: string) => {
     setOpen(false);
@@ -681,22 +723,29 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
 
   return (
     <div className="flex h-full bg-ground font-mono text-ink">
-      {/* 広い画面: 常に左に出す */}
+      {/* 広い画面（タブレット・PC）: 従来どおり常に左に出す。右側にするのはスマホの引き出しだけ */}
       <aside className="hidden w-[280px] flex-none border-r border-line md:block">{sidebar}</aside>
-      {/* スマホ: 引き出し */}
-      {open && (
-        <div className="fixed inset-0 z-20 flex md:hidden">
-          <aside className="h-full w-[84%] max-w-[320px] shadow-2xl">{sidebar}</aside>
-          <button aria-label="閉じる" className="flex-1 bg-black/50" onClick={() => setOpen(false)} />
-        </div>
-      )}
+      {/* スマホ: 右から出る引き出し。出し入れは動かす（右から左へなぞっても開く）。開いている間は左のメニューを出さない */}
+      <div data-noswipe="1" className={`fixed inset-0 z-20 flex flex-row-reverse md:hidden ${open ? "" : "pointer-events-none"}`} aria-hidden={!open}>
+        <aside
+          onTouchStart={(e) => (closeSwipe.current = e.touches[0].clientX)}
+          onTouchMove={(e) => {
+            if (closeSwipe.current !== null && e.touches[0].clientX - closeSwipe.current > 48) {
+              closeSwipe.current = null;
+              setOpen(false);
+            }
+          }}
+          inert={!open}
+          className={`h-full w-[84%] max-w-[320px] transition-transform duration-200 ease-[cubic-bezier(.2,.8,.2,1)] ${open ? "translate-x-0 shadow-2xl" : "translate-x-full"}`}
+        >
+          {sidebar}
+        </aside>
+        <button aria-label="閉じる" tabIndex={open ? 0 : -1} className={`flex-1 bg-black/50 transition-opacity duration-200 ${open ? "opacity-100" : "opacity-0"}`} onClick={() => setOpen(false)} />
+      </div>
 
       <div className="mx-auto flex h-full min-w-0 max-w-[760px] flex-1 flex-col lg:max-w-[1080px] 2xl:max-w-[1280px]">
         <div className="flex items-center gap-1 border-b border-line px-2 pb-2 pt-[max(env(safe-area-inset-top),10px)]">
           <a href="#/" aria-label="チャットへ" className="flex size-11 flex-none items-center justify-center"><svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></a>
-          <button onClick={() => setOpen(true)} aria-label="セッションの一覧" className="flex size-11 flex-none items-center justify-center md:hidden">
-            <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-          </button>
           <button onClick={() => setOpen(true)} className="flex min-w-0 flex-1 flex-col items-start px-1 text-left">
             <span className="flex items-center gap-1.5 text-[11px] text-mute">{who && <Avatar p={who} size={16} />}{NAME(snap, agent)}</span>
             <span className="w-full truncate text-[13px] font-semibold">{current ? (info?.title ?? "…") : "新しいセッション"}</span>
@@ -709,12 +758,15 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
               止める
             </button>
           )}
+          <button onClick={() => setOpen(true)} aria-label="セッションの一覧" className="flex size-11 flex-none items-center justify-center md:hidden">
+            <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+          </button>
         </div>
         {credits && <CreditsLine c={credits} />}
         {claudeLimits && <ClaudeLimitsLine l={claudeLimits} />}
 
         {current ? (
-          error ? <div className="p-4 text-[12.5px] text-orange-ink">{error}</div> : <ViewBody
+          error ? (/\b50[234]\b/.test(error) ? <Unreachable error={error} onRetry={() => setBump((x) => x + 1)} /> : <div className="p-4 text-[12.5px] text-orange-ink">{error}</div>) : <ViewBody
               who={who}
               view={view}
               outgoing={outgoing}

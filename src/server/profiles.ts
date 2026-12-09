@@ -9,13 +9,15 @@ export interface ProfileOverride {
   color?: string;
   avatar?: string | null;
   hidden?: boolean;
+  /** 検索に出さない（このエージェントの会話を全文検索の索引に入れず、結果にも出さない） */
+  noSearch?: boolean;
   /** チームの id */
   team?: string;
   /** 空にすると役割なし */
   role?: string;
 }
 
-export type ManagedProfile = AgentProfile & { hidden?: boolean; /** 名前を Hermes に写した結果（Hermes のエージェントだけ） */ nameSync?: NameSync; /** 役割を Hermes のプロファイルの説明に写した結果 */ roleSync?: NameSync };
+export type ManagedProfile = AgentProfile & { hidden?: boolean; noSearch?: boolean; /** 名前を Hermes に写した結果（Hermes のエージェントだけ） */ nameSync?: NameSync; /** 役割を Hermes のプロファイルの説明に写した結果 */ roleSync?: NameSync };
 
 const COLORS = ["#8FB8FF", "#E8A27C", "#7FD8C6", "#F2C98A", "#C7A6F2", "#F29CB7", "#9BD57F"];
 
@@ -47,7 +49,7 @@ export function mergeProfiles(base: AgentProfile[], discovered: string[], overri
       const o = by.get(p.id);
       if (!o) return p;
       const name = o.name?.trim() || p.name;
-      const merged: ManagedProfile = { ...p, name, initial: o.name?.trim() ? ([...name][0] ?? "?") : p.initial, color: o.color ?? p.color, hidden: !!o.hidden };
+      const merged: ManagedProfile = { ...p, name, initial: o.name?.trim() ? ([...name][0] ?? "?") : p.initial, color: o.color ?? p.color, hidden: !!o.hidden, noSearch: !!o.noSearch };
       if (o.avatar !== undefined) merged.avatar = o.avatar ?? undefined;
       if (o.team !== undefined) merged.team = o.team;
       if (o.role !== undefined) merged.role = o.role || undefined;
@@ -104,6 +106,11 @@ export class ProfileRegistry {
   /** 設定画面用: 隠したものも含む */
   all(): ManagedProfile[] {
     return mergeProfiles(this.base, this.discovered, this.overrides(), this.hasDev(), this.order());
+  }
+
+  /** 検索に出さない設定のエージェント（隠しているものも含む） */
+  searchExcluded(): Set<string> {
+    return new Set(this.all().filter((p) => p.noSearch).map((p) => p.id));
   }
 
   apply() {
