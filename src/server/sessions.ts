@@ -265,6 +265,12 @@ function kanbanClaim(text: string, at: number, internal: boolean): KanbanClaim |
   return m ? { taskId: m[1], title: m[2].trim(), at, original: text, internal } : null;
 }
 
+/** カードから「〇〇と話す」で送る最初の発言（web の talkText）。画面で中央の札にするための見分け */
+export function isTalkText(text: string): boolean {
+  const first = text.split("\n", 1)[0] ?? "";
+  return first.endsWith("（相談）") && text.includes("Plasmod のカードについて相談したいです。");
+}
+
 export class HermesApi {
   /**
    * カンバンのカードの詳細を引く口（index.ts で仲介につなぐ）。
@@ -354,6 +360,12 @@ export class HermesApi {
     if (opts.before !== undefined) rows = rows.filter((m) => !(typeof m.id === "number" && m.id >= opts.before!));
     const ids = rows.map((m) => m.id).filter((v): v is number => typeof v === "number");
     const messages = this.toMessages(rows);
+    // 履歴の最初まで届いているときだけ、最初の発言が定期実行の指示かを見る（途中のページには最初の発言が無い）
+    const atStart = opts.offset === undefined || !opts.limit || rows.length < opts.limit;
+    if (atStart && id.startsWith("cron_")) {
+      const first = messages.find((m) => m.role === "user" && !m.notice);
+      if (first) Object.assign(first, { notice: true, noticeFrom: "cron" as const });
+    }
     await Promise.all(
       messages.map(async (m) => {
         const c = this.claims.get(m);
@@ -378,9 +390,11 @@ export class HermesApi {
       // ここでは「疑い」を付けるだけにして、page() がカンバンの記録と突き合わせて確定する
       const internal = role === "user" && m.display_kind === "internal_notification";
       const claim = role === "user" ? kanbanClaim(x.text, toMs(m.timestamp ?? m.created_at), internal) : null;
-      const notice = !!claim || internal;
+      // 本人がカードから送った相談の最初の発言。本人の発言だが、右寄せの長い吹き出しにせず中央の札で出す
+      const talk = role === "user" && !claim && !internal && isTalkText(x.text);
+      const notice = !!claim || internal || talk;
       if (x.text || media.length) {
-        const msg: HermesMessage = { role, text: claim ? x.text.replace(/^\[kanban\] /, "") : x.text, ...(notice ? { notice: true } : {}), ...(claim ? { noticeFrom: "kanban" as const } : {}), ...(media.length ? { media } : {}) };
+        const msg: HermesMessage = { role, text: claim ? x.text.replace(/^\[kanban\] /, "") : x.text, ...(notice ? { notice: true } : {}), ...(claim ? { noticeFrom: "kanban" as const } : talk ? { noticeFrom: "talk" as const } : {}), ...(media.length ? { media } : {}) };
         if (claim) this.claims.set(msg, claim);
         out.push(msg);
       }

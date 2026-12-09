@@ -147,6 +147,37 @@ describe("Hermes の API サーバー", () => {
     ]);
   });
 
+  test("カードから話した最初の発言は notice＋noticeFrom=talk（中央の札用）。ふつうの発言は変えない", async () => {
+    const talk = "請求書の確認（相談）\n\nPlasmod のカードについて相談したいです。まだ判断はしていません（カードは残してあります）。\n\nとうまから: 見て";
+    messages.t1 = [
+      { role: "user", content: talk },
+      { role: "assistant", content: "はい" },
+      { role: "user", content: "（相談）と書いただけ" },
+    ];
+    expect(await api().messages("t1")).toEqual([
+      { role: "user", text: talk, notice: true, noticeFrom: "talk" },
+      { role: "assistant", text: "はい" },
+      { role: "user", text: "（相談）と書いただけ" },
+    ]);
+  });
+
+  test("定期実行の回（cron_ で始まる id）の最初の発言は noticeFrom=cron。ふつうのセッションは変えない", async () => {
+    messages.cron_a_1 = [
+      { role: "user", content: "見回りをして" },
+      { role: "assistant", content: "異常なし" },
+    ];
+    expect(await api().messages("cron_a_1")).toEqual([
+      { role: "user", text: "見回りをして", notice: true, noticeFrom: "cron" },
+      { role: "assistant", text: "異常なし" },
+    ]);
+    messages.plain_1 = [{ role: "user", content: "見回りをして" }];
+    expect(await api().messages("plain_1")).toEqual([{ role: "user", text: "見回りをして" }]);
+    // 履歴の途中のページ（最初に届いていない）では印を付けない
+    messages.cron_b_1 = [1, 2, 3].map((n) => ({ role: "user", content: `u${n}` }));
+    const mid = await api().page("cron_b_1", { limit: 2, offset: 0 });
+    expect(mid.messages.some((m) => m.noticeFrom)).toBe(false);
+  });
+
   describe("カンバンの通知の見分け（形だけでなくカンバンの記録と突き合わせる）", () => {
     const body = "[kanban] Task t_1 completed.\nTitle: テスト\nResult: できた";
     const now = Date.now();
