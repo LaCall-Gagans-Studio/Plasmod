@@ -2,6 +2,7 @@
 // 送信したらすぐ吹き出しを出し、サーバーが受け取ったら「送った」、失敗したら「送れなかった」と再送を出す。
 import { useSyncExternalStore } from "react";
 import type { SessionView } from "../shared/types";
+import { isOwnMessage } from "../shared/messages";
 import { type Progress, upload } from "./upload";
 import { trackReply } from "./perf";
 
@@ -120,8 +121,8 @@ export function isDelivered(o: Outgoing, view: SessionView | null, now = Date.no
   // 順番待ちに入った発言は、画面が「順番待ち」として出すので、ここでは出さない
   if (o.status === "sent" && view.queued?.some((q) => q.trim().startsWith(t))) return true;
   // Hermes の履歴には時刻が無いことがあるので、送信中は最後の自分の発言だけを見る
-  if (o.status === "sending") return view.messages.findLast((m) => m.role === "user" && !m.notice)?.text.trim().startsWith(t) ?? false;
-  return view.messages.some((m) => m.role === "user" && !m.notice && m.text.trim().startsWith(t));
+  if (o.status === "sending") return view.messages.findLast(isOwnMessage)?.text.trim().startsWith(t) ?? false;
+  return view.messages.some((m) => isOwnMessage(m) && m.text.trim().startsWith(t));
 }
 
 /**
@@ -138,7 +139,7 @@ export function awaitingReply(outgoing: Outgoing[], view: SessionView | null, no
   if (recent.some((o) => !isDelivered(o, view, now))) return true;
   // 載っていれば、最後が自分の発言のままなら返事待ち
   if (view.kind === "terminal") return view.messages?.at(-1)?.author === "owner";
-  return view.messages.findLast((m) => !m.notice)?.role === "user";
+  return view.messages.findLast((m) => !m.notice || m.noticeFrom === "talk")?.role === "user";
 }
 
 // ---- 共有メニューから取り込んだ添付（チャットの入力欄が受け取る） ----

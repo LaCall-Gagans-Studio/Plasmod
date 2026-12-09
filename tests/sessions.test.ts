@@ -371,6 +371,16 @@ describe("Hermes の API サーバー", () => {
     expect(end.kind === "chat" && end.messages.map((m) => m.text)).toEqual(["ゆっくり考えて", "考え中"]);
   });
 
+  test("カードから話した相談（札になる発言）も、走っている途中に二重に足さない", async () => {
+    const talk = "ゆっくり請求書（相談）\n\nPlasmod のカードについて相談したいです。まだ判断はしていません（カードは残してあります）。";
+    const svc = new SessionService(null, new Map([["acct1", api("acct1")]]));
+    const id = await svc.send("acct1", null, talk);
+    await Bun.sleep(100);
+    const mid = await svc.view("acct1", id);
+    expect(mid.kind === "chat" && mid.messages.filter((m) => m.text.startsWith("ゆっくり請求書")).length).toBe(1);
+    expect(mid.kind === "chat" && mid.messages[0]).toMatchObject({ notice: true, noticeFrom: "talk" });
+  });
+
   test("Hermes のエージェントにファイルを送る: 仲介が置いたパスを本文に添える。仲介が無ければ断る", async () => {
     const put: string[] = [];
     const svc = new SessionService(null, new Map([["acct1", api("acct1")]]), () => {}, () => 0, async (files) => {

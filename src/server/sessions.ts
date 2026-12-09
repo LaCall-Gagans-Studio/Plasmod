@@ -1,5 +1,6 @@
 // セッション。Claude Code は plasmod-bridge、Hermes のエージェント（ハブ・経理エージェント…）は Hermes の API サーバーにつなぐ。
 import type { ChatMessage, HermesApproval, TaskDetail, HermesMessage, HistoryCursor, MediaItem, OlderPage, SessionInfo, SessionView } from "../shared/types";
+import { isOwnMessage } from "../shared/messages";
 import { CLAUDE_AGENT, type RuntimeKind } from "../shared/types";
 import { hermesApprovalCard, permissionCard } from "./model";
 import type { BridgeClient } from "./bridge";
@@ -713,7 +714,7 @@ export class HermesRuntime implements AgentRuntime {
     // ストリーム中のターンは、履歴にまだ載っていないので後ろに足す
     // Hermes は走り出した時点で発言を履歴に書くことがある。そのときは発言を二重に足さない（最後の発言が同じなら載っている）
     const u = live && extractMedia(live.input);
-    const lastUser = messages.findLastIndex((m) => m.role === "user" && !m.notice);
+    const lastUser = messages.findLastIndex(isOwnMessage);
     const inHistory = !!u && lastUser >= 0 && messages[lastUser].text.trim() === u.text.trim();
     if (live && u && (live.status === "running" || !inHistory)) {
       if (!inHistory) messages.push({ role: "user", text: u.text, ...(u.paths.length ? { media: mediaOf(u.paths) } : {}) });
