@@ -4,6 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { useEffect, useId, useRef, useState } from "react";
 import { memoExtensions, type MdKind } from "./live-preview";
 import { Glyph } from "./sheet";
+import { tagRows } from "./tag-tree";
 import { useLongPress } from "./touch";
 
 export { json, FolderIcon, TagIcon } from "./memo-light";
@@ -103,8 +104,17 @@ export function ProjectField({ value, options, onChange, readOnly }: { value: st
   );
 }
 
+/**
+ * タグの入力。「email/tohma@example.com」のように「/」で区切るとネストしたタグになる。
+ * サジェストは先頭の階層だけを出し、ネストしたものは束（email ▸）に畳む。束を押すと中身が開く。
+ * 文字を入れたときは、束を使わず一致したタグを全部（email/ の下も）出す
+ */
 export function TagField({ tags, onChange, suggestions }: { tags: string[]; onChange: (t: string[]) => void; suggestions: string[] }) {
   const [text, setText] = useState("");
+  const [focus, setFocus] = useState(false);
+  const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(new Set());
+  const box = useRef<HTMLDivElement>(null);
+  const listId = useId();
   const add = (raw: string) => {
     const vs = raw.split(/[,、\s]+/).map((v) => v.replace(/^#+/, "").trim()).filter(Boolean);
     const next = [...tags];
@@ -112,8 +122,21 @@ export function TagField({ tags, onChange, suggestions }: { tags: string[]; onCh
     if (next.length !== tags.length) onChange(next);
     setText("");
   };
+  const rows = tagRows(suggestions, tags, text, openGroups);
+  const toggle = (path: string) =>
+    setOpenGroups((s) => {
+      const n = new Set(s);
+      if (!n.delete(path)) n.add(path);
+      return n;
+    });
+  useEffect(() => {
+    if (!focus) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setFocus(false);
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [focus]);
   return (
-    <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1">
+    <div ref={box} className="relative flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1">
       {tags.map((t) => (
         <span key={t} className="flex items-center rounded-pill bg-blue-soft py-0.5 pl-2 pr-0.5 text-[12.5px] text-blue">
           #{t}
@@ -124,22 +147,58 @@ export function TagField({ tags, onChange, suggestions }: { tags: string[]; onCh
       ))}
       <input
         value={text}
-        list="memo-tags"
+        onFocus={() => setFocus(true)}
         onChange={(e) => (/[,、\s]$/.test(e.target.value) ? add(e.target.value) : setText(e.target.value))}
         onKeyDown={(e) => {
           if (e.key === "Enter" && !e.nativeEvent.isComposing) {
             e.preventDefault();
             add(text);
-          } else if (e.key === "Backspace" && !text && tags.length) onChange(tags.slice(0, -1));
+          } else if (e.key === "Escape") setFocus(false);
+          else if (e.key === "Backspace" && !text && tags.length) onChange(tags.slice(0, -1));
         }}
         onBlur={() => text.trim() && add(text)}
         placeholder={tags.length ? "" : "未仕訳"}
         aria-label="タグ"
+        aria-controls={listId}
+        aria-expanded={focus && rows.length > 0}
         className="min-w-20 flex-1 bg-transparent py-1 text-[13.5px] text-ink outline-none placeholder:text-mute"
       />
-      <datalist id="memo-tags">
-        {suggestions.filter((s) => !tags.includes(s)).map((s) => <option key={s} value={s} />)}
-      </datalist>
+      {focus && rows.length > 0 && (
+        // 押しても入力欄のフォーカスを外さない（外すと blur で入力途中の文字がタグになる）
+        <div id={listId} role="listbox" aria-label="タグの候補" onMouseDown={(e) => e.preventDefault()} className="absolute left-0 top-full z-30 mt-1 flex max-h-60 w-full min-w-56 max-w-80 flex-col overflow-y-auto rounded-xl border border-line-2 bg-panel p-1.5 shadow-lg">
+          {rows.map((r) =>
+            r.kind === "group" ? (
+              <button
+                key={`g:${r.path}`}
+                type="button"
+                role="option"
+                aria-selected={false}
+                aria-expanded={r.open}
+                onClick={() => toggle(r.path)}
+                style={{ paddingLeft: 8 + r.depth * 16 }}
+                className="flex min-h-9 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13.5px] text-ink hover:bg-chip"
+              >
+                <span className="w-3 flex-none text-[10px] text-mute" aria-hidden="true">{r.open ? "▾" : "▸"}</span>
+                <span className="min-w-0 truncate font-semibold">{r.label}</span>
+                <span className="ml-auto flex-none rounded-pill bg-chip px-1.5 text-[10.5px] tabular-nums text-mute">{r.count}</span>
+              </button>
+            ) : (
+              <button
+                key={`t:${r.tag}`}
+                type="button"
+                role="option"
+                aria-selected={false}
+                onClick={() => (onChange([...tags, r.tag]), setText(""))}
+                style={{ paddingLeft: 8 + r.depth * 16 }}
+                className="flex min-h-9 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[13.5px] text-ink hover:bg-chip"
+              >
+                <span className="flex-none text-mute" aria-hidden="true">#</span>
+                <span className="min-w-0 truncate">{r.label}</span>
+              </button>
+            ),
+          )}
+        </div>
+      )}
     </div>
   );
 }
