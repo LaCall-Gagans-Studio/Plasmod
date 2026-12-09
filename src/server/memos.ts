@@ -4,10 +4,11 @@ import type { Database } from "bun:sqlite";
 import type { Memo, MemoEvent, MemoList, MemoSummary } from "../shared/types";
 import { SearchIndex } from "./search";
 import { memoIdOf } from "../shared/memo-ref";
+import { TAG_SEP } from "../shared/tag-path";
 import { isEnvelope, parseKeyring } from "../shared/memo-crypto";
 
 // secretBody: 暗号文の上限（本文 10 万字を UTF-8 の 3 バイト/字で暗号化し base64 にした分）。暗号文は切り詰めると壊れるので、超えたら断る
-export const MEMO_LIMITS = { title: 200, body: 100_000, secretBody: 450_000, project: 60, tag: 40, tags: 20, image: 2000 } as const;
+export const MEMO_LIMITS = { title: 200, body: 100_000, secretBody: 450_000, project: 60, tag: 80, tags: 20, image: 2000 } as const;
 /** 秘密のメモの本文を書けるのは、画面（app）だけ。エージェントは暗号文を作れない・読めない */
 const SECRET_WRITER = "app";
 
@@ -486,8 +487,9 @@ export class MemoStore {
       args.push(opts.parent);
     }
     if (opts.tag) {
-      where.push("EXISTS (SELECT 1 FROM memo_tags t WHERE t.memo_id = m.id AND t.tag = ?)");
-      args.push(opts.tag);
+      // email を選ぶと、email/… のネストしたタグも入る（LIKE を使わず、前方一致を substr で見る）
+      where.push("EXISTS (SELECT 1 FROM memo_tags t WHERE t.memo_id = m.id AND (t.tag = ? OR substr(t.tag, 1, ?) = ?))");
+      args.push(opts.tag, opts.tag.length + TAG_SEP.length, opts.tag + TAG_SEP);
     }
     let exact = 0;
     for (const w of clean(opts.q ?? "").split(" ").filter(Boolean).slice(0, 8)) {

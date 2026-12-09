@@ -85,6 +85,25 @@ describe("メモのオフライン", () => {
     expect((await sync.list()).memos.map((x) => x.id)).toEqual([1]);
   });
 
+  test("送り終えた写し（synced）は、サーバーが付け直した updatedAt を持つ。E2EE 化の baseUpdatedAt に手元の古い版を使うと 409 になる", async () => {
+    const { sync, memos, api } = setup();
+    const first = await sync.save(null, F("A"));
+    await sync.run();
+    // 編集して保存（端末の時計の updatedAt で写しに入る）
+    const edited = await sync.save(1, F("A", "書き足した"));
+    expect(await sync.synced(1)).toBeUndefined(); // 送るまでは「送り終えた」ではない
+    await sync.run();
+    const server = memos.get(1)!;
+    // 保存の返り値（手元の版）の updatedAt は、サーバーが付けたものと違う
+    expect(edited.updatedAt).not.toBe(server.updatedAt);
+    await expect(api.update(1, F("A", "x"), edited.updatedAt)).rejects.toMatchObject({ status: 409 });
+    // 送り終えた写しなら、そのまま baseUpdatedAt に使える
+    const synced = await sync.synced(1);
+    expect(synced?.updatedAt).toBe(server.updatedAt);
+    await expect(api.update(1, F("A", "x"), synced!.updatedAt)).resolves.toMatchObject({ id: 1 });
+    expect(first.id).toBeLessThan(0);
+  });
+
   test("別の端末で消したメモは端末からも消える。書き足した分があるものは残す", async () => {
     const { sync, memos, deleted, db } = setup();
     await sync.save(null, F("A"));
