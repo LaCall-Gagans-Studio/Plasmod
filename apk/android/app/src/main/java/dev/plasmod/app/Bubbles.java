@@ -91,6 +91,26 @@ final class Bubbles {
         }
     }
 
+    /**
+     * 見たセッションの返事の通知を消す（バブルの丸も一緒に消える。次の返事でまた浮かぶ）。
+     * path は #/session/<agent>/<id> か #/bubble/<agent>/<id>（id は URL の形のまま）。新しいセッションなどは何もしない
+     */
+    static void seen(Context c, String path) {
+        if (path == null) return;
+        int h = path.indexOf('#');
+        if (h > 0) path = path.substring(h);
+        String rest = path.startsWith("#/session/") ? path.substring("#/session/".length())
+            : path.startsWith("#/bubble/") ? path.substring("#/bubble/".length()) : null;
+        if (rest == null) return;
+        int slash = rest.indexOf('/');
+        if (slash <= 0) return;
+        String agent = rest.substring(0, slash);
+        String session = Uri.decode(rest.substring(slash + 1));
+        if (session.isEmpty() || session.equals("new")) return;
+        // サーバーの通知の key（notify.ts の reply:<agent>:<session>）と同じ番号
+        androidx.core.app.NotificationManagerCompat.from(c).cancel(NotifyService.idFor("reply:" + agent + ":" + session));
+    }
+
     /** 顔の画像（取れなければ色の丸に頭文字）を、可変アイコンの形に描く */
     private static Bitmap face(Context c, JSONObject n, String name) {
         int color = parseColor(n.optString("color", ""));

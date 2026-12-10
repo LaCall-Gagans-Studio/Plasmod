@@ -39,6 +39,12 @@ public class MainActivity extends BridgeActivity {
                 });
             }
 
+            /** アプリ本体でセッションを開いた: そのセッションの返事の通知とバブルの丸を消す（#/session/<agent>/<id>） */
+            @JavascriptInterface
+            public void seenSession(String path) {
+                Bubbles.seen(MainActivity.this, path);
+            }
+
             /** 設定の「バブル」: このアプリの、Android のバブルの設定画面を開く（Android 10 以前は通知の設定） */
             @JavascriptInterface
             public void openBubbleSettings() {
