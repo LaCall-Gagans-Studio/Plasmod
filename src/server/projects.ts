@@ -2,7 +2,8 @@
 // PJ の画面は、プロジェクトごとにタスクとメモを並べる見方と、全部のタスクを期日順に並べる見方を切り替える。
 import type { Database } from "bun:sqlite";
 import type { AppTask, MemoSummary, Project, ProjectDetail, ProjectOverview, ProjectStatus } from "../shared/types";
-import { MemoStore } from "./memos";
+import { MEMO_LIMITS, MemoStore } from "./memos";
+import { TAG_SEP } from "../shared/tag-path";
 import { TaskStore } from "./tasks";
 import { localDay } from "../shared/time";
 
@@ -204,17 +205,31 @@ export class ProjectStore {
       .all() as { name: string; memos: number; tasks: number; doneTasks: number }[];
   }
 
-  /** タグの名前を変える。to がもうあれば、まとめる */
-  renameTag(from: string, to: string) {
+  /**
+   * タグの名前を変える。to がもうあれば、まとめる。
+   * nested のときは束ごと（from と from/… の全部）を to と to/… に付け替える
+   */
+  renameTag(from: string, to: string, nested = false) {
     const a = clean(from.replace(/^#+/, ""));
-    const b = clean(to.replace(/^#+/, "")).slice(0, 40);
+    // 長さの上限はメモ・タスクに付けるときと同じ（ネストしたタグは長くなりやすい）
+    const b = clean(to.replace(/^#+/, "")).slice(0, MEMO_LIMITS.tag);
     if (!a || !b) throw new ProjectError("タグの名前が要る", 400);
     if (a === b) return;
+    const pairs: [string, string][] = [[a, b]];
+    if (nested) {
+      if (b.startsWith(a + TAG_SEP)) throw new ProjectError("束を自分の中へは移せない", 400);
+      const under = this.db
+        .query(`SELECT tag FROM memo_tags WHERE substr(tag, 1, ?) = ? UNION SELECT tag FROM task_tags WHERE substr(tag, 1, ?) = ?`)
+        .all(a.length + 1, a + TAG_SEP, a.length + 1, a + TAG_SEP) as { tag: string }[];
+      for (const { tag } of under) pairs.push([tag, (b + tag.slice(a.length)).slice(0, MEMO_LIMITS.tag)]);
+    }
     this.db.transaction(() => {
-      this.db.query("INSERT OR IGNORE INTO memo_tags (memo_id, tag) SELECT memo_id, ? FROM memo_tags WHERE tag = ?").run(b, a);
-      this.db.query("DELETE FROM memo_tags WHERE tag = ?").run(a);
-      this.db.query("INSERT OR IGNORE INTO task_tags (task_id, tag) SELECT task_id, ? FROM task_tags WHERE tag = ?").run(b, a);
-      this.db.query("DELETE FROM task_tags WHERE tag = ?").run(a);
+      for (const [x, y] of pairs) {
+        this.db.query("INSERT OR IGNORE INTO memo_tags (memo_id, tag) SELECT memo_id, ? FROM memo_tags WHERE tag = ?").run(y, x);
+        this.db.query("DELETE FROM memo_tags WHERE tag = ?").run(x);
+        this.db.query("INSERT OR IGNORE INTO task_tags (task_id, tag) SELECT task_id, ? FROM task_tags WHERE tag = ?").run(y, x);
+        this.db.query("DELETE FROM task_tags WHERE tag = ?").run(x);
+      }
     })();
   }
 
