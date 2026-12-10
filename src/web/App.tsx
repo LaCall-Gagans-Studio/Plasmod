@@ -115,6 +115,11 @@ export function App() {
 function Routes() {
   const hash = useHash();
   const { snap, online } = useSnapshot();
+  // APK: いま開いている画面を知らせる（開いているセッションへの返事は、通知・バブルにしない）
+  useEffect(() => {
+    if (inBubble()) return;
+    (window as unknown as { PlasmodNative?: { viewing?: (h: string) => void } }).PlasmodNative?.viewing?.(hash);
+  }, [hash]);
   if (useAbout().setupDone === false) return <Welcome />;
   // 右端の縦3点（セッションの切り替え）は、どの画面にも出す（共有ページと、APK のバブルの小さな窓を除く）
   const bare = hash.startsWith("#/share/") || hash.startsWith(BUBBLE_PREFIX);

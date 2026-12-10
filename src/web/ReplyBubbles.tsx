@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import type { Snapshot } from "../shared/types";
 import { t } from "./i18n";
-import { dismissAllBubbles, dismissBubble, dismissSession, currentBubbles, dragOffset, hrefOf, sessionOfHash, subscribeBubbles, swipeOutcome, type Bubble } from "./reply-bubbles";
+import { dismissAllBubbles, dismissBubble, dismissSession, currentBubbles, syncApprovals, dragOffset, hrefOf, sessionOfHash, subscribeBubbles, swipeOutcome, type Bubble } from "./reply-bubbles";
 import { haptic } from "./touch";
 import { Avatar, ago, profileOf } from "./ui";
 
@@ -18,11 +18,26 @@ const OPEN_MAX = 6;
 /** 流れ出る・戻る動きの長さ（ms） */
 const EXIT_MS = 260;
 
+/** APK で、返事・承認依頼が Android のバブル（ほかのアプリの上に浮かぶ丸）で来る端末か。そうならアプリ内の上の知らせは出さない */
+export function nativeBubblesOn(): boolean {
+  try {
+    return !!(window as unknown as { PlasmodNative?: { bubblesOn?: () => boolean } }).PlasmodNative?.bubblesOn?.();
+  } catch {
+    return false;
+  }
+}
+
 export function ReplyBubbles({ snap, hash }: { snap: Snapshot | null; hash: string }) {
   const list = useSyncExternalStore(subscribeBubbles, currentBubbles);
   const [expanded, setExpanded] = useState(false);
   const [sweeping, setSweeping] = useState(false);
   const [, tick] = useState(0);
+
+  // 承認依頼も知らせる（新しく来たもの。答えて無くなったら消す）
+  const cards = snap?.cards;
+  useEffect(() => {
+    if (cards) syncApprovals(cards);
+  }, [cards]);
 
   // いま開いたセッションのバブルは、見たので消す
   useEffect(() => {
@@ -43,7 +58,8 @@ export function ReplyBubbles({ snap, hash }: { snap: Snapshot | null; hash: stri
     if (!list.length) setSweeping(false);
   }, [list.length]);
 
-  if (!list.length) return null;
+  // Android のバブルで来る端末では、同じ知らせを二重に出さない
+  if (!list.length || nativeBubblesOn()) return null;
   const n = list.length;
   const shown = expanded ? Math.min(n, OPEN_MAX) : Math.min(n, PEEK_COUNT + 1);
   const stackH = expanded ? shown * (H + GAP) - GAP : H + (shown - 1) * PEEK;
@@ -228,6 +244,7 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
             <div className="min-w-0 flex-1">
               <div className="flex items-baseline gap-1.5">
                 <span className="min-w-0 truncate text-[12.5px] font-bold">{p.name}</span>
+                {b.approval && <span className="flex-none rounded-pill bg-orange-soft px-1.5 text-[10.5px] font-semibold text-orange-ink">{t("承認待ち")}</span>}
                 <span className="flex-none text-[11px] text-mute">{ago(b.at)}</span>
               </div>
               <div className="line-clamp-2 text-[13px] leading-[1.4] text-ink-2">{b.text}</div>

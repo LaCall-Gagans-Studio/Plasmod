@@ -1,6 +1,6 @@
 // 返事バブルの置き場。いま開いていないセッションにエージェントが返事をしたとき、画面の上に浮かべる。
 // サーバーの /api/stream が流す reply イベントを受けて積む（最新が先頭）。画面は ReplyBubbles.tsx
-import type { ReplyEvent } from "../shared/types";
+import type { Card, ReplyEvent } from "../shared/types";
 
 export interface Bubble {
   /** 同じセッションの返事は1枚にまとめるための印（agent:session） */
@@ -12,6 +12,8 @@ export interface Bubble {
   at: number;
   /** 出るたび・差し替わるたびに変わる（出現の動きと、アバターのうなずきの合図） */
   uid: number;
+  /** 承認依頼の知らせ（承認カードがある間だけ出す。答えるとカードが消えて、知らせも消える） */
+  approval?: boolean;
 }
 
 /** 積んでおく上限。これより古いものは捨てる */
@@ -112,13 +114,44 @@ export function dismissAllBubbles() {
   emit();
 }
 
-/** そのセッションを開いた（見た）ので、バブルを消す */
+/** そのセッションを開いた（見た）ので、バブルを消す（返事も承認依頼も） */
 export function dismissSession(agent: string, session: string) {
-  dismissBubble(bubbleKey(agent, session));
+  const next = list.filter((b) => b.agent !== agent || b.session !== session);
+  if (next.length === list.length) return;
+  list = next;
+  emit();
+}
+
+/** もう知らせた承認依頼（流したものをまた出さない） */
+const announced = new Set<string>();
+
+/**
+ * 承認依頼の知らせ: スナップショットの承認カード（セッションが分かるもの）のうち、新しいものを積む。
+ * 見ているセッションのものは積まない（画面に承認の欄が出ている）。答えて無くなったカードの知らせは消す
+ */
+export function syncApprovals(cards: Card[], hash: string = typeof location === "undefined" ? "" : location.hash) {
+  const live = new Set<string>();
+  const open = sessionOfHash(hash);
+  let next = list;
+  for (const c of cards) {
+    if (c.kind !== "permission" || !c.session) continue;
+    const key = `approval:${c.key}`;
+    live.add(key);
+    if (announced.has(key)) continue;
+    announced.add(key);
+    if (open && open.agent === c.agent && open.id === c.session) continue;
+    if (panelOpen && panelOpen.agent === c.agent && panelOpen.id === c.session) continue;
+    next = [{ key, agent: c.agent, session: c.session, text: previewOf(c.title) || c.title, at: c.createdAt, uid: uid++, approval: true }, ...next];
+  }
+  next = next.filter((b) => !b.approval || live.has(b.key)).slice(0, BUBBLE_MAX);
+  if (next.length === list.length && next.every((b, i) => b === list[i])) return;
+  list = next;
+  emit();
 }
 
 /** テスト用 */
 export function resetBubbles() {
+  announced.clear();
   panelOpen = null;
   list = [];
   uid = 1;

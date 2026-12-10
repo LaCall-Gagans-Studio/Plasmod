@@ -2,13 +2,13 @@
 // 1回押す: 1つ前に開いていたセッションへ戻る（Alt+Tab のように2つを行き来できる）
 // 長押し: 中央に直近5件を出す。指を離さずに行の上まで動かして離すと、そのセッションへ飛ぶ。なぞって行の外で離すとやめる
 //   長押ししてその場で離したときは開いたままにし、押して選べる（外を押す・Escape で閉じる）
-//   その下に、直近に開いたタスク・メモをマス目で出す（同じく、上で離すとそこへ飛ぶ）
+//   その下に、直近に開いたタスク・メモを小さな札で出す（同じく、上で離すとそこへ飛ぶ）。横に新しいメモ・タスクを作るボタン
 import { useEffect, useRef, useState } from "react";
 import type { SessionInfo, Snapshot } from "../shared/types";
 import { memoSync } from "./memo-db";
-import { taskSync } from "./task-db";
+import { createTask, taskSync } from "./task-db";
 import { cachedLastLine, cachedSessions, loadAllSessionsOnce, loadLastLine, recall, remember, sessionKey, useAgents } from "./session-data";
-import { haptic } from "./touch";
+import { haptic, toast } from "./touch";
 import { ago, Avatar, Icon, profileOf } from "./ui";
 import { t } from "./i18n";
 
@@ -67,8 +67,8 @@ const hrefOf = (key: string) => {
 
 /** 開いたタスク・メモの順（新しいものが先）。「@memo:12」「@todo:5」の形。端末に覚える */
 const PLACE_TRAIL = "gh-place-trail";
-/** マス目に出す数（2列×3段） */
-export const PLACE_COUNT = 6;
+/** マス目に出す数（2列×2段。1行ずつの小さな札にして、画面を取りすぎない） */
+export const PLACE_COUNT = 4;
 
 /** 今の画面が開いているタスク・メモ（@memo:12 / @todo:5）。新規・まだ送っていないもの（負の id）・ほかの画面は null */
 export function placeOfHash(hash: string): string | null {
@@ -189,6 +189,24 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
     setOpen(false);
     setHot(null);
     hotRef.current = null;
+    setAdding(null);
+  };
+  /** 新しいタスクの題を打っている間の文字（null なら打っていない） */
+  const [adding, setAdding] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const addTask = async () => {
+    const title = (adding ?? "").trim();
+    if (!title || saving) return;
+    setSaving(true);
+    try {
+      const x = await createTask({ title });
+      close();
+      location.hash = `#/todo/${x.id}`;
+    } catch (e) {
+      toast(String(e instanceof Error ? e.message : e));
+    } finally {
+      setSaving(false);
+    }
   };
   /** 開いたまま、光らせていた行だけ消す */
   const unhot = () => {
@@ -352,34 +370,78 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
                 })}
               </ul>
             )}
+            {/* タスク・メモ: 見出しの横に「新しく作る」、下に最近開いたものを1行の小さな札で */}
+            <div className="mb-1.5 mt-4 flex items-center gap-1.5 px-1">
+              <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium text-white/80">{t("タスク・メモ")}</span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setAdding((x) => (x === null ? "" : null));
+                }}
+                aria-expanded={adding !== null}
+                className="pl-switch-card flex h-7 flex-none items-center gap-1 rounded-pill px-2.5 text-[11.5px] font-semibold text-ink"
+              >
+                {t("＋タスク")}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  close();
+                  location.hash = "#/memo/new";
+                }}
+                className="pl-switch-card flex h-7 flex-none items-center gap-1 rounded-pill px-2.5 text-[11.5px] font-semibold text-ink"
+              >
+                {t("＋メモ")}
+              </button>
+            </div>
+            {adding !== null && (
+              <form
+                className="pl-switch-card mb-1.5 flex h-9 items-center gap-1.5 rounded-lg pl-2.5 pr-1"
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void addTask();
+                }}
+              >
+                <input
+                  autoFocus
+                  value={adding}
+                  onChange={(e) => setAdding(e.target.value)}
+                  placeholder={t("新しいタスクの題")}
+                  aria-label={t("新しいタスクの題")}
+                  enterKeyHint="done"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
+                />
+                <button type="submit" disabled={!adding.trim() || saving} className="h-7 flex-none rounded-md bg-ink px-2.5 text-[11.5px] font-semibold text-paper disabled:opacity-40">
+                  {t("作る")}
+                </button>
+              </form>
+            )}
             {places.length > 0 && (
-              <>
-                <div className="mb-2 mt-5 px-1 text-[11.5px] font-medium text-white/80">{t("最近開いたタスク・メモ")}</div>
-                <ul className="grid grid-cols-2 gap-2.5">
-                  {places.map((p, i) => (
-                    <li key={p.key} className="pl-switch-in min-w-0" style={{ animationDelay: `${(SWITCH_COUNT + i) * 28}ms` }}>
-                      <button
-                        type="button"
-                        data-switch={p.key}
-                        data-hot={hot === p.key || undefined}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          jump(p.key);
-                        }}
-                        className="pl-switch-card flex h-[64px] w-full min-w-0 items-center gap-2.5 rounded-xl px-3 text-left"
-                      >
-                        <span className={`flex size-8 flex-none items-center justify-center rounded-lg bg-chip ${p.done ? "text-mute" : "text-ink-2"}`} aria-hidden>
-                          <Icon name={p.kind === "memo" ? "memo" : p.done ? "taskDone" : "todo"} size={17} />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className={`line-clamp-2 text-[12.5px] [overflow-wrap:anywhere] font-semibold leading-snug ${p.done ? "text-mute line-through" : "text-ink"}`}>{p.title}</span>
-                          {p.sub && <span className="block truncate text-[10.5px] text-mute">{p.sub}</span>}
-                        </span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </>
+              <ul className="grid grid-cols-2 gap-1.5">
+                {places.map((p, i) => (
+                  <li key={p.key} className="pl-switch-in min-w-0" style={{ animationDelay: `${(SWITCH_COUNT + i) * 28}ms` }}>
+                    <button
+                      type="button"
+                      data-switch={p.key}
+                      data-hot={hot === p.key || undefined}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        jump(p.key);
+                      }}
+                      title={p.sub ? `${p.title}（${p.sub}）` : p.title}
+                      className={`pl-switch-card flex h-9 w-full min-w-0 items-center gap-1.5 rounded-lg px-2.5 text-left ${p.done ? "text-mute" : "text-ink-2"}`}
+                    >
+                      <span className="flex-none" aria-hidden>
+                        <Icon name={p.kind === "memo" ? "memo" : p.done ? "taskDone" : "todo"} size={14} />
+                      </span>
+                      <span className={`min-w-0 flex-1 truncate text-[12px] font-semibold ${p.done ? "line-through" : "text-ink"}`}>{p.title}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
           </div>
         </div>

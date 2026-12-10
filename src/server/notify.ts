@@ -9,9 +9,16 @@ const AGENT_LABEL = (cfg: Config, id: string) => cfg.profiles.find((p) => p.id =
 /** 通知のボタンに出す選択肢: 自由入力が要らず、その場で返すものだけ（あとで・自分でやる・不要はアプリで開いて選ぶ） */
 const quickOptions = (card: Card) => card.options.filter((o) => !o.needsText && o.tone !== "quiet" && o.id !== "later" && o.id !== "mine").slice(0, 2);
 
-/** APK に送る形。ボタンは選択肢の id（APK は Tailscale 越しに本人として返す） */
+/** APK のバブル（画面の外に浮かぶ丸）に、エージェントの顔・色・名前を描くための印 */
+function bubbleOf(cfg: Config, agent: string, session: string) {
+  const p = cfg.profiles.find((x) => x.id === agent);
+  return { agent, session, agentName: p?.name ?? agent, initial: p?.initial, color: p?.color, avatar: p?.avatar };
+}
+
+/** APK に送る形。ボタンは選択肢の id（APK は Tailscale 越しに本人として返す）。承認依頼はセッションが分かればバブルにもする */
 export function cardNotice(cfg: Config, card: Card, attempt: number) {
   return {
+    ...(card.kind === "permission" && card.session ? bubbleOf(cfg, card.agent, card.session) : {}),
     kind: "card" as const,
     key: card.key,
     title: `${attempt > 1 ? "【再通知】" : ""}${AGENT_LABEL(cfg, card.agent)} · ${card.statusLabel}`,
@@ -33,8 +40,6 @@ export class Notifier {
   /** エージェントの返事を知らせる。押すとそのセッションを開く */
   reply(agent: string, session: string, text: string) {
     const body = text.replace(/\n{3,}/g, "\n\n").trim();
-    // APK のバブル（画面の外に浮かぶ丸）に、エージェントの顔・色・名前を描くため
-    const p = this.cfg.profiles.find((x) => x.id === agent);
     this.feed?.add({
       kind: "reply",
       key: `reply:${agent}:${session}`,
@@ -43,12 +48,7 @@ export class Notifier {
       priority: 3,
       path: `#/session/${agent}/${encodeURIComponent(session)}`,
       actions: [],
-      agent,
-      session,
-      agentName: p?.name ?? agent,
-      initial: p?.initial,
-      color: p?.color,
-      avatar: p?.avatar,
+      ...bubbleOf(this.cfg, agent, session),
     });
   }
 

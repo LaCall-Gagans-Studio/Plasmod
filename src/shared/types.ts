@@ -246,6 +246,8 @@ export interface Card {
   taskId?: string;
   thread?: string;
   requestId?: string;
+  /** 承認依頼のカード: 答えを待っているセッション（agent と合わせて #/session/<agent>/<session>）。バブルで知らせて、そのセッションを開く */
+  session?: string;
   /** 受信箱のカード: 「対応する」で依頼を渡す先（プロファイル）。無ければハブ（ハブ） */
   delegate?: string;
   /** 受信箱のカード: 元の参照（タスク番号・メールの件名など）と URL */

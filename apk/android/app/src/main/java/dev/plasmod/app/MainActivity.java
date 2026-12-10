@@ -39,6 +39,18 @@ public class MainActivity extends BridgeActivity {
                 });
             }
 
+            /** いま開いている画面（hash）。そのセッションへの返事は見ているので、通知・バブルにしない */
+            @JavascriptInterface
+            public void viewing(String hash) {
+                Bubbles.viewing = hash == null ? "" : hash;
+            }
+
+            /** この端末で、Plasmod の返事がバブル（ほかのアプリの上に浮かぶ丸）になるか。なるなら、アプリ内の上の知らせは出さない */
+            @JavascriptInterface
+            public boolean bubblesOn() {
+                return Bubbles.enabled(MainActivity.this);
+            }
+
             /** アプリ本体でセッションを開いた: そのセッションの返事の通知とバブルの丸を消す（#/session/<agent>/<id>） */
             @JavascriptInterface
             public void seenSession(String path) {
@@ -101,7 +113,15 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onPause() {
         super.onPause();
+        Bubbles.appVisible = false;
         CardsWidget.refresh(this);
+    }
+
+    /** アプリ本体が前に出た: 開いているセッションへの返事は、通知・バブルにしない（Bubbles.watching） */
+    @Override
+    public void onResume() {
+        super.onResume();
+        Bubbles.appVisible = true;
     }
 
     /** 開いているときに通知を押した: その画面へ（入口の画面を通さない） */

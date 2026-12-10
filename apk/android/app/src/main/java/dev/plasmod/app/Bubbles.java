@@ -39,10 +39,54 @@ final class Bubbles {
     private static final int SIZE = 216;
     private static final int SAFE = 144;
 
-    /** 返事の通知（kind=reply）に、会話の形・ショートカット・バブルを足す。足せなければ通知はそのまま */
+    /** アプリ本体が前に出ていて、いま開いている画面（hash）。そのセッションへの返事は、見ているので知らせない */
+    static volatile boolean appVisible;
+    static volatile String viewing = "";
+
+    /** 返事の通知を出さなくてよいか: アプリ本体でそのセッションを開いて見ている */
+    static boolean watching(JSONObject n) {
+        return appVisible && !viewing.isEmpty() && viewing.equals(sessionPath(n));
+    }
+
+    /** 通知が指すセッション（#/session/<agent>/<id>）。返事は path、承認依頼は agent と session から。無ければ空 */
+    static String sessionPath(JSONObject n) {
+        String path = n.optString("path", "");
+        if (path.startsWith("#/session/")) return path;
+        String agent = n.optString("agent", "");
+        String session = n.optString("session", "");
+        if (agent.isEmpty() || session.isEmpty()) return "";
+        // 画面の encodeURIComponent と同じ形（Uri.encode も英数字と -_.!~*'() はそのまま）
+        return "#/session/" + agent + "/" + Uri.encode(session);
+    }
+
+    /**
+     * この端末で、Plasmod の返事・承認依頼がバブルになるか。通知を受け取っていて（Prefs.enabled）、通知が許されていて、
+     * このアプリの「バブル」が「すべての会話」（Android 12 以降は端末全体のバブルも有効）。一部の会話だけ・Android 10 以前は「ならない」とする
+     */
+    static boolean enabled(Context c) {
+        if (Build.VERSION.SDK_INT < 30 || !Prefs.enabled(c) || Prefs.server(c) == null) return false;
+        if (!androidx.core.app.NotificationManagerCompat.from(c).areNotificationsEnabled()) return false;
+        android.app.NotificationManager nm = c.getSystemService(android.app.NotificationManager.class);
+        if (nm == null) return false;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                return nm.areBubblesEnabled() && nm.getBubblePreference() == android.app.NotificationManager.BUBBLE_PREFERENCE_ALL;
+            }
+            return areBubblesAllowedOld(nm);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static boolean areBubblesAllowedOld(android.app.NotificationManager nm) {
+        return nm.areBubblesAllowed();
+    }
+
+    /** 返事・承認依頼の通知に、会話の形・ショートカット・バブルを足す。足せなければ通知はそのまま */
     static void apply(Context c, NotificationCompat.Builder b, JSONObject n, int requestCode) {
         String agent = n.optString("agent", "");
-        String path = n.optString("path", "");
+        String path = sessionPath(n);
         if (agent.isEmpty() || !path.startsWith("#/session/")) return;
         try {
             String name = n.optString("agentName", agent);

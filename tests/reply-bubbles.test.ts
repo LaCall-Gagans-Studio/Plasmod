@@ -6,7 +6,7 @@ import { FixtureSource } from "../src/server/kanban";
 import { Notifier } from "../src/server/notify";
 import { NotifyFeed } from "../src/server/notify-feed";
 import { Store } from "../src/server/store";
-import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, setPanelSession, sessionOfHash, swipeOutcome, dragOffset } from "../src/web/reply-bubbles";
+import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, setPanelSession, sessionOfHash, swipeOutcome, dragOffset, syncApprovals } from "../src/web/reply-bubbles";
 
 const ev = (agent: string, session: string, text = "終わりました", at = 1) => ({ agent, session, text, at });
 
@@ -116,5 +116,35 @@ describe("返事の知らせ（サーバー）", () => {
     ac.abort();
     expect(got).toContain("event: reply");
     expect(got).toContain(JSON.stringify({ agent: "reki", session: "s1", text: "できました", at: JSON.parse(got.split("event: reply\ndata: ")[1].split("\n")[0]).at }));
+  });
+});
+
+describe("承認依頼の知らせ", () => {
+  beforeEach(() => resetBubbles());
+  const perm = (key: string, agent: string, session?: string) => ({ key, kind: "permission" as const, agent, session, title: "承認が必要: rm を実行", body: "", statusLabel: "承認", createdAt: 5, options: [] });
+
+  test("セッションの分かる承認カードを積む。同じものは二度積まず、流したものも戻さない。答えて無くなれば消える", () => {
+    syncApprovals([perm("hperm:1", "reki", "s1"), perm("perm:x", "dev"), { ...perm("task:1", "reki", "s1"), kind: "blocked" as const }], "#/");
+    expect(currentBubbles().map((b) => [b.key, b.approval, b.text])).toEqual([["approval:hperm:1", true, "承認が必要: rm を実行"]]);
+    expect(hrefOf(currentBubbles()[0])).toBe("#/session/reki/s1");
+    syncApprovals([perm("hperm:1", "reki", "s1")], "#/");
+    expect(currentBubbles().length).toBe(1);
+    dismissBubble("approval:hperm:1");
+    syncApprovals([perm("hperm:1", "reki", "s1")], "#/");
+    expect(currentBubbles().length).toBe(0);
+    syncApprovals([perm("hperm:2", "reki", "s1")], "#/");
+    expect(currentBubbles().length).toBe(1);
+    syncApprovals([], "#/");
+    expect(currentBubbles().length).toBe(0);
+  });
+
+  test("見ているセッションの承認は積まない。そのセッションを開くと、返事も承認も消える", () => {
+    syncApprovals([perm("hperm:1", "reki", "s1")], "#/session/reki/s1");
+    expect(currentBubbles().length).toBe(0);
+    pushReply(ev("reki", "s2"), "#/");
+    syncApprovals([perm("hperm:1", "reki", "s1"), perm("hperm:3", "reki", "s2")], "#/");
+    expect(currentBubbles().map((b) => b.key)).toEqual(["approval:hperm:3", "reki:s2"]);
+    dismissSession("reki", "s2");
+    expect(currentBubbles().length).toBe(0);
   });
 });
