@@ -52,6 +52,20 @@ describe("APK の通知（TASK-250）", () => {
     expect(feed.last()).toBe(seen[2].id);
   });
 
+  test("返事の通知: APK のバブルに描く名前・頭文字・色を付ける", () => {
+    const store = new Store(":memory:");
+    const feed = new NotifyFeed(store.db);
+    const seen: NoticeEvent[] = [];
+    feed.subscribe((e) => seen.push(e));
+    const p = config.profiles.find((x) => x.id === "default")!;
+    new Notifier(config, store, feed).reply("default", "s1", "終わりました");
+    new Notifier(config, store, feed).reply("nobody", "s2", "x");
+    expect(seen[0]).toMatchObject({ kind: "reply", agent: "default", session: "s1", agentName: p.name, initial: p.initial, color: p.color, path: "#/session/default/s1" });
+    // 知らないエージェントは id を名前に（色・顔は無し）
+    expect(seen[1]).toMatchObject({ agentName: "nobody" });
+    expect((seen[1] as { color?: string }).color).toBeUndefined();
+  });
+
   test("/api/notify/stream: since より後の分を送り、そのあとの新しいものも流す", async () => {
     const store = new Store(":memory:");
     const feed = new NotifyFeed(store.db);

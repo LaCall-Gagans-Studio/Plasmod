@@ -110,6 +110,12 @@ export const EN: Record<string, string> = {
   ほかのセッションがない: "No other sessions",
   まだ返事がない: "No reply yet",
   "最近開いたタスク・メモ": "Recently opened tasks & memos",
+  // APK のバブル（画面の外に浮かぶ丸）の窓
+  新しいセッション: "New session",
+  アプリで開く: "Open in app",
+  バブル: "Bubbles",
+  バブルの設定を開く: "Bubble settings",
+  "エージェントから返事が来ると、ほかのアプリの上に丸が浮かびます。押すと小さな窓で話の続きを読んで返せます。浮かばないときは、ここで「すべての会話」をバブルにできるようにしてください": "When an agent replies, a bubble floats over other apps. Tap it to read and reply in a small window. If no bubble appears, allow \"All conversations\" to bubble here.",
   無題のメモ: "Untitled memo",
   無題のタスク: "Untitled task",
   エージェントからの返事: "Replies from agents",

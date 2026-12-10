@@ -16,6 +16,21 @@ function toKey(b64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/** APK のバブル（返事が来たら画面の外に浮かぶ丸）の設定。Android の「バブル」の画面を開く。バブルに対応した APK でだけ出す */
+export function BubbleSection() {
+  const native = (window as unknown as { PlasmodNative?: { openBubbleSettings?: () => void } }).PlasmodNative;
+  if (!native?.openBubbleSettings) return null;
+  return (
+    <div className="mx-4 mb-3 flex flex-col gap-1.5 rounded-xl border border-line bg-panel px-3.5 py-2.5 text-[13px]">
+      <div className="flex min-h-8 items-center gap-2">
+        <span>{t("バブル")}</span>
+        <button onClick={() => native.openBubbleSettings?.()} className="ml-auto min-h-8 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2">{t("バブルの設定を開く")}</button>
+      </div>
+      <div className="text-[12px] text-mute">{t("エージェントから返事が来ると、ほかのアプリの上に丸が浮かびます。押すと小さな窓で話の続きを読んで返せます。浮かばないときは、ここで「すべての会話」をバブルにできるようにしてください")}</div>
+    </div>
+  );
+}
+
 export function PushSection() {
   const [state, setState] = useState<State>("loading");
   const [busy, setBusy] = useState(false);
