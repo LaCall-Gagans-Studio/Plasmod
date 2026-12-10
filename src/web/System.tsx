@@ -16,7 +16,7 @@ import { DEFAULT_TEAMS, RUNTIME_CAPS, teamOfProfile } from "../shared/types";
 import { toast } from "./touch";
 import { lang, setLang, t, t as tr } from "./i18n";
 import { fetchRetry } from "./api";
-import { PushSection } from "./webpush";
+import { BubbleSection, PushSection } from "./webpush";
 import { RELEASE_NOTES, versionName } from "../shared/release-notes";
 import { ProfileCard } from "./ProfileCard";
 import { VpsChart } from "./VpsChart";
@@ -828,6 +828,7 @@ function General() {
       <ThemePicker />
       <LangPicker />
       <PushSection />
+      <BubbleSection />
       <AboutApp />
     </div>
   );

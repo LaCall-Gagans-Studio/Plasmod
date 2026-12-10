@@ -24,6 +24,18 @@
 
         </activity>
 
+        <!-- バブル（ほかのアプリの上に浮かぶ丸）を押したときの小さな窓。エージェントの返事の通知から開く（Android 11 以降） -->
+        <activity
+            android:name=".BubbleActivity"
+            android:label="@string/app_name"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:exported="false"
+            android:allowEmbedded="true"
+            android:resizeableActivity="true"
+            android:documentLaunchMode="always"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|screenLayout|uiMode" />
+
         <!-- 通知: VPS につなぎっぱなしで受け取る -->
         <service
             android:name=".NotifyService"

@@ -38,6 +38,23 @@ public class MainActivity extends BridgeActivity {
                     }
                 });
             }
+
+            /** 設定の「バブル」: このアプリの、Android のバブルの設定画面を開く（Android 10 以前は通知の設定） */
+            @JavascriptInterface
+            public void openBubbleSettings() {
+                runOnUiThread(() -> {
+                    String action = android.os.Build.VERSION.SDK_INT >= 29
+                        ? android.provider.Settings.ACTION_APP_NOTIFICATION_BUBBLE_SETTINGS
+                        : android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS;
+                    try {
+                        startActivity(new Intent(action).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                    } catch (Exception e) {
+                        try {
+                            startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                        } catch (Exception ignored) { }
+                    }
+                });
+            }
         }, "PlasmodNative");
         // チャットの写真・ファイルの「保存」: WebView はダウンロードを自分では受け取らないので、Android の保存（ダウンロードフォルダ）に渡す。
         // 取りに行くのは Android 自身だが、通り道は同じ Tailscale なので、本人の確認もアプリと同じ

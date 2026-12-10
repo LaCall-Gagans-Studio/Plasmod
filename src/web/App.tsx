@@ -7,7 +7,7 @@ import { Drawer } from "./ui";
 import { useStale } from "./version";
 import { HeldBar } from "./HeldBar";
 import { Home } from "./Home";
-import { OpenLastSession, SessionPage } from "./Session";
+import { BUBBLE_PREFIX, inBubble, OpenLastSession, SessionPage } from "./Session";
 import { Toaster } from "./touch";
 import { ReplyBubbles } from "./ReplyBubbles";
 import { AmoebaLoader } from "./loading";
@@ -102,7 +102,8 @@ export function App() {
       <Suspense fallback={loading}>
         <Routes />
       </Suspense>
-      <Drawer />
+      {/* APK のバブルの小さな窓では、なぞって出る左のメニューを出さない（窓は1つの話だけを見る） */}
+      {!inBubble() && <Drawer />}
       <TaskMenu />
       <MemoMenu />
       <ProjectMenu />
@@ -115,12 +116,13 @@ function Routes() {
   const hash = useHash();
   const { snap, online } = useSnapshot();
   if (useAbout().setupDone === false) return <Welcome />;
-  // 右端の縦3点（セッションの切り替え）は、どの画面にも出す
+  // 右端の縦3点（セッションの切り替え）は、どの画面にも出す（共有ページと、APK のバブルの小さな窓を除く）
+  const bare = hash.startsWith("#/share/") || hash.startsWith(BUBBLE_PREFIX);
   return (
     <>
       <Page hash={hash} snap={snap} online={online} />
-      {!hash.startsWith("#/share/") && <SessionSwitcher snap={snap} hash={hash} />}
-      {!hash.startsWith("#/share/") && <ReplyBubbles snap={snap} hash={hash} />}
+      {!bare && <SessionSwitcher snap={snap} hash={hash} />}
+      {!bare && <ReplyBubbles snap={snap} hash={hash} />}
     </>
   );
 }
@@ -135,8 +137,8 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   const share = hash.match(/^#\/share\/([0-9a-f]{24}|error)/);
   if (share) return <Share id={share[1]} />;
   if (hash === "#/session") return <OpenLastSession />;
-  const ses = hash.match(/^#\/session\/([a-z0-9_-]+)\/(.+)$/);
-  if (ses) return <SessionPage snap={snap} agent={ses[1]} id={decodeURIComponent(ses[2])} />;
+  const ses = hash.match(/^#\/(session|bubble)\/([a-z0-9_-]+)\/(.+)$/);
+  if (ses) return <SessionPage snap={snap} agent={ses[2]} id={decodeURIComponent(ses[3])} bubble={ses[1] === "bubble"} />;
   if (hash.startsWith("#/search")) return <Search snap={snap} />;
   const root = hash.match(/^#\/root(?:\/([0-9]{14}-[0-9a-f]{6}))?$/);
   if (root) return <Root id={root[1] ?? null} />;

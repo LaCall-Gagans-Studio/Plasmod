@@ -960,6 +960,11 @@ export interface AppNotice {
   /** kind が reply のとき、返事をしたエージェントとセッション（画面の返事バブルが、開いているセッションかを見分ける） */
   agent?: string;
   session?: string;
+  /** kind が reply のとき、APK のバブル（画面の外に浮かぶ丸）に描くエージェントの名前・頭文字・色・顔の画像の URL */
+  agentName?: string;
+  initial?: string;
+  color?: string;
+  avatar?: string;
 }
 
 /** 画面（/api/stream の reply イベント）に流す、エージェントの返事 */

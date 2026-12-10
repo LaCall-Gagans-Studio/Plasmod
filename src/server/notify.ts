@@ -33,6 +33,8 @@ export class Notifier {
   /** エージェントの返事を知らせる。押すとそのセッションを開く */
   reply(agent: string, session: string, text: string) {
     const body = text.replace(/\n{3,}/g, "\n\n").trim();
+    // APK のバブル（画面の外に浮かぶ丸）に、エージェントの顔・色・名前を描くため
+    const p = this.cfg.profiles.find((x) => x.id === agent);
     this.feed?.add({
       kind: "reply",
       key: `reply:${agent}:${session}`,
@@ -43,6 +45,10 @@ export class Notifier {
       actions: [],
       agent,
       session,
+      agentName: p?.name ?? agent,
+      initial: p?.initial,
+      color: p?.color,
+      avatar: p?.avatar,
     });
   }
 

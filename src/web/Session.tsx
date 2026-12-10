@@ -16,6 +16,7 @@ import { Beckon, Seeking, Skeleton, Unreachable } from "./loading";
 import { setPanelSession } from "./reply-bubbles";
 import { blobPath } from "./amoeba";
 import { TeamFlag } from "./team-flag";
+import { t } from "./i18n";
 
 /** 一覧の「新しいセッション」の下に置く、cron の回を省くトグル */
 function CronToggle({ className = "" }: { className?: string }) {
@@ -560,9 +561,21 @@ export function OpenLastSession() {
   );
 }
 
+/** APK のバブル（画面の外に浮かぶ丸）から開いた小さな窓か。窓の中は #/bubble/… で開く */
+export const BUBBLE_PREFIX = "#/bubble/";
+export const inBubble = () => location.hash.startsWith(BUBBLE_PREFIX);
+
+/** バブルの窓から、アプリ本体で同じセッションを開く（APK の PlasmodBubble。無ければ窓の中で普通の画面へ） */
+function openInApp(path: string) {
+  const native = (window as unknown as { PlasmodBubble?: { openApp?: (p: string) => void } }).PlasmodBubble;
+  if (native?.openApp) native.openApp(path);
+  else location.hash = path;
+}
+
 /** 全画面のセッション。#/session/<agent>/<id>（id が new なら新しいセッション）。
- *  切り替えは左のサイドバー（エージェント → セッションを縦に並べる）。広い画面では常に出しておく。 */
-export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent: string; id: string }) {
+ *  切り替えは左のサイドバー（エージェント → セッションを縦に並べる）。広い画面では常に出しておく。
+ *  bubble: APK のバブルの小さな窓（#/bubble/<agent>/<id>）。一覧・引き出し・戻るを出さず、話と入力欄だけ */
+export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapshot | null; agent: string; id: string; bubble?: boolean }) {
   const agents = useAgents();
   const [bump, setBump] = useState(0);
   const [open, setOpen] = useState(false);
@@ -633,7 +646,7 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
 
   const go = (a: string, s: string) => {
     setOpen(false);
-    location.hash = `#/session/${a}/${encodeURIComponent(s)}`;
+    location.hash = `${bubble ? BUBBLE_PREFIX : "#/session/"}${a}/${encodeURIComponent(s)}`;
   };
   /** チームを替えたら、そのチームの一番上のエージェントを開く（セッション一覧もそのエージェントのものになる）。
    *  引き出しは閉じない（続けてセッションを選べるように）。話せるエージェントがいないチームは、タブだけ替える */
@@ -724,9 +737,10 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
   return (
     <div className="flex h-full bg-ground font-mono text-ink">
       {/* 広い画面（タブレット・PC）: 従来どおり常に左に出す。右側にするのはスマホの引き出しだけ */}
-      <aside className="hidden w-[280px] flex-none border-r border-line md:block">{sidebar}</aside>
+      {/* バブルの小さな窓では、一覧も引き出しも出さない */}
+      {!bubble && <aside className="hidden w-[280px] flex-none border-r border-line md:block">{sidebar}</aside>}
       {/* スマホ: 右から出る引き出し。出し入れは動かす（右から左へなぞっても開く）。開いている間は左のメニューを出さない */}
-      <div data-noswipe="1" className={`fixed inset-0 z-20 flex flex-row-reverse md:hidden ${open ? "" : "pointer-events-none"}`} aria-hidden={!open}>
+      {!bubble && <div data-noswipe="1" className={`fixed inset-0 z-20 flex flex-row-reverse md:hidden ${open ? "" : "pointer-events-none"}`} aria-hidden={!open}>
         <aside
           onTouchStart={(e) => (closeSwipe.current = e.touches[0].clientX)}
           onTouchMove={(e) => {
@@ -741,9 +755,23 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
           {sidebar}
         </aside>
         <button aria-label="閉じる" tabIndex={open ? 0 : -1} className={`flex-1 bg-black/50 transition-opacity duration-200 ${open ? "opacity-100" : "opacity-0"}`} onClick={() => setOpen(false)} />
-      </div>
+      </div>}
 
       <div className="mx-auto flex h-full min-w-0 max-w-[760px] flex-1 flex-col lg:max-w-[1080px] 2xl:max-w-[1280px]">
+        {bubble ? (
+          // バブルの窓: 誰とのどの話かだけ。一覧・戻るは無く、右の矢印でアプリ本体に開く
+          <div className="flex items-center gap-2 border-b border-line py-1.5 pl-3 pr-1">
+            {who && <Avatar p={who} size={22} />}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="text-[11px] text-mute">{NAME(snap, agent)}</span>
+              <span className="truncate text-[13px] font-semibold">{current ? (info?.title ?? "…") : t("新しいセッション")}</span>
+            </span>
+            <button onClick={() => openInApp(`#/session/${agent}/${encodeURIComponent(current ?? "new")}`)} aria-label={t("アプリで開く")} title={t("アプリで開く")} className="flex size-11 flex-none items-center justify-center text-ink-2">
+              {/* Lucide maximize-2（ISC） */}
+              <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 3h6v6" /><path d="m21 3-7 7" /><path d="m3 21 7-7" /><path d="M9 21H3v-6" /></svg>
+            </button>
+          </div>
+        ) : (
         <div className="flex items-center gap-1 border-b border-line px-2 pb-2 pt-[max(env(safe-area-inset-top),10px)]">
           <a href="#/" aria-label="チャットへ" className="flex size-11 flex-none items-center justify-center"><svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></a>
           <button onClick={() => setOpen(true)} className="flex min-w-0 flex-1 flex-col items-start px-1 text-left">
@@ -762,8 +790,9 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
             <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
         </div>
-        {credits && <CreditsLine c={credits} />}
-        {claudeLimits && <ClaudeLimitsLine l={claudeLimits} />}
+        )}
+        {credits && !bubble && <CreditsLine c={credits} />}
+        {claudeLimits && !bubble && <ClaudeLimitsLine l={claudeLimits} />}
 
         {current ? (
           error ? (/\b50[234]\b/.test(error) ? <Unreachable error={error} onRetry={() => setBump((x) => x + 1)} /> : <div className="p-4 text-[12.5px] text-orange-ink">{error}</div>) : <ViewBody
@@ -777,10 +806,10 @@ export function SessionPage({ snap, agent, id }: { snap: Snapshot | null; agent:
         ) : outgoing.length > 0 ? (
           <ViewBody who={who} view={null} outgoing={outgoing} />
         ) : (
-          <NewWithHero p={who} agent={agent} name={NAME(snap, agent)} team={curTeam} />
+          <NewWithHero p={who} agent={agent} name={NAME(snap, agent)} team={curTeam} compact={bubble} />
         )}
 
-        <div className="border-t border-line p-3 pb-[max(env(safe-area-inset-bottom),18px)]" style={!current && who ? { boxShadow: `inset 0 3px 0 0 ${who.color}` } : undefined}>
+        <div className={`border-t border-line p-3 ${bubble ? "pb-3" : "pb-[max(env(safe-area-inset-bottom),18px)]"}`} style={!current && who ? { boxShadow: `inset 0 3px 0 0 ${who.color}` } : undefined}>
           {current && view?.kind === "chat" && view.sendBlocked ? (
             <SendBlocked reason={view.sendBlocked} onNew={() => go(agent, "new")} />
           ) : <Composer

@@ -222,6 +222,8 @@ public class NotifyService extends Service {
             .setPriority(pr >= 5 ? NotificationCompat.PRIORITY_MAX : pr >= 4 ? NotificationCompat.PRIORITY_HIGH : NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
             .setContentIntent(openIntent(this, path, id));
+        // エージェントの返事は「会話」にして、バブル（ほかのアプリの上に浮かぶ丸）でも出せるようにする
+        if (kind.equals("reply")) Bubbles.apply(this, b, n, id);
         JSONArray actions = n.optJSONArray("actions");
         if (actions != null) {
             for (int i = 0; i < actions.length() && i < 3; i++) {
