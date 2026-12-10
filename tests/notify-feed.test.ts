@@ -52,6 +52,14 @@ describe("APK の通知（TASK-250）", () => {
     expect(feed.last()).toBe(seen[2].id);
   });
 
+  test("承認依頼の通知: セッションが分かればバブルの印（agent・session・名前・色）を付ける。ほかのカードには付けない", () => {
+    const p = config.profiles.find((x) => x.id === "default")!;
+    const perm = { ...card("hperm:1"), kind: "permission" as const, agent: "default", session: "s9" };
+    expect(cardNotice(config, perm, 1)).toMatchObject({ kind: "card", key: "hperm:1", agent: "default", session: "s9", agentName: p.name, color: p.color, path: "#/card/hperm%3A1" });
+    expect(cardNotice(config, { ...perm, session: undefined }, 1)).not.toHaveProperty("session");
+    expect(cardNotice(config, card("task:k1"), 1)).not.toHaveProperty("session");
+  });
+
   test("返事の通知: APK のバブルに描く名前・頭文字・色を付ける", () => {
     const store = new Store(":memory:");
     const feed = new NotifyFeed(store.db);

@@ -109,6 +109,7 @@ export function permissionCard(p: PermissionRequest): Card {
     options: OPTIONS.permission,
     thread: p.thread,
     requestId: p.request_id,
+    session: p.thread,
   };
 }
 
@@ -124,6 +125,7 @@ export function hermesApprovalCard(a: HermesApproval): Card {
     createdAt: a.createdAt,
     options: OPTIONS.permission,
     requestId: a.id,
+    session: a.session,
   };
 }
 

@@ -26,7 +26,7 @@ export function BubbleSection() {
         <span>{t("バブル")}</span>
         <button onClick={() => native.openBubbleSettings?.()} className="ml-auto min-h-8 rounded-pill border border-line-2 px-3 text-[12px] text-ink-2">{t("バブルの設定を開く")}</button>
       </div>
-      <div className="text-[12px] text-mute">{t("エージェントから返事が来ると、ほかのアプリの上に丸が浮かびます。押すと小さな窓で話の続きを読んで返せます。浮かばないときは、ここで「すべての会話」をバブルにできるようにしてください")}</div>
+      <div className="text-[12px] text-mute">{t("エージェントから返事や承認依頼が来ると、ほかのアプリの上に丸が浮かびます。押すと小さな窓で話の続きを読んで返せます。「すべての会話」をバブルにしていると、アプリ内の上の知らせは出しません")}</div>
     </div>
   );
 }

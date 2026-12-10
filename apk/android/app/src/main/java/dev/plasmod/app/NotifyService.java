@@ -212,6 +212,8 @@ public class NotifyService extends Service {
         String kind = n.optString("kind");
         String path = n.optString("path", "");
         int id = idFor(key);
+        // アプリ本体でそのセッションを開いて見ているなら、返事は知らせない（バブルも浮かべない）
+        if (kind.equals("reply") && Bubbles.watching(n)) return;
         String channel = kind.equals("card") ? CH_CARD : kind.equals("reply") ? CH_REPLY : CH_SYSTEM;
         int pr = n.optInt("priority", 3);
         NotificationCompat.Builder b = new NotificationCompat.Builder(this, channel)
@@ -223,7 +225,8 @@ public class NotifyService extends Service {
             .setAutoCancel(true)
             .setContentIntent(openIntent(this, path, id));
         // エージェントの返事は「会話」にして、バブル（ほかのアプリの上に浮かぶ丸）でも出せるようにする
-        if (kind.equals("reply")) Bubbles.apply(this, b, n, id);
+        // 承認依頼も、どのセッションのものか分かれば同じくバブルにする
+        if (kind.equals("reply") || (kind.equals("card") && !n.optString("session").isEmpty())) Bubbles.apply(this, b, n, id);
         JSONArray actions = n.optJSONArray("actions");
         if (actions != null) {
             for (int i = 0; i < actions.length() && i < 3; i++) {
