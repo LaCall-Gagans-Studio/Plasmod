@@ -1,7 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import type { SessionInfo } from "../src/shared/types";
-import { previousOf, pushTrail, recentSessions, sessionOfHash } from "../src/web/switcher";
+import { placeOfHash, previousOf, pushTrail, recentPlaces, recentSessions, sessionOfHash, targetOf } from "../src/web/switcher";
 import { firstLine } from "../src/server/sessions";
+
+describe("最近開いたタスク・メモ", () => {
+  test("画面の場所から覚える形を作る。新規・送る前（負の id）・一覧は覚えない", () => {
+    expect(placeOfHash("#/memo/12")).toBe("@memo:12");
+    expect(placeOfHash("#/todo/5?from=pj")).toBe("@todo:5");
+    expect(placeOfHash("#/memo/new")).toBeNull();
+    expect(placeOfHash("#/memo/-3")).toBeNull();
+    expect(placeOfHash("#/memo/voice")).toBeNull();
+    expect(placeOfHash("#/todos")).toBeNull();
+    expect(placeOfHash("#/session/reki/abc")).toBeNull();
+  });
+  test("候補は今開いているものを省いて新しい順。飛び先はタスク・メモとセッションで分ける", () => {
+    let trail: string[] = [];
+    for (const k of ["@memo:1", "@todo:2", "@memo:3", "@memo:1"]) trail = pushTrail(trail, k);
+    expect(trail).toEqual(["@memo:1", "@memo:3", "@todo:2"]);
+    expect(recentPlaces(trail, "@memo:1")).toEqual(["@memo:3", "@todo:2"]);
+    expect(recentPlaces(trail, null, 2)).toEqual(["@memo:1", "@memo:3"]);
+    expect(targetOf("@todo:2")).toBe("#/todo/2");
+    expect(targetOf("@memo:3")).toBe("#/memo/3");
+    expect(targetOf("reki:abc/def")).toBe("#/session/reki/abc%2Fdef");
+  });
+});
 
 describe("返事の1行目", () => {
   test("空行・コードの囲み・区切り線を飛ばし、Markdown の印を外す", () => {
