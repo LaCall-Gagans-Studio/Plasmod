@@ -103,6 +103,26 @@ public class BubbleActivity extends AppCompatActivity {
         web.loadUrl(Prefs.server(this) + "/" + path);
     }
 
+    /** 窓を開いて見たか（開いたまま丸を消すと窓ごと消えるので、たたんだときに消す） */
+    private boolean viewed;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        viewed = true;
+    }
+
+    /** 窓をたたんだ（丸に戻した）とき: 見たセッションの丸を消す。窓の中で別のセッションに移っていたらそちらも */
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!viewed || isChangingConfigurations()) return;
+        viewed = false;
+        Intent i = getIntent();
+        Bubbles.seen(this, i == null ? null : i.getStringExtra(NotifyService.EXTRA_PATH));
+        if (web != null) Bubbles.seen(this, web.getUrl());
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);

@@ -605,7 +605,10 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
   useEffect(() => {
     remember(LAST_AGENT, agent);
     remember(lastSessionKey(agent), current);
-  }, [agent, current]);
+    // APK: アプリ本体で開いたセッションは「見た」ので、その返事の通知とバブルの丸を消す（バブルの窓の中では、たたんだときに APK が消す）
+    const native = (window as unknown as { PlasmodNative?: { seenSession?: (p: string) => void } }).PlasmodNative;
+    if (!bubble && current) native?.seenSession?.(`#/session/${agent}/${encodeURIComponent(current)}`);
+  }, [agent, current, bubble]);
   // チャット画面のチームの選択と揃える
   useEffect(() => {
     remember(CHAT_TEAM, team);
