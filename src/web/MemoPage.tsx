@@ -1,6 +1,6 @@
 // メモの編集画面
 import { Glyph } from "./sheet";
-import { ing } from "./dots";
+import { BusyVeil, ing } from "./dots";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { memoLinkText, memoRef } from "../shared/memo-ref";
@@ -166,6 +166,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const [bodyOpen, setBodyOpen] = useState(true);
   const bodyOpenRef = useRef(true);
   const [sheet, setSheet] = useState<null | "setup" | "unlock" | "open">(null);
+  /** 時間のかかる操作（E2EE化・非E2EE化）の途中で出す覆いの言葉。null なら出さない */
+  const [busy, setBusy] = useState<string | null>(null);
   const locked = secret && !bodyOpen;
   const [mentions, setMentions] = useState<MemoSummary[]>([]);
   const [children, setChildren] = useState<MemoSummary[]>([]);
@@ -453,19 +455,26 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const makeSecret = async () => {
     setMenu(false);
     if (idRef.current === null) return;
-    await flush();
-    await memoSync.run();
-    if (idRef.current < 0 || memoSync.status.offline || (await memoSync.isPending(idRef.current))) return void toast("E2EE & Lock は、保存が済んで、つながっているときにかけられる", "error");
-    // 送ったあとはサーバーが updatedAt を付け直している。手元の古い版のまま baseUpdatedAt に使うと、誰も触っていなくても 409 になる
-    await refreshCur();
+    // 保存・同期・鍵束の読み込みで数秒かかることがある。その間、何も起きていないように見えないよう覆いを出す
+    setBusy("保存を確かめています…");
+    let next: "setup" | "unlock" | "convert" | null = null;
     try {
+      await flush();
+      await memoSync.run();
+      if (idRef.current < 0 || memoSync.status.offline || (await memoSync.isPending(idRef.current))) return void toast("E2EE & Lock は、保存が済んで、つながっているときにかけられる", "error");
+      // 送ったあとはサーバーが updatedAt を付け直している。手元の古い版のまま baseUpdatedAt に使うと、誰も触っていなくても 409 になる
+      await refreshCur();
+      setBusy("鍵を確かめています…");
       const ks = await vault.loadKeyring();
-      if (!ks.keyring) return setSheet("setup");
-      if (!vault.isUnlocked()) return setSheet("unlock");
+      next = !ks.keyring ? "setup" : !vault.isUnlocked() ? "unlock" : "convert";
     } catch (e) {
       return void toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      // 確認（confirm）やシートを出す前に覆いを外す
+      setBusy(null);
     }
-    await convertToSecret();
+    if (next === "setup" || next === "unlock") return setSheet(next);
+    if (next === "convert") await convertToSecret();
   };
 
   /** 送り終えている写し（サーバーが付けた updatedAt）を memoCur に取り込む。送っていない変更があれば何もしない */
@@ -485,6 +494,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const d = latest.current;
     if (id === null || id < 0 || !cur || !d) return;
     if (!confirm("このメモの本文を暗号化します。\n・題・ヘッダー画像・タグ・プロジェクト・日時は暗号化されません\n・いまの本文は、サーバーの履歴・検索の索引からも消えます（元に戻せません）\n・メモパスワードと回復コードの両方を失うと、本文は戻せません\n・AI（エージェント）には本文を読ませません\n\nよいですか？")) return;
+    setBusy("暗号化しています…");
     try {
       const body = await vault.encrypt(id, d.body);
       const m = await json<Memo>(await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: true, body, baseUpdatedAt: cur.updatedAt }) }));
@@ -495,6 +505,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       toast("暗号化した");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -505,6 +517,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const d = latest.current;
     if (id === null || !cur || !d || !bodyOpenRef.current) return;
     if (!confirm("E2EE & Lock を外して、本文を暗号化せずに保存します。サーバー・検索・AI から本文が読めるようになります。よいですか？")) return;
+    setBusy("暗号化を外しています…");
     try {
       await flush();
       const m = await json<Memo>(await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ secret: false, body: latest.current?.body ?? d.body, baseUpdatedAt: memoCur.current?.updatedAt ?? cur.updatedAt }) }));
@@ -515,6 +528,8 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       toast("E2EE & Lock を外した");
     } catch (e) {
       toast(e instanceof Error ? e.message : String(e), "error");
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -828,6 +843,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
         )}
       </div>
 
+      {busy && <BusyVeil label={busy} />}
       {sheet === "setup" && (
         <SetupSheet
           onClose={() => setSheet(null)}

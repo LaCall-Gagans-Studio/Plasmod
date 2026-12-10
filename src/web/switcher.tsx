@@ -1,11 +1,14 @@
 // セッションの切り替え（右端の縦3点）。どの画面でも出しておく。
 // 1回押す: 1つ前に開いていたセッションへ戻る（Alt+Tab のように2つを行き来できる）
 // 長押し: 中央に直近5件を出す。指を離さずに行の上まで動かして離すと、そのセッションへ飛ぶ。行の外で離すとやめる
+//   その下に、直近に開いたタスク・メモをマス目で出す（同じく、上で離すとそこへ飛ぶ）
 import { useEffect, useRef, useState } from "react";
 import type { SessionInfo, Snapshot } from "../shared/types";
+import { memoSync } from "./memo-db";
+import { taskSync } from "./task-db";
 import { cachedLastLine, cachedSessions, loadAllSessionsOnce, loadLastLine, recall, remember, sessionKey, useAgents } from "./session-data";
 import { haptic } from "./touch";
-import { ago, Avatar, profileOf } from "./ui";
+import { ago, Avatar, Icon, profileOf } from "./ui";
 import { t } from "./i18n";
 
 /** 一覧に出す数 */
@@ -45,9 +48,9 @@ export function recentSessions(list: SessionInfo[], current: string | null, n = 
     .slice(0, n);
 }
 
-function readTrail(): string[] {
+function readTrail(name = TRAIL): string[] {
   try {
-    const v = JSON.parse(recall(TRAIL) ?? "[]");
+    const v = JSON.parse(recall(name) ?? "[]");
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
@@ -58,6 +61,61 @@ const hrefOf = (key: string) => {
   const i = key.indexOf(":");
   return `#/session/${key.slice(0, i)}/${encodeURIComponent(key.slice(i + 1))}`;
 };
+
+/** 開いたタスク・メモの順（新しいものが先）。「@memo:12」「@todo:5」の形。端末に覚える */
+const PLACE_TRAIL = "gh-place-trail";
+/** マス目に出す数（2列×3段） */
+export const PLACE_COUNT = 6;
+
+/** 今の画面が開いているタスク・メモ（@memo:12 / @todo:5）。新規・まだ送っていないもの（負の id）・ほかの画面は null */
+export function placeOfHash(hash: string): string | null {
+  const m = hash.match(/^#\/(memo|todo)\/([0-9]{1,18})(?:\?|$)/);
+  return m ? `@${m[1]}:${m[2]}` : null;
+}
+
+/** マス目の候補。今開いているものを省いて新しい順に（消えたものを除いた後でも埋まるよう、多めに渡す） */
+export function recentPlaces(trail: string[], current: string | null, n = PLACE_COUNT * 2): string[] {
+  return trail.filter((k) => k.startsWith("@") && k !== current).slice(0, n);
+}
+
+/** 飛び先。「@」で始まるのはタスク・メモ、ほかはセッション */
+export function targetOf(key: string): string {
+  if (!key.startsWith("@")) return hrefOf(key);
+  const [kind, id] = key.slice(1).split(":");
+  return `#/${kind}/${id}`;
+}
+
+interface Place {
+  key: string;
+  kind: "memo" | "todo";
+  title: string;
+  /** 小さく添える言葉（プロジェクト） */
+  sub: string;
+  done: boolean;
+}
+
+/** 端末の写し（IndexedDB）から題を引く。端末に無い・消えた・アーカイブしたものは出さない */
+async function loadPlaces(keys: string[]): Promise<Place[]> {
+  const got = await Promise.all(
+    keys.map(async (key): Promise<Place | null> => {
+      const [kind, raw] = key.slice(1).split(":");
+      const id = Number(raw);
+      try {
+        if (kind === "memo") {
+          const m = await memoSync.get(id);
+          if (!m || m.archivedAt) return null;
+          return { key, kind, title: m.title || t("無題のメモ"), sub: m.project ?? "", done: false };
+        }
+        const x = await taskSync.get(id);
+        if (!x) return null;
+        return { key, kind: "todo", title: x.title || t("無題のタスク"), sub: x.project ?? "", done: x.status === "done" };
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return got.filter((p): p is Place => p !== null).slice(0, PLACE_COUNT);
+}
 
 /** 状態の点と言葉（セッション一覧と同じ: 承認待ち＝オレンジの点滅、作業中＝緑） */
 function status(s: SessionInfo): { text: string; dot: string } {
@@ -75,10 +133,19 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
   const currentRef = useRef(current);
   currentRef.current = current;
 
+  const place = placeOfHash(hash);
+  const placeRef = useRef(place);
+  placeRef.current = place;
+
   // 開いたセッションを順に覚える
   useEffect(() => {
     if (current) remember(TRAIL, JSON.stringify(pushTrail(readTrail(), current)));
   }, [current]);
+  // 開いたタスク・メモも順に覚える
+  useEffect(() => {
+    if (place) remember(PLACE_TRAIL, JSON.stringify(pushTrail(readTrail(PLACE_TRAIL), place)));
+  }, [place]);
+  const [places, setPlaces] = useState<Place[]>([]);
 
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<SessionInfo[] | null>(null);
@@ -101,6 +168,9 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
         .catch(() => {});
   };
   const load = () => {
+    void loadPlaces(recentPlaces(readTrail(PLACE_TRAIL), placeRef.current))
+      .then(setPlaces)
+      .catch(() => setPlaces([]));
     const now = idsRef.current;
     const cached = cachedSessions(now);
     const first = cached.length ? recentSessions(cached, currentRef.current) : null;
@@ -119,7 +189,7 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
   };
   const jump = (key: string) => {
     close();
-    if (key !== currentRef.current) location.hash = hrefOf(key);
+    if (key !== currentRef.current) location.hash = targetOf(key);
   };
   const back = () => {
     const prev = previousOf(readTrail(), currentRef.current);
@@ -206,8 +276,9 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
         </span>
       </button>
       {open && (
-        <div className="pl-switch-veil fixed inset-0 z-[45] flex items-center justify-center bg-black/55 px-5" onClick={close} role="dialog" aria-label={t("直近のセッション")}>
-          <div className="w-full max-w-[400px]">
+        // 下にタスク・メモのマス目が付くので、全体を少し上に寄せる（下の余白を多めに）。低い画面ではスクロールできる
+        <div className="pl-switch-veil fixed inset-0 z-[45] flex justify-center overflow-y-auto bg-black/55 px-5 pb-[10vh] pt-4" onClick={close} role="dialog" aria-label={t("直近のセッション")}>
+          <div className="my-auto w-full max-w-[400px]">
             <div className="mb-2.5 px-1 text-center text-[11.5px] font-medium text-white/80">{t("指を動かして離すと切り替え")}</div>
             {items === null ? (
               <div className="pl-switch-card rounded-2xl px-4 py-6 text-center text-[13px] text-mute">{t("読み込み中…")}</div>
@@ -231,7 +302,7 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
                           e.stopPropagation();
                           jump(key);
                         }}
-                        className="pl-switch-card flex min-h-[78px] w-full items-center gap-3.5 rounded-2xl px-4 py-3 text-left"
+                        className="pl-switch-card flex min-h-[72px] w-full items-center gap-3.5 rounded-2xl px-4 py-2.5 text-left"
                         style={on ? { boxShadow: `0 0 0 2px ${who.color}, 0 14px 34px -10px rgb(0 0 0 / 0.55)` } : undefined}
                       >
                         <Avatar p={who} size={46} />
@@ -252,6 +323,35 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
                   );
                 })}
               </ul>
+            )}
+            {places.length > 0 && (
+              <>
+                <div className="mb-2 mt-5 px-1 text-[11.5px] font-medium text-white/80">{t("最近開いたタスク・メモ")}</div>
+                <ul className="grid grid-cols-2 gap-2.5">
+                  {places.map((p, i) => (
+                    <li key={p.key} className="pl-switch-in min-w-0" style={{ animationDelay: `${(SWITCH_COUNT + i) * 28}ms` }}>
+                      <button
+                        type="button"
+                        data-switch={p.key}
+                        data-hot={hot === p.key || undefined}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          jump(p.key);
+                        }}
+                        className="pl-switch-card flex h-[64px] w-full min-w-0 items-center gap-2.5 rounded-xl px-3 text-left"
+                      >
+                        <span className={`flex size-8 flex-none items-center justify-center rounded-lg bg-chip ${p.done ? "text-mute" : "text-ink-2"}`} aria-hidden>
+                          <Icon name={p.kind === "memo" ? "memo" : p.done ? "taskDone" : "todo"} size={17} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className={`line-clamp-2 text-[12.5px] [overflow-wrap:anywhere] font-semibold leading-snug ${p.done ? "text-mute line-through" : "text-ink"}`}>{p.title}</span>
+                          {p.sub && <span className="block truncate text-[10.5px] text-mute">{p.sub}</span>}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
             )}
           </div>
         </div>

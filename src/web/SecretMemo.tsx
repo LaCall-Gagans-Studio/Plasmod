@@ -5,6 +5,7 @@ import { b64d, PASSWORD_MIN, type Keyring, type PrfWrap } from "../shared/memo-c
 import { createMemoPasskey, createNativeKey, getPrfSecret, nativeAvailable, prfUsable, removeNativeKey } from "./memo-prf";
 import * as vault from "./memo-vault";
 import { toast } from "./touch";
+import { ing, MiniAmoeba } from "./dots";
 
 const field = "min-h-10 w-full rounded-lg border border-line-2 bg-transparent px-2.5 text-[13px] outline-none";
 const primary = "min-h-10 rounded-pill bg-ink px-4 text-[12.5px] font-semibold text-ground disabled:opacity-40";
@@ -88,7 +89,7 @@ export function SetupSheet({ onDone, onClose }: { onDone: () => void; onClose: (
       {err && <p className="m-0 text-[12px] text-orange-ink" role="alert">{err}</p>}
       <div className="flex gap-2">
         <button onClick={onClose} className={secondary}>やめる</button>
-        <button disabled={busy || short || pw !== again} onClick={() => void go()} className={`${primary} flex-1`}>{busy ? "作っています…" : "決める"}</button>
+        <button disabled={busy || short || pw !== again} onClick={() => void go()} className={`${primary} flex-1`}>{busy ? <><MiniAmoeba />{ing("作っています…")}</> : "決める"}</button>
       </div>
     </Sheet>
   );
@@ -132,7 +133,7 @@ export function UnlockPanel({ onUnlocked }: { onUnlocked: () => void }) {
           ))}
           <PwInput value={text} onChange={setText} label={mode === "password" ? "メモパスワード" : "回復コード"} />
           <div className="flex items-center gap-2">
-            <button disabled={busy || !text} onClick={() => void run(() => vault.unlock(mode === "password" ? { kind: "password", password: text } : { kind: "recovery", code: text }))} className={`${primary} flex-1`}>{busy ? "開いています…" : "開く"}</button>
+            <button disabled={busy || !text} onClick={() => void run(() => vault.unlock(mode === "password" ? { kind: "password", password: text } : { kind: "recovery", code: text }))} className={`${primary} flex-1`}>{busy ? <><MiniAmoeba />{ing("開いています…")}</> : "開く"}</button>
             <button onClick={() => (setMode(mode === "password" ? "recovery" : "password"), setText(""), setErr(null))} className="text-[12px] text-ink-2 underline">{mode === "password" ? "回復コードで開く" : "メモパスワードで開く"}</button>
           </div>
         </>

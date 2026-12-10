@@ -534,6 +534,12 @@ button:not(:disabled):active {
   55%, 85% { background: radial-gradient(circle at 38% 58%, #0d0d0f 0 38%, #f3f1ec 40%); }
 }
 @media (prefers-reduced-motion: reduce) { .pl-mini-body, .pl-mini-arm, .pl-mini-eye { animation: none; } }
+/* 時間のかかる操作の間の覆い（dots.tsx の BusyVeil）。押した直後に出し、一瞬で終わるときはちらつかないよう少し遅れて見せる */
+.pl-busy-veil { animation: pl-busy-in 0.18s ease-out 0.12s both; }
+.pl-busy-card { animation: pl-busy-pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) 0.12s both; }
+@keyframes pl-busy-in { from { opacity: 0; } }
+@keyframes pl-busy-pop { from { opacity: 0; transform: translateY(8px) scale(0.96); } }
+@media (prefers-reduced-motion: reduce) { .pl-busy-card { animation: pl-busy-in 0.18s ease-out 0.12s both; } }
 /* 小さなアメーバ: Cobalt は線で描く（基本の決まりより後に置く） */
 :root[data-look="new"] .pl-mini-body {
   background: transparent;
