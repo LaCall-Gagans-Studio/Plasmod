@@ -1,6 +1,7 @@
 // セッションの切り替え（右端の縦3点）。どの画面でも出しておく。
 // 1回押す: 1つ前に開いていたセッションへ戻る（Alt+Tab のように2つを行き来できる）
-// 長押し: 中央に直近5件を出す。指を離さずに行の上まで動かして離すと、そのセッションへ飛ぶ。行の外で離すとやめる
+// 長押し: 中央に直近5件を出す。指を離さずに行の上まで動かして離すと、そのセッションへ飛ぶ。なぞって行の外で離すとやめる
+//   長押ししてその場で離したときは開いたままにし、押して選べる（外を押す・Escape で閉じる）
 //   その下に、直近に開いたタスク・メモをマス目で出す（同じく、上で離すとそこへ飛ぶ）
 import { useEffect, useRef, useState } from "react";
 import type { SessionInfo, Snapshot } from "../shared/types";
@@ -17,6 +18,8 @@ export const SWITCH_COUNT = 5;
 const HOLD_MS = 300;
 /** これより動いたら「押した」ではない（長押しが決まる前） */
 const SLOP_PX = 10;
+/** 長押しを離した直後、この間に届いた覆いの click は「離した」ものとみなして閉じない */
+const LIFT_GUARD_MS = 400;
 /** 開いたセッションの順（新しいものが先）。端末に覚える */
 const TRAIL = "gh-session-trail";
 const TRAIL_MAX = 20;
@@ -150,7 +153,7 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<SessionInfo[] | null>(null);
   const [hot, setHot] = useState<string | null>(null);
-  const press = useRef<{ x: number; y: number; id: number; timer: ReturnType<typeof setTimeout> | null; held: boolean; moved: boolean } | null>(null);
+  const press = useRef<{ x: number; y: number; id: number; timer: ReturnType<typeof setTimeout> | null; held: boolean; moved: boolean; slid: boolean } | null>(null);
   const hotRef = useRef<string | null>(null);
 
   const [lines, setLines] = useState<Record<string, string>>({});
@@ -186,6 +189,21 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
     setOpen(false);
     setHot(null);
     hotRef.current = null;
+  };
+  /** 開いたまま、光らせていた行だけ消す */
+  const unhot = () => {
+    setHot(null);
+    hotRef.current = null;
+    liftedAt.current = Date.now();
+  };
+  /**
+   * 長押しの指を離した時刻。タッチでは、押してから 0.5 秒ほどで離すと端末が「タップ」とみなし、
+   * 離した位置（今は覆いの上）へ click を送ってくる。それで閉じないよう、離した直後の click は無視する
+   */
+  const liftedAt = useRef(0);
+  const veilClick = () => {
+    if (Date.now() - liftedAt.current < LIFT_GUARD_MS) return;
+    close();
   };
   const jump = (key: string) => {
     close();
@@ -231,7 +249,7 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
           } catch {
             /* 取れない環境では、3点の上での動きだけを見る */
           }
-          const p = { x: e.clientX, y: e.clientY, id: e.pointerId, timer: null as ReturnType<typeof setTimeout> | null, held: false, moved: false };
+          const p = { x: e.clientX, y: e.clientY, id: e.pointerId, timer: null as ReturnType<typeof setTimeout> | null, held: false, moved: false, slid: false };
           p.timer = setTimeout(() => {
             p.held = true;
             haptic("tap");
@@ -243,7 +261,11 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
         onPointerMove={(e) => {
           const p = press.current;
           if (!p || p.id !== e.pointerId) return;
-          if (p.held) return pick(e.clientX, e.clientY);
+          if (p.held) {
+            // 一覧が出てから指をなぞった（＝なぞって選ぶつもり）
+            if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP_PX * 2) p.slid = true;
+            return pick(e.clientX, e.clientY);
+          }
           if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP_PX) {
             // 長押しが決まる前に動いた: 押したことにしない
             p.moved = true;
@@ -259,14 +281,19 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
             pick(e.clientX, e.clientY);
             const key = hotRef.current;
             if (key) jump(key);
-            else close();
+            // なぞって行の外で離した: やめる
+            else if (p.slid) close();
+            // 長押しして、その場で指を離した: 一覧を開いたままにして、押して選べるようにする（外を押すと閉じる）
+            else unhot();
           } else if (!p.moved) back();
         }}
         onPointerCancel={() => {
           const p = press.current;
           press.current = null;
           if (p?.timer) clearTimeout(p.timer);
-          close();
+          // 一覧が出た後に端末が長押しの動き（選択など）で指を取り上げたときも、閉じずに押して選べるようにする
+          if (p?.held) unhot();
+          else close();
         }}
       >
         <span aria-hidden className="flex flex-col gap-[3px] rounded-pill bg-paper/60 px-[5px] py-[6px] opacity-70">
@@ -277,9 +304,10 @@ export function SessionSwitcher({ snap, hash }: { snap: Snapshot | null; hash: s
       </button>
       {open && (
         // 下にタスク・メモのマス目が付くので、全体を少し上に寄せる（下の余白を多めに）。低い画面ではスクロールできる
-        <div className="pl-switch-veil fixed inset-0 z-[45] flex justify-center overflow-y-auto bg-black/55 px-5 pb-[10vh] pt-4" onClick={close} role="dialog" aria-label={t("直近のセッション")}>
+        // 長押しのまま出るので、端末の長押しの動き（文字の選択・メニュー）を起こさない
+        <div className="pl-switch-veil gh-nocallout fixed inset-0 z-[45] flex select-none justify-center overflow-y-auto bg-black/55 px-5 pb-[10vh] pt-4" onClick={veilClick} onContextMenu={(e) => e.preventDefault()} role="dialog" aria-label={t("直近のセッション")}>
           <div className="my-auto w-full max-w-[400px]">
-            <div className="mb-2.5 px-1 text-center text-[11.5px] font-medium text-white/80">{t("指を動かして離すと切り替え")}</div>
+            <div className="mb-2.5 px-1 text-center text-[11.5px] font-medium text-white/80">{t("なぞって離すか、押して切り替え")}</div>
             {items === null ? (
               <div className="pl-switch-card rounded-2xl px-4 py-6 text-center text-[13px] text-mute">{t("読み込み中…")}</div>
             ) : items.length === 0 ? (

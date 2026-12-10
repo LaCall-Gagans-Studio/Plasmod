@@ -106,7 +106,7 @@ export const EN: Record<string, string> = {
   "メモパスワード（E2EE & Lock）": "Memo password (E2EE & Lock)",
   "セッションを切り替える（押す: 1つ前へ・長押し: 直近の一覧）": "Switch sessions (tap: previous, hold: recent list)",
   直近のセッション: "Recent sessions",
-  指を動かして離すと切り替え: "Slide and release to switch",
+  "なぞって離すか、押して切り替え": "Slide and release, or tap to switch",
   ほかのセッションがない: "No other sessions",
   まだ返事がない: "No reply yet",
   "最近開いたタスク・メモ": "Recently opened tasks & memos",
