@@ -7,6 +7,49 @@ export type TagRow =
   /** 折りたたまれた束。押すと開閉する。count は、その下にあるタグの数 */
   | { kind: "group"; path: string; label: string; count: number; depth: number; open: boolean };
 
+/** 設定の画面で、タグを階層の木にしたもの */
+export interface TagNode {
+  /** 根からの名前（email/a@b） */
+  path: string;
+  /** この階層での見せ方（a@b） */
+  label: string;
+  /** path そのものがタグとして使われているか（束の名前だけのときは false） */
+  isTag: boolean;
+  children: TagNode[];
+  /** この下（自分を含まない）にあるタグの数 */
+  count: number;
+}
+
+/**
+ * タグを「/」の階層で木にする。並びは渡された順（件数の多い順）を保ち、
+ * 束は中で最初に出てきたタグの位置に置く。email/ と email の両方があれば1つの束にまとめる
+ */
+export function tagTree(names: string[]): TagNode[] {
+  const roots: TagNode[] = [];
+  const index = new Map<string, TagNode>();
+  const node = (path: string): TagNode => {
+    const hit = index.get(path);
+    if (hit) return hit;
+    const cut = path.lastIndexOf(TAG_SEP);
+    const n: TagNode = { path, label: cut < 0 ? path : path.slice(cut + 1), isTag: false, children: [], count: 0 };
+    index.set(path, n);
+    // 「a//b」や「/a」のように空の段があっても、文字列の区切りのとおりに親を作る
+    if (cut < 0) roots.push(n);
+    else node(path.slice(0, cut)).children.push(n);
+    return n;
+  };
+  for (const t of new Set(names)) {
+    if (!t) continue;
+    node(t).isTag = true;
+  }
+  const count = (n: TagNode): number => {
+    n.count = n.children.reduce((s, c) => s + (c.isTag ? 1 : 0) + count(c), 0);
+    return n.count;
+  };
+  roots.forEach(count);
+  return roots;
+}
+
 /**
  * サジェストの行を作る。
  * - 入力が空: 先頭の階層だけ（email/… は「email」の束に畳む）。開いた束の下に、その中身を出す

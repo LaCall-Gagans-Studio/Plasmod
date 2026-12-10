@@ -3,8 +3,23 @@ import { MemoStore, normalizeTags } from "../src/server/memos";
 import { Store } from "../src/server/store";
 import { tagMatches } from "../src/shared/tag-path";
 import { localList } from "../src/web/memo-sync";
-import { tagRows } from "../src/web/tag-tree";
+import { tagRows, tagTree } from "../src/web/tag-tree";
 import type { Memo } from "../src/shared/types";
+
+describe("設定のタグの木（tagTree）", () => {
+  test("「/」で束ね、件数の多い順を保ち、束の名前そのもののタグも1つの束にまとめる", () => {
+    const tree = tagTree(["旅", "email/a@b", "仕事", "email", "email/c/d", "email/c/e"]);
+    expect(tree.map((n) => n.path)).toEqual(["旅", "email", "仕事"]);
+    const email = tree[1];
+    expect(email).toMatchObject({ label: "email", isTag: true, count: 3 });
+    expect(email.children.map((c) => [c.label, c.isTag, c.count])).toEqual([
+      ["a@b", true, 0],
+      ["c", false, 2],
+    ]);
+    expect(email.children[1].children.map((c) => c.path)).toEqual(["email/c/d", "email/c/e"]);
+    expect(tree[0]).toMatchObject({ isTag: true, children: [], count: 0 });
+  });
+});
 
 const MAIL = "email/tohma.a.hello.jp@gmail.com";
 const none = new Set<string>();

@@ -45,8 +45,8 @@ export function projectsRoutes({ app, hub, projects }: RouteContext) {
   app.patch("/api/tags", async (c) => {
     try {
       if (!projects) throw new ProjectError("プロジェクトは使えない", 404);
-      const b = await c.req.json<{ from?: string; to?: string }>().catch(() => ({}) as { from?: string; to?: string });
-      projects.renameTag(b.from ?? "", b.to ?? "");
+      const b = await c.req.json<{ from?: string; to?: string; nested?: boolean }>().catch(() => ({}) as { from?: string; to?: string; nested?: boolean });
+      projects.renameTag(b.from ?? "", b.to ?? "", b.nested === true);
       hub.changed();
       return c.json({ ok: true, tags: projects.tags() });
     } catch (e) {

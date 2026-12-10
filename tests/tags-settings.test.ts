@@ -54,6 +54,31 @@ describe("プロジェクトとタグの設定", () => {
     expect(projects.tags()).toEqual([]);
   });
 
+  test("束ごと付け替える（email と email/… の全部。似た名前の email2 は巻き込まない）", () => {
+    const { memos, tasks, projects } = setup();
+    const m = memos.create({ title: "m", tags: ["email", "email/a@b", "email2"] }, "app");
+    const t = tasks.create({ title: "t", tags: ["email/c/d"] }, "app");
+    projects.renameTag("email", "mail", true);
+    expect(memos.get(m.id)!.tags.sort()).toEqual(["email2", "mail", "mail/a@b"]);
+    expect(tasks.get(t.id)!.tags).toEqual(["mail/c/d"]);
+    // 付け替え先にもうあれば、まとめる
+    memos.create({ title: "n", tags: ["box/a@b"] }, "app");
+    projects.renameTag("mail", "box", true);
+    expect(memos.get(m.id)!.tags.sort()).toEqual(["box", "box/a@b", "email2"]);
+    expect(() => projects.renameTag("box", "box/x", true)).toThrow(/自分の中/);
+    // nested でなければ、その1つだけ
+    projects.renameTag("box", "b");
+    expect(memos.get(m.id)!.tags.sort()).toEqual(["b", "box/a@b", "email2"]);
+  });
+
+  test("名前を変えても、ネストした長いタグ（40文字超）が切れない", () => {
+    const { memos, projects } = setup();
+    const long = "email/" + "x".repeat(50) + "@example.com";
+    const m = memos.create({ title: "m", tags: ["old"] }, "app");
+    projects.renameTag("old", long);
+    expect(memos.get(m.id)!.tags).toEqual([long]);
+  });
+
   test("プロジェクトをまとめる（説明を引き継ぐ）・空なら消せる・残っていれば断る", () => {
     const { memos, tasks, projects } = setup();
     const a = projects.create({ name: "旧", description: "旧の説明" });
