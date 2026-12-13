@@ -1,6 +1,6 @@
 // セッション。Claude Code は plasmod-bridge、Hermes のエージェント（ハブ・経理エージェント…）は Hermes の API サーバーにつなぐ。
 import type { ChatMessage, HermesApproval, TaskDetail, HermesMessage, HistoryCursor, MediaItem, OlderPage, SessionInfo, SessionView } from "../shared/types";
-import { isOwnMessage } from "../shared/messages";
+import { isOwnMessage, isTalkText } from "../shared/messages";
 import { CLAUDE_AGENT, type RuntimeKind } from "../shared/types";
 import { hermesApprovalCard, permissionCard } from "./model";
 import type { BridgeClient } from "./bridge";
@@ -266,11 +266,7 @@ function kanbanClaim(text: string, at: number, internal: boolean): KanbanClaim |
   return m ? { taskId: m[1], title: m[2].trim(), at, original: text, internal } : null;
 }
 
-/** カードから「〇〇と話す」で送る最初の発言（web の talkText）。画面で中央の札にするための見分け */
-export function isTalkText(text: string): boolean {
-  const first = text.split("\n", 1)[0] ?? "";
-  return first.endsWith("（相談）") && text.includes("Plasmod のカードについて相談したいです。");
-}
+export { isTalkText };
 
 export class HermesApi {
   /**

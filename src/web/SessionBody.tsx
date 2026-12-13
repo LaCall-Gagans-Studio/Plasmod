@@ -11,7 +11,7 @@ import { MediaList } from "./Media";
 import { ChoiceContext, Linkify, RichText } from "./markdown";
 import { parseTerminal, type TermBlock } from "./terminal";
 import { UploadBar } from "./upload";
-import { glideEase, glideMs, usd, creditsUsed, claudeLimitItems, hiddenSteps, liveStepsIndex, type OlderState } from "./session-data";
+import { glideEase, glideMs, usd, creditsUsed, claudeLimitItems, hiddenSteps, liveStepsIndex, outgoingIsTalk, type OlderState } from "./session-data";
 import { Skeleton } from "./loading";
 
 /** 自分の発言の吹き出し（右寄せ）。広い画面では横に伸びすぎないよう幅を絞る */
@@ -124,14 +124,22 @@ export function Thumb({ f, onRemove }: { f: File; onRemove?: () => void }) {
 }
 
 /** 送信中・送れなかった自分の発言。サーバーの返事を待たずに先に出す */
-function OutgoingBubble({ o }: { o: Outgoing }) {
+function OutgoingBubble({ o, talk = false, compact = false }: { o: Outgoing; talk?: boolean; compact?: boolean }) {
   const { ask, node } = useConfirm();
   return (
-    <div className="flex max-w-[88%] flex-col items-end gap-1 self-end md:max-w-[70%]">
+    // 相談の最初の発言（talk）は、履歴に載ってからの見た目（中央の札）で最初から出す。載った瞬間に吹き出しから札へ変わらないように
+    <div className={talk ? "flex w-full flex-col items-center gap-1" : "flex max-w-[88%] flex-col items-end gap-1 self-end md:max-w-[70%]"}>
+      {talk ? (
+        <div className="w-full">
+          <CenterCard kind="talk" text={o.text} compact={compact} failed={o.status === "failed"} />
+          {o.files.length > 0 && <div className="mt-1.5 flex flex-wrap justify-center gap-1.5">{o.files.map((f, i) => <Thumb key={i} f={f} />)}</div>}
+        </div>
+      ) : (
       <div className={`whitespace-pre-wrap break-words rounded-2xl rounded-br-md bg-chip px-3 py-2 text-[13px] leading-relaxed text-ink ${o.status === "sending" ? "opacity-70" : ""} ${o.status === "failed" ? "ring-1 ring-orange" : ""}`}>
         <Linkify text={o.text} />
         {o.files.length > 0 && <div className="mt-1.5 flex flex-wrap gap-1.5">{o.files.map((f, i) => <Thumb key={i} f={f} />)}</div>}
       </div>
+      )}
       {o.status === "sending" &&
         (o.files.length > 0 ? (
           <div className="w-56 max-w-full"><UploadBar ratio={o.progress ?? 0} files={o.files} /></div>
@@ -285,7 +293,7 @@ function NoticeView({ text, compact, from }: { text: string; compact: boolean; f
  * どちらも長い指示文なので、右寄せの吹き出しにせず、画面の中央に「何が始めたか」が分かる札として出す。通常は要点だけ、押すと全文
  * アイコンは Lucide（ISC License, https://lucide.dev）の clock / message-circle
  */
-function CenterCard({ kind, text, compact }: { kind: "cron" | "talk"; text: string; compact: boolean }) {
+function CenterCard({ kind, text, compact, failed = false }: { kind: "cron" | "talk"; text: string; compact: boolean; failed?: boolean }) {
   const [open, setOpen] = useState(false);
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const cron = kind === "cron";
@@ -303,7 +311,7 @@ function CenterCard({ kind, text, compact }: { kind: "cron" | "talk"; text: stri
   );
   return (
     <div role="note" aria-label={cron ? "定期実行の指示" : "カードから始めた相談"} className="flex w-full justify-center">
-      <div className="flex w-full max-w-[92%] flex-col items-center gap-1.5 rounded-2xl border border-line-2 bg-chip/50 px-4 py-3 text-center font-sans text-[12px] leading-snug text-mute md:max-w-[78%]">
+      <div className={`flex w-full max-w-[92%] flex-col items-center gap-1.5 rounded-2xl border border-line-2 bg-chip/50 px-4 py-3 text-center font-sans text-[12px] leading-snug text-mute md:max-w-[78%] ${failed ? "ring-1 ring-orange" : ""}`}>
         <span className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold tracking-wide">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{icon}</svg>
           {cron ? "定期実行で始まりました" : "カードから相談を始めました"}
@@ -479,7 +487,7 @@ export function ViewBody({ who, view, compact = false, outgoing = [], scrollKey 
     </WhoContext.Provider>
   );
   // 履歴にまだ載っていない自分の発言は、送信中でも先に吹き出しで出す
-  const sending = outgoing.filter((o) => !isDelivered(o, view)).map((o) => <OutgoingBubble key={o.key} o={o} />);
+  const sending = outgoing.filter((o) => !isDelivered(o, view)).map((o) => <OutgoingBubble key={o.key} o={o} talk={outgoingIsTalk(o.text, view, o.agent, who?.runtime)} compact={compact} />);
   // 送信中・作業中は選択肢を押せない
   const choose = sending.length === 0 && !(view && "working" in view && view.working) ? onChoose : undefined;
   // 送り終えてから返事・作業中が届くまでの間も「考えています…」を出す（画面が止まって見えないように）
