@@ -2,13 +2,13 @@
 import { IconButton } from "./sheet";
 import { ing, Dots } from "./dots";
 import { useEffect, useState } from "react";
-import type { AgentInfo, FsList, FsRead, ModelEntry, NousCredits, PerfName, PerfRow, Snapshot, UsageSnapshot, VpsService, VpsStatus } from "../shared/types";
+import type { AccountKind, AgentInfo, FsList, FsRead, ModelEntry, NousCredits, PerfName, PerfRow, Snapshot, UsageSnapshot, VpsService, VpsStatus } from "../shared/types";
+import { accountMeterView, secToIso, windowsCoveredBy } from "../shared/accounts";
 import { OrchestrationGraph } from "./graph";
 import { type ManagedAgent, useAgentSettings, PlayerCard, ProfileEditor, TeamsEditor, OrderEditor } from "./AgentSquad";
 import { Connections } from "./Connections";
 import { RichText } from "./markdown";
 import { Schedules } from "./Schedules";
-import { creditsUsed } from "./session-data";
 import { type LookPref, type ThemePref, useLook, useTheme } from "./theme";
 import { Avatar, COL, Page, ago, profileOf } from "./ui";
 import { claudeName, getAbout } from "./identity";
@@ -34,9 +34,9 @@ function Meter({ title, sub, value, ratio, note, color }: { title: string; sub: 
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
       <div className="flex items-center gap-2 text-[13px]">
-        <span className="font-bold">{title}</span>
-        <span className="text-[11px] text-mute">{sub}</span>
-        <span className="ml-auto font-mono text-[11px]" style={{ color: TEXT_ON_WHITE[color] ?? color }}>{value}</span>
+        <span className="flex-none font-bold">{title}</span>
+        <span className="min-w-0 truncate text-[11px] text-mute">{sub}</span>
+        <span className="ml-auto flex-none whitespace-nowrap font-mono text-[11px]" style={{ color: TEXT_ON_WHITE[color] ?? color }}>{value}</span>
       </div>
       {ratio !== null && (
         <div className="h-2 rounded bg-line">
@@ -48,38 +48,38 @@ function Meter({ title, sub, value, ratio, note, color }: { title: string; sub: 
   );
 }
 
-/** Nous 以外を使うエージェントの残高（Venice・OpenRouter など） */
-function BalanceMeter({ c, who }: { c: NousCredits; who: string }) {
-  const u = creditsUsed(c);
-  const fmt = (n: number) => (c.unit ? `${n.toFixed(2)} ${c.unit}` : `$${n.toFixed(2)}`);
-  const title = c.label ?? "API";
-  if (c.error && !u && c.totalRemaining === null) return <Meter title={title} sub={who} value="?" ratio={null} note={c.error} color="#FF8A3D" />;
-  return (
-    <Meter
-      title={title}
-      sub={who}
-      value={u ? `${fmt(u.used)} / ${fmt(u.cap)}` : c.totalRemaining !== null ? `残り ${fmt(c.totalRemaining)}` : "?"}
-      ratio={u ? u.ratio : null}
-      note={u ? "これまでの合計に対して使った額" : "残高（枠は分からない）"}
-      color={u && u.ratio >= 0.75 ? "#FF8A3D" : "#8FB8FF"}
-    />
-  );
-}
+const KIND_LABEL: Record<AccountKind, string> = { credits: "月の枠＋買い足し", topup: "残高", subscription: "サブスク", unknown: "" };
 
-/** Nous のクレジット（Nous を使うエージェントで同じアカウント） */
-function CreditsMeter({ c }: { c: NousCredits }) {
-  const u = creditsUsed(c);
-  const left = [c.purchasedRemaining ? `買い足し分の残り $${c.purchasedRemaining.toFixed(2)}` : "", c.periodEnd ? `枠の更新 ${c.periodEnd.slice(0, 10)}` : ""].filter(Boolean).join(" · ");
-  if (c.error && !u) return <Meter title="Nous" sub="Nous を使うエージェントのクレジット" value="?" ratio={null} note={c.error} color="#FF8A3D" />;
+/** 接続先のアカウント1つ分（Nous・Venice・Claude・Codex・その他）。接続先の名前では分けず、返ってきた形で出し分ける */
+function AccountMeter({ c, who }: { c: NousCredits; who: string }) {
+  const v = accountMeterView(c);
+  const sub = [who, c.plan, KIND_LABEL[v.kind]].filter(Boolean).join(" · ");
+  const color = v.failed || v.warn ? "#FF8A3D" : v.muted ? "var(--color-mute)" : "#8FB8FF";
+  if (!v.rows.length) return <Meter title={v.title} sub={sub} value={v.value} ratio={v.ratio} note={v.note} color={color} />;
   return (
-    <Meter
-      title="Nous"
-      sub={`Nous を使うエージェントのクレジット${c.plan ? ` · ${c.plan}` : ""}`}
-      value={u ? `$${u.used.toFixed(2)} / $${u.cap.toFixed(2)}` : c.totalRemaining !== null ? `残り $${c.totalRemaining.toFixed(2)}` : "?"}
-      ratio={u ? u.ratio : null}
-      note={c.paidAccess === false ? `⚠ Nous の有料モデルが使えない状態と報告されている${c.reason ? `（${c.reason}）` : ""}` : left || "月の枠に対して使った額"}
-      color={c.paidAccess === false || (u && u.ratio >= 0.75) ? "#FF8A3D" : "#8FB8FF"}
-    />
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
+      <div className="flex items-center gap-2 text-[13px]">
+        <span className="flex-none font-bold">{v.title}</span>
+        <span className="min-w-0 truncate text-[11px] text-mute">{sub}</span>
+        <span className="ml-auto flex-none whitespace-nowrap font-mono text-[11px]" style={{ color: TEXT_ON_WHITE[color] ?? color }}>{v.value}</span>
+      </div>
+      {v.rows.map((r) => (
+        <div key={r.label} className="grid grid-cols-[6.5rem_1fr_3rem] items-center gap-x-2 text-[11.5px]">
+          <span className="truncate text-ink-2">{r.label}</span>
+          <div className="h-2 rounded bg-line">
+            {r.ratio !== null && <div className="h-2 rounded" style={{ width: `${Math.min(100, Math.max(2, r.ratio * 100))}%`, background: r.ratio >= 0.75 ? "#FF8A3D" : "#8FB8FF" }} />}
+          </div>
+          <span className="text-right font-mono">{r.value}</span>
+          {r.note && (
+            <>
+              <span />
+              <span className="col-span-2 text-[10.5px] text-mute">{r.note}</span>
+            </>
+          )}
+        </div>
+      ))}
+      <div className="text-[11px] text-mute">{v.note}</div>
+    </div>
   );
 }
 
@@ -190,6 +190,12 @@ function Usage({ snap }: { snap: Snapshot | null }) {
   const rows = usage ? usageRows(usage, mode, days) : [];
   const f = mode === "tokens" ? fmtTokens : fmtUsd;
   const heads = usage ? headlines(rows, limits, mode, f) : [];
+  // Claude の枠の箱（開発エージェントのログインで聞いたもの）と同じアカウントのサブスクは、別のメーターにせず箱の方にまとめる
+  const limitWindows = limits ? limits.windows.map((w) => ({ percent: w.percent, resetsAt: secToIso(w.resets_at) })) : [];
+  const inLimits = (b: { credits: NousCredits }) => !!b.credits.windows?.length && windowsCoveredBy(b.credits.windows, limitWindows);
+  const nameOf = (p: string) => (snap ? profileOf(snap.agents, p).name : p);
+  const alsoInLimits = balances.filter(inLimits).flatMap((b) => b.profiles.map(nameOf));
+  const meters = balances.filter((b) => !inLimits(b));
   const errors = usage
     ? [
         ...("error" in usage.claude && getAbout().claudeAgent !== null ? [`${claudeName()}: ${usage.claude.error}`] : []),
@@ -226,7 +232,7 @@ function Usage({ snap }: { snap: Snapshot | null }) {
           </div>
           {limits && limits.windows.length > 2 && (
             <section aria-label="Claude の枠" className="flex flex-col gap-2 rounded-xl border border-line bg-panel p-3">
-              <div className="text-[12px] font-bold">Claude の枠 <span className="font-normal text-mute">· 同じアカウントの合計（/usage と同じ）</span></div>
+              <div className="text-[12px] font-bold">Claude の枠 <span className="font-normal text-mute">· 同じアカウントの合計（/usage と同じ）{alsoInLimits.length > 0 && `。${alsoInLimits.join("・")} も同じアカウント`}</span></div>
               {limits.windows.map((w) => (
                 <div key={w.key} className="grid grid-cols-[6.5rem_1fr_3rem] items-center gap-x-2 text-[11.5px]">
                   <span className="text-ink-2">{w.label}</span>
@@ -238,10 +244,10 @@ function Usage({ snap }: { snap: Snapshot | null }) {
               ))}
             </section>
           )}
-          {(credits || balances.length > 0) && (
+          {(credits || meters.length > 0) && (
             <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:items-start">
-              {credits && <CreditsMeter c={credits} />}
-              {balances.map((b) => <BalanceMeter key={b.profiles.join()} c={b.credits} who={b.profiles.map((p) => (snap ? profileOf(snap.agents, p).name : p)).join("・")} />)}
+              {credits && <AccountMeter c={credits} who="Nous を使うエージェント" />}
+              {meters.map((b) => <AccountMeter key={b.profiles.join()} c={b.credits} who={b.profiles.map(nameOf).join("・")} />)}
             </div>
           )}
           {errors.length > 0 && <div className="rounded-xl bg-orange/10 px-3 py-2 text-[11px] leading-relaxed text-orange-ink">{errors.join(" / ")}</div>}

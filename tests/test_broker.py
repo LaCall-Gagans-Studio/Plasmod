@@ -702,8 +702,51 @@ class BrokerCreditsTest(unittest.TestCase):
         self.fake_hermes(json.dumps(self.cmd))
         with mock.patch.object(broker, "profiles", return_value={"acct": self.dir}):
             out = json.loads(run("balance", "acct"))
-        self.assertEqual(out["error"], "この接続先の残高は取れない")
+        # 残高も枠も返さない接続先はエラーではなく unsupported（画面はオレンジの「?」にしない）
+        self.assertIsNone(out["error"])
+        self.assertIs(out["unsupported"], True)
+        self.assertEqual(out["kind"], "unknown")
         self.assertNotIn("sk-SECRET", json.dumps(out))
+
+    def fake_account_usage(self, body):
+        os.makedirs(os.path.join(self.dir, "agent"), exist_ok=True)
+        open(os.path.join(self.dir, "agent", "__init__.py"), "w").close()
+        open(os.path.join(self.dir, "agent", "account_usage.py"), "w").write(body)
+
+    def test_balance_subscription_windows_from_hermes(self):
+        """サブスク（Codex・Claude など）の枠は Hermes の fetch_account_usage から取る。接続先の名前で決め打ちしない"""
+        open(os.path.join(self.dir, "hermes_cli", "runtime_provider.py"), "w").write(
+            "def resolve_runtime_provider():\n    return {'provider': 'some-new-sub', 'base_url': 'https://sub.example.com/v1', 'api_key': 'sk-SECRET'}\n")
+        self.fake_account_usage(
+            "import datetime\nfrom types import SimpleNamespace as N\n"
+            "CALLS = []\n"
+            "def fetch_account_usage(provider, base_url=None, api_key=None, read_only=False):\n"
+            "    assert read_only is True\n"
+            "    return N(title='Some plan limits', plan='Pro', unavailable_reason=None,\n"
+            "             windows=(N(label='Session', used_percent=42.0, reset_at=datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone.utc), scope='account'),),\n"
+            "             details=('key sk-SECRET used',))\n")
+        self.fake_hermes(json.dumps(self.cmd))
+        with mock.patch.object(broker, "profiles", return_value={"acct": self.dir}):
+            out = json.loads(run("balance", "acct"))
+        self.assertEqual(out["kind"], "subscription")
+        self.assertEqual(out["plan"], "Pro")
+        self.assertEqual(out["label"], "Some plan limits")
+        self.assertEqual(out["windows"], [{"label": "Session", "percent": 42.0, "resets_at": "2027-01-01T00:00:00+00:00", "scope": "account"}])
+        self.assertIs(out["unsupported"], False)
+        self.assertNotIn("sk-SECRET", json.dumps(out))
+
+    def test_balance_subscription_unavailable_is_error(self):
+        open(os.path.join(self.dir, "hermes_cli", "runtime_provider.py"), "w").write(
+            "def resolve_runtime_provider():\n    return {'provider': 'some-new-sub', 'base_url': 'https://sub.example.com/v1', 'api_key': 'k'}\n")
+        self.fake_account_usage(
+            "from types import SimpleNamespace as N\n"
+            "def fetch_account_usage(provider, base_url=None, api_key=None, read_only=False):\n"
+            "    return N(title='t', plan=None, unavailable_reason='login expired', windows=(), details=())\n")
+        self.fake_hermes(json.dumps(self.cmd))
+        with mock.patch.object(broker, "profiles", return_value={"acct": self.dir}):
+            out = json.loads(run("balance", "acct"))
+        self.assertEqual(out["error"], "login expired")
+        self.assertIs(out["unsupported"], False)
 
     def test_balance_loads_profile_env_before_resolving_key(self):
         """key_env 指定の接続先（Venice など）は、プロファイルの .env を読んでからでないとキーが解決できない"""
@@ -711,11 +754,19 @@ class BrokerCreditsTest(unittest.TestCase):
             "import os\ndef load_hermes_dotenv(hermes_home=None):\n    os.environ['FAKE_VENICE_KEY'] = 'loaded:' + str(hermes_home)\n")
         open(os.path.join(self.dir, "hermes_cli", "runtime_provider.py"), "w").write(
             "import os\ndef resolve_runtime_provider():\n    return {'provider': 'custom', 'base_url': 'https://llm.example.com/v1', 'api_key': os.environ.get('FAKE_VENICE_KEY', '')}\n")
+        # 枠を聞く口は、.env から解決したキーを受け取ったときだけ枠を返す
+        self.fake_account_usage(
+            "from types import SimpleNamespace as N\n"
+            "def fetch_account_usage(provider, base_url=None, api_key=None, read_only=False):\n"
+            "    ok = bool(api_key) and api_key.startswith('loaded:')\n"
+            "    return N(title='t', plan=None, unavailable_reason=None, details=(),\n"
+            "             windows=(N(label='w', used_percent=1.0, reset_at=None, scope='account'),) if ok else ())\n")
         self.fake_hermes(json.dumps(self.cmd))
         with mock.patch.object(broker, "profiles", return_value={"acct": self.dir}):
             out = json.loads(run("balance", "acct"))
-        # .env を読まないとキーが空になり「キーが解決できない」になる。読んだ後なら未対応の接続先として扱われる
-        self.assertEqual(out["error"], "この接続先の残高は取れない")
+        # .env を読まないとキーが空になり、枠が返ってこない
+        self.assertIsNone(out["error"])
+        self.assertEqual(out["kind"], "subscription")
         self.assertNotIn("loaded:", json.dumps(out))
 
     def test_balance_refuses_unknown_profile(self):

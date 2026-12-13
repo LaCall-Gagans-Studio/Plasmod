@@ -63,28 +63,41 @@ describe("システム", () => {
     expect(c.error).toBeUndefined();
   });
 
-  test("サブスク（claude-subscription・openai-codex）は残高を聞かない（「?」を出さない）", async () => {
-    expect(isSubscriptionProvider("claude-subscription-directsdk-experimental")).toBe(true);
-    expect(isSubscriptionProvider("openai-codex")).toBe(true);
-    expect(isSubscriptionProvider("custom")).toBe(false);
-    expect(isSubscriptionProvider("nous")).toBe(false);
-    expect(isSubscriptionProvider(null)).toBe(false);
+  test("Nous 以外は接続先の名前で分けずに全部聞く。サブスクは枠、トップアップは残高。同じアカウントはまとめる", async () => {
     const brokerCalls: string[][] = [];
+    const sub = (pct: number) => ({
+      provider: "claude-subscription-directsdk-experimental", label: "Claude", kind: "subscription", plan: "Max",
+      windows: [{ label: "Current session", percent: pct, resets_at: "2026-12-13T09:00:00+00:00", scope: "account" }],
+      details: ["Extra usage: off"], unsupported: false, total: null, used: null, remaining: null, unit: "USD", error: null,
+    });
     const broker = async (...args: string[]) => {
       brokerCalls.push(args);
       if (args[0] === "models")
         return JSON.stringify({
           reki: { current: { provider: "claude-subscription-directsdk-experimental", model: "opus" }, choices: [] },
+          strategy: { current: { provider: "claude-subscription-directsdk-experimental", model: "opus" }, choices: [] },
           yomo: { current: { provider: "custom", model: "glm" }, choices: [] },
+          oc: { current: { provider: "opencode-zen", model: "x" }, choices: [] },
           mica: { current: { provider: "nous", model: "x" }, choices: [] },
         });
-      if (args[0] === "balance") return JSON.stringify({ provider: "custom", label: "Venice", total: null, used: null, remaining: 3, unit: "USD", error: null });
+      if (args[0] === "balance" && args[1] === "yomo") return JSON.stringify({ provider: "custom", label: "Venice", kind: "topup", total: null, used: null, remaining: 3, unit: "USD", error: null });
+      if (args[0] === "balance" && args[1] === "reki") return JSON.stringify(sub(25));
+      if (args[0] === "balance" && args[1] === "strategy") return JSON.stringify(sub(25.4));
+      if (args[0] === "balance" && args[1] === "oc") return JSON.stringify({ provider: "opencode-zen", label: "OpenCode Zen", kind: "unknown", unsupported: true, windows: [], details: [], total: null, used: null, remaining: null, unit: "USD", error: null });
       throw new Error("unknown");
     };
     const svc = new SystemService(null as never, broker, [], (id) => id);
     const b = await svc.balances();
-    expect(b.map((x) => x.profiles)).toEqual([["yomo"]]);
-    expect(brokerCalls.filter((a) => a[0] === "balance").map((a) => a[1])).toEqual(["yomo"]);
+    expect(brokerCalls.filter((a) => a[0] === "balance").map((a) => a[1]).sort()).toEqual(["oc", "reki", "strategy", "yomo"]);
+    expect(b.map((x) => x.profiles)).toEqual([["reki", "strategy"], ["yomo"], ["oc"]]);
+    const claude = b[0]!.credits;
+    expect(claude.kind).toBe("subscription");
+    expect(claude.plan).toBe("Max");
+    expect(claude.windows).toEqual([{ label: "Current session", percent: 25, resetsAt: "2026-12-13T09:00:00+00:00" }]);
+    expect(claude.details).toEqual(["Extra usage: off"]);
+    expect(b[1]!.credits).toMatchObject({ kind: "topup", totalRemaining: 3 });
+    expect(b[2]!.credits).toMatchObject({ kind: "unknown", unsupported: true });
+    expect(b[2]!.credits.error).toBeUndefined();
   });
 
   test("サブスク（directsdk）は許可リストに無くても同じ接続先のモデルを選べ、effort も出す", async () => {

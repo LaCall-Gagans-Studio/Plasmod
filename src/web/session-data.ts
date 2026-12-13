@@ -346,11 +346,8 @@ export function claudeLimitItems(l: ClaudeLimits): LimitItem[] {
 }
 
 /** 使った額と月の枠（無ければ null） */
-export function creditsUsed(c: NousCredits): { used: number; cap: number; ratio: number } | null {
-  if (c.monthly === null || c.monthly <= 0 || c.subscriptionRemaining === null) return null;
-  const used = Math.min(c.monthly, Math.max(0, c.monthly - c.subscriptionRemaining));
-  return { used, cap: c.monthly, ratio: used / c.monthly };
-}
+// 月の枠に対して使った額は、使用量の画面と同じ計算を使う（枠を超えて残っているときの over も）
+export { creditsUsed } from "../shared/accounts";
 
 /** 上にスクロールして読み込んだ前の会話 */
 export interface OlderState {

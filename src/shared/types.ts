@@ -891,8 +891,29 @@ export interface NousCredits {
   purchasedRemaining: number | null;
   totalRemaining: number | null;
   periodEnd: string | null;
+  /** 接続先の払い方。credits=月の枠＋買い足し（Nous）、topup=残高だけ（Venice・OpenRouter）、
+   *  subscription=使用率の枠（Claude・Codex など）、unknown=どちらも返さない。省略は従来どおり（枠と残りから判断） */
+  kind?: AccountKind;
+  /** Hermes の接続先の名前（claude-subscription-directsdk-experimental など） */
+  provider?: string;
+  /** サブスクの枠（使用率とリセット）。Hermes の /usage と同じ出どころ */
+  windows?: AccountWindow[];
+  /** 接続先が返した補足（Extra usage: off など）。短い行だけ */
+  details?: string[];
+  /** 残高も枠も返さない接続先（エラーではない） */
+  unsupported?: boolean;
   error?: string;
   at: number;
+}
+
+export type AccountKind = "credits" | "topup" | "subscription" | "unknown";
+
+export interface AccountWindow {
+  label: string;
+  /** 使った割合（0〜100）。分からなければ null */
+  percent: number | null;
+  /** リセットの時刻（ISO）。分からなければ null */
+  resetsAt: string | null;
 }
 
 export interface ModelEntry {
