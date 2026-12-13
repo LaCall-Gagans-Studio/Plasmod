@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChatMessage, ClaudeLimits, HermesMessage, HistoryCursor, ModelEntry, NousCredits, OlderPage, RuntimeKind, SessionInfo, SessionView, Snapshot } from "../shared/types";
 import { CLAUDE_AGENT } from "../shared/types";
+import { isTalkText } from "../shared/messages";
 import { checkReply } from "./perf";
 import { profileOf } from "./ui";
 
@@ -493,6 +494,17 @@ export const sessionKey = (s: { agent: string; id: string }) => `${s.agent}:${s.
 /** 途中経過を畳んだときに出す行数と、最新の塊を積み重ねて出すときの上限（多すぎると重いので、古い分は「…ほか n 件」で畳む） */
 export const STEPS_FOLDED = 3;
 export const STEPS_LIVE_MAX = 40;
+
+/**
+ * 送信中の自分の発言を、最初から「カードから相談を始めました」の札で出すか。
+ * サーバーは履歴に載った相談の最初の発言に talk の印を付けて札にする（Hermes の会話だけ）。履歴に載るまでの数秒も同じ見た目にして、
+ * 吹き出し→札の切り替わりを無くす。Claude Code の会話は札にしないので、そちらは吹き出しのまま（載った後と揃える）
+ */
+export function outgoingIsTalk(text: string, view: SessionView | null, agent: string, runtime?: RuntimeKind): boolean {
+  if (!isTalkText(text)) return false;
+  if (view) return view.kind === "chat";
+  return (runtime ?? (agent === CLAUDE_AGENT ? "claude-code" : "hermes")) === "hermes";
+}
 
 /**
  * 会話の最後の途中経過の塊（それより後ろに AI の返事・ユーザーの発言が無いもの）の位置。無ければ -1。
