@@ -16,7 +16,9 @@
   put-file NAME              標準入力の中身を ~/.hermes/plasmod-inbox/ に置いて、置いたパスを出す（チャットの添付を Hermes のエージェントに渡す。100MB まで）
   media-read PATH            エージェントが出したファイルを、そのまま標準出力に出す（チャットで見る用。許可した場所の中だけ、15MB まで）
   usage                      プロファイルごとのトークン数・費用（直近5時間・7日・30日）
-  balance PROFILE            Nous 以外（Venice・OpenRouter）の残高。プロファイルがいま使っている接続先を Hermes に解決させ、その接続先の残高だけを聞く。キーは出さない
+  balance PROFILE            Nous 以外の接続先の残高・枠。プロファイルがいま使っている接続先を Hermes に解決させ、その接続先だけに聞く。
+                             Venice・OpenRouter は残高（トップアップ）、それ以外は Hermes の /usage と同じ仕組み（fetch_account_usage）で
+                             サブスクの枠（使用率とリセット）を聞く。どちらも返さない接続先は unsupported。キーは出さない
   claude-limits              Claude のサブスクの枠（5時間・週の使用率とリセット）。hermes ユーザーの Claude のログインで聞く。トークンは出さない。5分キャッシュ
   credits                    Nous のクレジット（月の枠・残り・有料モデルが使えるか）。金額と状態だけで、アカウントの情報は出さない
   models                     プロファイルごとの今のモデルと、config・サブスク・/etc の追加候補を統合した choices／追加分だけの extras
@@ -500,9 +502,48 @@ def get(url):
     req = urllib.request.Request(url, headers={"Authorization": "Bearer " + key, "Accept": "application/json"})
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
-out = {"provider": provider, "label": None, "total": None, "used": None, "remaining": None, "unit": "USD", "error": None}
+out = {"provider": provider, "label": None, "kind": None, "plan": None, "windows": [], "details": [], "unsupported": False,
+       "total": None, "used": None, "remaining": None, "unit": "USD", "error": None}
+def iso(dt):
+    try:
+        return dt.isoformat() if dt is not None else None
+    except Exception:
+        return None
+def scrub(s):
+    s = str(s)
+    return s.replace(key, "***") if key else s
+def account_usage():
+    # Hermes の /usage と同じ出どころ。接続先ごとの取り方（Claude・Codex・Anthropic・OpenRouter、
+    # 接続先のプラグインの fetch_account_usage）は Hermes が持っているので、ここでは決め打ちしない。
+    # read_only: 失敗してもログインの更新・切り替えをしない（Codex のプール）
+    try:
+        from hermes_cli.plugins import discover_plugins
+        discover_plugins()
+    except Exception:
+        pass
+    try:
+        from agent.account_usage import fetch_account_usage
+    except ImportError:  # この仕組みの無い Hermes。残高も枠も分からない接続先として扱う
+        return None
+    try:
+        return fetch_account_usage(provider, base_url=rt.get("base_url"), api_key=key or None, read_only=True)
+    except TypeError:  # read_only の無い古い Hermes
+        return fetch_account_usage(provider, base_url=rt.get("base_url"), api_key=key or None)
+def display_name():
+    try:
+        from providers import get_provider_profile
+        p = get_provider_profile(provider)
+        for attr in ("display_name", "label", "title"):
+            v = getattr(p, attr, None) if p else None
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    except Exception:
+        pass
+    return provider or host or "?"
 try:
-    if not key:
+    if host == "venice.ai" or host.endswith(".venice.ai") or host == "openrouter.ai" or host.endswith(".openrouter.ai"):
+        out["kind"] = "topup"
+    if not key and out["kind"] == "topup":
         out["error"] = "キーが解決できない"
     elif host == "venice.ai" or host.endswith(".venice.ai"):
         out["label"] = "Venice"
@@ -521,8 +562,26 @@ try:
         if out["remaining"] is None:
             out["error"] = "残高が返ってこなかった"
     else:
-        out["label"] = provider or host or "?"
-        out["error"] = "この接続先の残高は取れない"
+        out["label"] = display_name()
+        snap = account_usage()
+        if snap is None:
+            # 残高も枠も返さない接続先。エラーではない（使った量は使用量のグラフに出る）
+            out["kind"], out["unsupported"] = "unknown", True
+        else:
+            if getattr(snap, "title", None) and out["label"] == provider:
+                out["label"] = str(snap.title)[:60]
+            out["plan"] = str(snap.plan)[:60] if getattr(snap, "plan", None) else None
+            for w in getattr(snap, "windows", ()) or ():
+                pct = num(getattr(w, "used_percent", None))
+                out["windows"].append({"label": scrub(getattr(w, "label", "") or "")[:40], "percent": pct,
+                                       "resets_at": iso(getattr(w, "reset_at", None)), "scope": str(getattr(w, "scope", "account") or "account")[:20]})
+            out["details"] = [scrub(d)[:120] for d in (getattr(snap, "details", ()) or ())][:4]
+            out["kind"] = "subscription" if out["windows"] else "unknown"
+            out["unsupported"] = not out["windows"] and not out["details"]
+            reason = getattr(snap, "unavailable_reason", None)
+            if reason:
+                out["error"] = scrub(reason)[:160]
+                out["unsupported"] = False
 except Exception as e:
     out["error"] = type(e).__name__ + ": " + str(e)[:120].replace(key, "***") if key else type(e).__name__
 print(json.dumps(out))

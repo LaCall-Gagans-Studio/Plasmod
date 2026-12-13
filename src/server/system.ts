@@ -1,7 +1,8 @@
 // システム（TASK-165・166）: 使用量・モデルの切り替え・VPS のファイル閲覧。
 // 開発エージェント側（cc）は plasmod-bridge、Hermes 側（hermes）は仲介を通す。どちらも鍵・.env などは向こう側で拒否する。
-import type { AgentInfo, ClaudeLimits, CronJob, FsList, FsRead, ModelEntry, NousCredits, Schedules, TimerInfo, UsageSnapshot, VpsStatus } from "../shared/types";
+import type { AccountKind, AccountWindow, AgentInfo, ClaudeLimits, CronJob, FsList, FsRead, ModelEntry, NousCredits, Schedules, TimerInfo, UsageSnapshot, VpsStatus } from "../shared/types";
 import { CLAUDE_AGENT, isSubscriptionProvider } from "../shared/types";
+import { sameAccount } from "../shared/accounts";
 import type { BridgeClient } from "./bridge";
 import { type HostReader, readVps, realHost } from "./vps";
 import { SERIES_EVERY_MS, VpsSeries } from "./vps-series";
@@ -195,6 +196,8 @@ export class SystemService {
         const str = (v: unknown) => (typeof v === "string" && v ? v : null);
         value = {
           ...empty,
+          kind: "credits",
+          provider: "nous",
           paidAccess: typeof r.paid_access === "boolean" ? r.paid_access : null,
           reason: str(r.reason),
           plan: str(r.plan),
@@ -228,10 +231,23 @@ export class SystemService {
       const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
       const total = num(r.total);
       const remaining = num(r.remaining);
+      const str = (v: unknown, max = 160) => (typeof v === "string" && v ? v.slice(0, max) : null);
+      const kinds: AccountKind[] = ["credits", "topup", "subscription", "unknown"];
+      const kind = kinds.find((k) => k === r.kind);
+      const windows: AccountWindow[] = (Array.isArray(r.windows) ? r.windows : [])
+        .filter((w): w is Record<string, unknown> => !!w && typeof w === "object")
+        .map((w) => ({ label: str(w.label, 40) ?? "", percent: num(w.percent), resetsAt: str(w.resets_at, 40) }));
+      const details = (Array.isArray(r.details) ? r.details : []).map((d) => str(d, 120)).filter((d): d is string => !!d).slice(0, 4);
       value = {
         ...empty,
         label: typeof r.label === "string" && r.label ? r.label : "API",
         ...(typeof r.unit === "string" && r.unit !== "USD" ? { unit: r.unit } : {}),
+        ...(kind ? { kind } : {}),
+        ...(str(r.provider, 80) ? { provider: str(r.provider, 80)! } : {}),
+        ...(windows.length ? { windows } : {}),
+        ...(details.length ? { details } : {}),
+        ...(r.unsupported === true ? { unsupported: true } : {}),
+        plan: str(r.plan, 60),
         monthly: total,
         subscriptionRemaining: total !== null ? remaining : null,
         totalRemaining: remaining,
@@ -253,11 +269,13 @@ export class SystemService {
     } catch {
       return [];
     }
-    const names = Object.entries(models).filter(([, v]) => v.current?.provider && v.current.provider !== "nous" && !isSubscriptionProvider(v.current.provider)).map(([k]) => k);
+    // サブスクも含めて全部聞く（枠の取り方は broker → Hermes が接続先ごとに持っている。ここでは接続先の名前で決め打ちしない）。
+    // Nous は同じアカウントを credits で1つにまとめて出すので除く
+    const names = Object.entries(models).filter(([, v]) => v.current?.provider && v.current.provider !== "nous").map(([k]) => k);
     const rows = await Promise.all(names.map(async (n) => ({ n, c: await this.balance(n) })));
     const out: { profiles: string[]; credits: NousCredits }[] = [];
     for (const { n, c } of rows) {
-      const same = out.find((o) => o.credits.label === c.label && o.credits.totalRemaining === c.totalRemaining && o.credits.monthly === c.monthly && !c.error && !o.credits.error);
+      const same = out.find((o) => sameAccount(o.credits, c));
       if (same) same.profiles.push(n);
       else out.push({ profiles: [n], credits: c });
     }

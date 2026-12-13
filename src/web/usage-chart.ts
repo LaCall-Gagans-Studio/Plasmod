@@ -107,20 +107,9 @@ export function headlines(rows: UsageRow[], limits: ClaudeLimits | null, mode: U
   return out.slice(0, 4);
 }
 
-/** リセットまでの時間: 1日未満は「あと3時間12分」、それ以上は「12/9(水) 10:00」 */
-export function resetIn(sec: number | null, now = Date.now()): string {
-  if (sec === null) return "";
-  const ms = sec * 1000 - now;
-  if (ms <= 0) return "まもなくリセット";
-  if (ms < 86400_000) {
-    const h = Math.floor(ms / 3600_000);
-    const m = Math.floor((ms % 3600_000) / 60_000);
-    return `リセットまであと${h ? `${h}時間` : ""}${m}分`;
-  }
-  const d = new Date(sec * 1000);
-  const wd = "日月火水木金土"[d.getDay()];
-  return `${d.getMonth() + 1}/${d.getDate()}(${wd}) ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")} にリセット`;
-}
+// リセットまでの時間の書き方は、接続先のメーター（shared/accounts.ts）と共通
+import { resetIn } from "../shared/accounts";
+export { resetIn };
 
 export const fmtTokens = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(Math.round(n)));
 export const fmtUsd = (n: number) => `$${n < 10 ? n.toFixed(2) : n < 1000 ? n.toFixed(1) : Math.round(n).toLocaleString("en-US")}`;
