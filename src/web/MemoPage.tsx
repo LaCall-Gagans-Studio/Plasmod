@@ -715,10 +715,6 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
 
               {/* プロパティ */}
               <div className="mt-3 flex flex-col gap-0.5 border-b border-line pb-3 text-[13px]">
-                <div className="flex items-start gap-3">
-                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
-                  <AliasField aliases={draft.aliases} onChange={(aliases) => !archived && !locked && change({ aliases })} readOnly={archived || locked} />
-                </div>
                 <div className="flex items-center gap-3 rounded-md">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
                   <ProjectField value={draft.project} options={[...(known?.projects.map((p) => p.name) ?? []), ...allProjects]} onChange={(project) => change({ project })} readOnly={archived} />
@@ -738,6 +734,10 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><TagIcon />タグ</span>
                   <TagField tags={draft.tags} onChange={(tags) => !archived && !locked && change({ tags })} suggestions={known?.tags.map((t) => t.name) ?? []} />
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
+                  <AliasField aliases={draft.aliases} onChange={(aliases) => !archived && !locked && change({ aliases })} readOnly={archived || locked} />
                 </div>
               </div>
 

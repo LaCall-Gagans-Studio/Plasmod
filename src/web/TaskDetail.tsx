@@ -413,10 +413,6 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
 
               {/* プロパティ */}
               <div className="mt-4 flex flex-col gap-0.5 border-b border-line pb-4 text-[13.5px]">
-                <div className="flex items-start gap-3">
-                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
-                  <AliasField aliases={task.aliases ?? []} onChange={(aliases) => edit({ aliases })} />
-                </div>
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><FolderIcon />プロジェクト</span>
                   <ProjectField value={task.project ?? ""} options={projectNames} onChange={(v) => edit({ project: v || null })} />
@@ -424,6 +420,10 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute">#　タグ</span>
                   <TagField tags={task.tags} onChange={(tags) => edit({ tags })} suggestions={[]} />
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
+                  <AliasField aliases={task.aliases ?? []} onChange={(aliases) => edit({ aliases })} />
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><Icon name="calendar" size={14} />期日</span>
