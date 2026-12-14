@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { type AppTask, type AppTaskList, type MemoList, type MemoSummary, hoursLabel, staleHours, type Snapshot } from "../shared/types";
 import { SessionPanel } from "./Session";
 import { fetchTaskList } from "./task-db";
+import { MemoLink } from "./pjmenus";
+import { openTaskMenu } from "./taskmenu";
+import { useLongPress } from "./touch";
 import { Avatar, COL, Icon, Nav, RAIL, profileOf } from "./ui";
 import { localDay } from "../shared/time";
 
@@ -27,23 +30,36 @@ function useRootPending() {
   return items;
 }
 
+/** 右の列の「今日・期限切れ」の1行。長押しでタスクのメニュー（一覧の行と同じ） */
+function DueRow({ t, today, onChanged }: { t: AppTask; today: string; onChanged: () => void }) {
+  const press = useLongPress(() => openTaskMenu(t, onChanged));
+  return (
+    <a href={`#/todo/${t.id}`} {...press} className="flex select-none items-baseline gap-2 rounded-lg px-2 py-1.5 text-ink no-underline [-webkit-touch-callout:none] hover:bg-chip">
+      <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t.title}</span>
+      <span className={`flex-none text-[11px] font-semibold ${t.due! < today ? "text-red-ink" : "text-orange-ink"}`}>{t.due! < today ? "期限切れ" : "今日"}</span>
+    </a>
+  );
+}
+
 /** 広い画面（xl 以上）の右の列: BackLog を題名つきで並べる・最近のメモ */
 function HomeAside({ snap }: { snap: Snapshot }) {
   const [memos, setMemos] = useState<MemoSummary[]>([]);
   const [due, setDue] = useState<AppTask[]>([]);
+  const [tick, setTick] = useState(0);
+  const reload = () => setTick((n) => n + 1);
   useEffect(() => {
     fetch("/api/memos")
       .then((r) => (r.ok ? r.json() : null))
       .then((l: MemoList | null) => l && setMemos(l.memos.slice(0, 6)))
       .catch(() => {});
-  }, []);
+  }, [tick]);
   // 今日まで・期限切れのタスク（やる・任せ中）。一覧が変わるたび（snap）に取り直す
   const today = localDay();
   useEffect(() => {
     fetchTaskList(new URLSearchParams({ status: "todo,doing" }))
       .then((l: AppTaskList) => setDue(l.tasks.filter((t) => t.due && t.due <= today)))
       .catch(() => {});
-  }, [snap, today]);
+  }, [snap, today, tick]);
   return (
     <aside className="hidden w-[340px] flex-none flex-col gap-5 overflow-y-auto pr-4 xl:flex 2xl:w-[400px]" aria-label="BackLog と最近のメモ">
       <section className="flex flex-col gap-1.5">
@@ -71,10 +87,7 @@ function HomeAside({ snap }: { snap: Snapshot }) {
         </div>
         {due.length === 0 && <div className="px-1 text-[12.5px] text-mute">ありません</div>}
         {due.map((t) => (
-          <a key={t.id} href={`#/todo/${t.id}`} className="flex items-baseline gap-2 rounded-lg px-2 py-1.5 text-ink no-underline hover:bg-chip">
-            <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{t.title}</span>
-            <span className={`flex-none text-[11px] font-semibold ${t.due! < today ? "text-red-ink" : "text-orange-ink"}`}>{t.due! < today ? "期限切れ" : "今日"}</span>
-          </a>
+          <DueRow key={t.id} t={t} today={today} onChanged={reload} />
         ))}
       </section>
       <section className="flex flex-col gap-1">
@@ -83,10 +96,10 @@ function HomeAside({ snap }: { snap: Snapshot }) {
         </div>
         {memos.length === 0 && <div className="px-1 text-[12.5px] text-mute">まだありません</div>}
         {memos.map((m) => (
-          <a key={m.id} href={`#/memo/${m.id}`} className="flex flex-col rounded-lg px-2 py-1.5 text-ink no-underline hover:bg-chip">
+          <MemoLink key={m.id} m={m} onChanged={reload} className="flex flex-col rounded-lg px-2 py-1.5 text-ink no-underline hover:bg-chip">
             <span className="truncate text-[13px] font-semibold">{m.title}</span>
             <span className="truncate text-[11.5px] text-mute">{[m.project, ...m.tags.map((t) => `#${t}`)].filter(Boolean).join(" ") || m.excerpt}</span>
-          </a>
+          </MemoLink>
         ))}
       </section>
     </aside>
