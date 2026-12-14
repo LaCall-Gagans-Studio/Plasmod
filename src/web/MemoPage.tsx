@@ -9,9 +9,9 @@ import { insertAtCursor, insertMarkdown, setAuthorship } from "./live-preview";
 import { attribute } from "./memo-authorship";
 import { MicButton } from "./speech";
 import { Icon, ago } from "./ui";
-import { json, FolderIcon, TagIcon } from "./memo-light";
+import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { E2eeIcon, LockIcon, SecretBadges } from "./memo-badge";
-import { TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
+import { AliasField, TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
 import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
@@ -122,7 +122,7 @@ function ParentPicker({ self, onPick, onClose }: { self: number | null; onPick: 
   );
 }
 
-type Draft = { title: string; body: string; project: string; tags: string[]; headerImage: string };
+type Draft = { title: string; body: string; project: string; tags: string[]; aliases: string[]; headerImage: string };
 
 type SaveState = "idle" | "dirty" | "saving" | "saved" | "error" | "conflict" | "local";
 
@@ -147,7 +147,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     if (initialId !== "new") return null;
     const p = hashQuery();
     const link = p.get("link");
-    return { title: "", body: link && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(link) ? `関連: [[${link}]]\n\n` : "", project: p.get("project") ?? "", tags: p.get("tag") ? [p.get("tag")!] : [], headerImage: "" };
+    return { title: "", body: link && /^[A-Z][A-Z0-9]{1,9}-\d{1,6}$/.test(link) ? `関連: [[${link}]]\n\n` : "", project: p.get("project") ?? "", tags: p.get("tag") ? [p.get("tag")!] : [], aliases: [], headerImage: "" };
   });
   const [save, setSave] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -192,7 +192,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     memoCur.current = m;
     secretRef.current = !!m.secret;
     const apply = (body: string, open: boolean) => {
-      const d = { title: m.title, body, project: m.project ?? "", tags: m.tags, headerImage: m.headerImage ?? "" };
+      const d = { title: m.title, body, project: m.project ?? "", tags: m.tags, aliases: m.aliases ?? [], headerImage: m.headerImage ?? "" };
       latest.current = d;
       savedJson.current = JSON.stringify(d);
       bodyOpenRef.current = open;
@@ -361,7 +361,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const body = await vault.encrypt(id, d.body);
     let res: Response;
     try {
-      res = await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: d.title, body, project: d.project.trim() || null, tags: d.tags, headerImage: d.headerImage.trim() || null, baseUpdatedAt: cur.updatedAt }) });
+      res = await fetch(`/api/memos/${id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: d.title, body, project: d.project.trim() || null, tags: d.tags, aliases: d.aliases, headerImage: d.headerImage.trim() || null, baseUpdatedAt: cur.updatedAt }) });
     } catch {
       throw new Error("E2EE & Lock のメモは、つながっているときだけ保存できます（書いた内容はこの画面に残っています）");
     }
@@ -385,7 +385,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       try {
         // まず端末に残す。サーバーへは同期で送る（電波が無くても失われない）
         // 秘密のメモは、暗号化してから直接送る（端末の待ち行列に平文も暗号文も置かない）。つながっていないと保存できない
-        const m = secretRef.current ? await saveSecret(d) : await memoSync.save(idRef.current, { title: d.title, body: d.body, project: d.project.trim() || null, tags: d.tags, headerImage: d.headerImage.trim() || null, ...(idRef.current === null ? { parentId: newParent.current } : {}) });
+        const m = secretRef.current ? await saveSecret(d) : await memoSync.save(idRef.current, { title: d.title, body: d.body, project: d.project.trim() || null, tags: d.tags, aliases: d.aliases, headerImage: d.headerImage.trim() || null, ...(idRef.current === null ? { parentId: newParent.current } : {}) });
         if (idRef.current === null) {
           idRef.current = m.id;
           setId(m.id);
@@ -734,6 +734,10 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><TagIcon />タグ</span>
                   <TagField tags={draft.tags} onChange={(tags) => !archived && !locked && change({ tags })} suggestions={known?.tags.map((t) => t.name) ?? []} />
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
+                  <AliasField aliases={draft.aliases} onChange={(aliases) => !archived && !locked && change({ aliases })} readOnly={archived || locked} />
                 </div>
               </div>
 

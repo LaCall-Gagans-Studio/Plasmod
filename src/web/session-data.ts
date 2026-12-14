@@ -429,42 +429,92 @@ function seenMap(): Record<string, number> {
   }
 }
 
-/** このエージェントのチャットを at の時点まで見た、と覚える */
-export function markChatSeen(agent: string, at: number) {
-  const m = seenMap();
-  if ((m[agent] ?? 0) >= at) return;
-  m[agent] = at;
-  remember(CHAT_SEEN, JSON.stringify(m));
+/** セッションごとに、最後に見た時刻（ms）。キーは sessionKey（<agent>:<id>）。この端末だけで覚える */
+const SESSION_SEEN = "gh-session-seen";
+
+function sessionSeenMap(): Record<string, number> {
+  try {
+    const v = JSON.parse(recall(SESSION_SEEN) ?? "{}");
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
 }
 
+/** 既読の覚え（エージェントごとの基準の時刻と、セッションごと） */
+export type SeenState = { agents: Record<string, number>; sessions: Record<string, number> };
+
 /**
- * エージェントごとの未読。いちばん新しいセッションの動きが、最後に見た時刻より新しければ未読。
- * 開いているエージェント（active）は見ているので、読むたびに既読にする。初めて見るエージェントは今の状態を既読にする
+ * 未読を決める（純関数）。セッションは、動いた時刻がエージェントの基準の時刻とそのセッションを最後に見た時刻の
+ * どちらよりも新しければ未読。エージェントは、未読のセッションが1つでもあれば未読。
+ * - 初めて見るエージェント: 今の状態を既読にする（基準を一番新しい時刻に）
+ * - 開いているセッション（active）: 見ているので既読にする
+ * - 未読のセッションが無くなったエージェント: 基準を一番新しい時刻に進め、セッションごとの覚えを捨てる（覚えが増え続けない）
+ * 返す seen は、覚え直した後の状態
  */
-export function useChatUnread(agents: AgentEntry[], active: string | null): Set<string> {
-  const [unread, setUnread] = useState<Set<string>>(new Set());
+export function computeUnread(lists: readonly (readonly [string, readonly SessionInfo[]])[], seen: SeenState, active: { agent: string; session: string | null } | null): { agents: Set<string>; sessions: Set<string>; seen: SeenState } {
+  const agents = { ...seen.agents };
+  const sessions = { ...seen.sessions };
+  const unreadAgents = new Set<string>();
+  const unreadSessions = new Set<string>();
+  for (const [id, list] of lists) {
+    const last = Math.max(0, ...list.map((s) => s.last));
+    if (!last) continue;
+    if (agents[id] === undefined) {
+      agents[id] = last;
+      continue;
+    }
+    const base = agents[id];
+    let any = false;
+    for (const s of list) {
+      const key = sessionKey({ agent: id, id: s.id });
+      if (active && active.agent === id && active.session === s.id) {
+        if (s.last > (sessions[key] ?? 0)) sessions[key] = s.last;
+        continue;
+      }
+      if (s.last > Math.max(base, sessions[key] ?? 0)) {
+        any = true;
+        unreadSessions.add(key);
+      }
+    }
+    if (any) unreadAgents.add(id);
+    else {
+      agents[id] = Math.max(base, last);
+      for (const k of Object.keys(sessions)) if (k.startsWith(`${id}:`)) delete sessions[k];
+    }
+  }
+  return { agents: unreadAgents, sessions: unreadSessions, seen: { agents, sessions } };
+}
+
+/** 未読。has はエージェントの id、session はセッション（agent と id）で引く。size は未読のエージェントの数 */
+export type ChatUnread = { has: (agent: string) => boolean; size: number; session: (s: { agent: string; id: string }) => boolean };
+
+/**
+ * 未読のエージェントとセッション。開いているセッション（active）は見ているので、読むたびに既読にする。
+ * エージェントを開いただけでは既読にしない（どのセッションが未読か分かるように、セッションを開くまで残す）
+ */
+export function useChatUnread(agents: AgentEntry[], active: { agent: string; session: string | null } | null): ChatUnread {
+  const [state, setState] = useState<{ agents: Set<string>; sessions: Set<string> }>({ agents: new Set(), sessions: new Set() });
   const [hideCron] = useHideCron();
   const ids = agents.filter((a) => a.available).map((a) => a.id).join(",");
+  const activeAgent = active?.agent ?? null;
+  const activeSession = active?.session ?? null;
   useEffect(() => {
     if (!ids) return;
     let alive = true;
     const load = async () => {
-      const latest = await Promise.all(
+      const lists = await Promise.all(
         ids.split(",").map((id) =>
           getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
-            .then((b) => [id, Math.max(0, ...visible(b.sessions, hideCron).map((s) => s.last))] as const)
-            .catch(() => [id, 0] as const),
+            .then((b) => [id, visible(b.sessions, hideCron)] as const)
+            .catch(() => [id, [] as SessionInfo[]] as const),
         ),
       );
       if (!alive) return;
-      const seen = seenMap();
-      const out = new Set<string>();
-      for (const [id, last] of latest) {
-        if (!last) continue;
-        if (id === active || seen[id] === undefined) markChatSeen(id, last);
-        else if (last > seen[id]) out.add(id);
-      }
-      setUnread(out);
+      const r = computeUnread(lists, { agents: seenMap(), sessions: sessionSeenMap() }, activeAgent ? { agent: activeAgent, session: activeSession } : null);
+      remember(CHAT_SEEN, JSON.stringify(r.seen.agents));
+      remember(SESSION_SEEN, JSON.stringify(r.seen.sessions));
+      setState({ agents: r.agents, sessions: r.sessions });
     };
     void load();
     const t = setInterval(load, 15_000);
@@ -472,8 +522,12 @@ export function useChatUnread(agents: AgentEntry[], active: string | null): Set<
       alive = false;
       clearInterval(t);
     };
-  }, [ids, active, hideCron]);
-  return unread;
+  }, [ids, activeAgent, activeSession, hideCron]);
+  // 開いたばかりのセッションは、取り直しを待たずに既読に見せる
+  const openKey = activeAgent && activeSession ? sessionKey({ agent: activeAgent, id: activeSession }) : null;
+  const sessions = openKey && state.sessions.has(openKey) ? new Set([...state.sessions].filter((k) => k !== openKey)) : state.sessions;
+  const unreadAgents = new Set([...state.agents].filter((a) => [...sessions].some((k) => k.startsWith(`${a}:`))));
+  return { has: (a) => unreadAgents.has(a), size: unreadAgents.size, session: (s) => sessions.has(sessionKey(s)) };
 }
 
 export const CHAT_TEAM = "gh-chat-team";

@@ -36,6 +36,11 @@ export function SessionRow({ s, who, onPick, onChanged, className, children, ...
   );
 }
 
+/** 未読の印（一覧の題名の前に付ける）。メインカラーの黄。白地でも見えるよう細い縁を付ける */
+export function UnreadMark() {
+  return <span className="mr-1.5 inline-block size-2 flex-none rounded-full bg-approve align-[1px] shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" role="img" aria-label="未読" />;
+}
+
 /** ピンの印（一覧の題名の前に付ける） */
 export function PinMark() {
   return (

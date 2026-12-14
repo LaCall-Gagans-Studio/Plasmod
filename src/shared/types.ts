@@ -495,6 +495,8 @@ export interface Memo {
   body: string;
   project: string | null;
   tags: string[];
+  /** エイリアス（別名）。検索で引くための呼び名（前の版のデータには無い） */
+  aliases?: string[];
   /** 親のメモ（無ければ一番上） */
   parentId: number | null;
   /** 最初に書いた人（app=オーナー） */
@@ -516,6 +518,8 @@ export interface MemoSummary {
   excerpt: string;
   project: string | null;
   tags: string[];
+  /** エイリアス（別名）。一覧の絞り込みで引くため */
+  aliases?: string[];
   parentId: number | null;
   updatedAt: number;
   archived: boolean;
@@ -550,6 +554,8 @@ export interface AppTask {
   openChildren?: number;
   /** タグ（メモと共通の名前） */
   tags: string[];
+  /** エイリアス（別名）。検索で引くための呼び名（前の版のデータには無い） */
+  aliases?: string[];
   title: string;
   body: string;
   kind: InboxKind;

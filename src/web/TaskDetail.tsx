@@ -4,8 +4,8 @@ import { ing } from "./dots";
 import type { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppTask, AppTaskEvent, AppTaskLinks, AppTaskList, AppTaskStatus, MemoSummary, Snapshot } from "../shared/types";
-import { FolderIcon, json } from "./memo-light";
-import { BodyEditor, MdInsertButton, ProjectField, TagField } from "./memo-fields";
+import { AliasIcon, FolderIcon, json } from "./memo-light";
+import { AliasField, BodyEditor, MdInsertButton, ProjectField, TagField } from "./memo-fields";
 import { insertMarkdown } from "./live-preview";
 import { Icon, ago, profileOf } from "./ui";
 import { STATUS_LABEL, SOURCE_LABEL, STATUS_DOT, OPEN, UNDONE_LABEL, taskDot, dueLabel, DUE_CLS, TaskRow } from "./TaskRow";
@@ -259,7 +259,7 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [offlineView, setOfflineView] = useState(false);
   const base = useRef<number | undefined>(undefined);
-  const pending = useRef<{ title?: string; body?: string; project?: string | null; due?: string | null; tags?: string[] }>({});
+  const pending = useRef<{ title?: string; body?: string; project?: string | null; due?: string | null; tags?: string[]; aliases?: string[] }>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(async () => {
@@ -420,6 +420,10 @@ export function TaskDetail({ id, snap, onChanged, onBack }: { id: number; snap: 
                 <div className="flex items-start gap-3">
                   <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute">#　タグ</span>
                   <TagField tags={task.tags} onChange={(tags) => edit({ tags })} suggestions={[]} />
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="flex min-h-8 w-28 flex-none items-center gap-2 text-mute"><AliasIcon />エイリアス</span>
+                  <AliasField aliases={task.aliases ?? []} onChange={(aliases) => edit({ aliases })} />
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="flex w-28 flex-none items-center gap-2 text-mute"><Icon name="calendar" size={14} />期日</span>

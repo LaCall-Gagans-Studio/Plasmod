@@ -71,4 +71,12 @@ export const TagIcon =({ size = 14 }: { size?: number }) => (
   </svg>
 );
 
+/** エイリアス（別名）の印: 吹き出しに「=」 */
+export const AliasIcon = ({ size = 14 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} aria-hidden="true" className="flex-none">
+    <path d="M4 5.5A1.5 1.5 0 015.5 4h13A1.5 1.5 0 0120 5.5v10a1.5 1.5 0 01-1.5 1.5H10l-4.5 3.5V17h0A1.5 1.5 0 014 15.5z" />
+    <path d="M9 9h6M9 12.5h6" />
+  </svg>
+);
+
 /** プロパティ欄のタグ: Enter・読点・カンマ・空白で確定、× で外す */
