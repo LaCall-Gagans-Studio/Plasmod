@@ -419,7 +419,7 @@ export function remember(key: string, value: string | null) {
 /** ホームの中央に置く小さい版 */
 const CHAT_SEEN = "gh-chat-seen";
 
-/** エージェントごとに、チャットを最後に見た時刻（ms）。この端末だけで覚える */
+/** エージェントごとに、チャットを最後に見た時刻（ms）。端末にも覚える（サーバーと共有。useChatUnread） */
 function seenMap(): Record<string, number> {
   try {
     const v = JSON.parse(recall(CHAT_SEEN) ?? "{}");
@@ -429,7 +429,7 @@ function seenMap(): Record<string, number> {
   }
 }
 
-/** セッションごとに、最後に見た時刻（ms）。キーは sessionKey（<agent>:<id>）。この端末だけで覚える */
+/** セッションごとに、最後に見た時刻（ms）。キーは sessionKey（<agent>:<id>）。端末にも覚える（サーバーと共有） */
 const SESSION_SEEN = "gh-session-seen";
 
 function sessionSeenMap(): Record<string, number> {
@@ -443,6 +443,22 @@ function sessionSeenMap(): Record<string, number> {
 
 /** 既読の覚え（エージェントごとの基準の時刻と、セッションごと） */
 export type SeenState = { agents: Record<string, number>; sessions: Record<string, number> };
+
+/** 2つの既読を、キーごとに大きいほうの時刻でまとめる（端末の覚えとサーバーの覚え） */
+export function mergeSeen(a: SeenState, b: SeenState): SeenState {
+  const max = (x: Record<string, number>, y: Record<string, number>) => {
+    const out = { ...x };
+    for (const [k, v] of Object.entries(y)) if (!(out[k] >= v)) out[k] = v;
+    return out;
+  };
+  return { agents: max(a.agents, b.agents), sessions: max(a.sessions, b.sessions) };
+}
+
+/** a のうち b より新しい（または b に無い）キーだけ。サーバーへ送る差分 */
+export function seenDelta(a: SeenState, b: SeenState): SeenState {
+  const pick = (x: Record<string, number>, y: Record<string, number>) => Object.fromEntries(Object.entries(x).filter(([k, v]) => !(y[k] >= v)));
+  return { agents: pick(a.agents, b.agents), sessions: pick(a.sessions, b.sessions) };
+}
 
 /**
  * 未読を決める（純関数）。セッションは、動いた時刻がエージェントの基準の時刻とそのセッションを最後に見た時刻の
@@ -510,10 +526,21 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
             .catch(() => [id, [] as SessionInfo[]] as const),
         ),
       );
+      // 既読は端末をまたいで共有する。サーバーの覚えと端末の覚えを大きいほうでまとめ、増えた分だけ送り返す。取れなければ端末の覚えだけで動く
+      const remote = await getJson<{ agents?: Record<string, number>; sessions?: Record<string, number> }>("/api/chat-seen")
+        .then((b): SeenState => ({ agents: b.agents ?? {}, sessions: b.sessions ?? {} }))
+        .catch(() => null);
       if (!alive) return;
-      const r = computeUnread(lists, { agents: seenMap(), sessions: sessionSeenMap() }, activeAgent ? { agent: activeAgent, session: activeSession } : null);
+      const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
+      const r = computeUnread(lists, remote ? mergeSeen(local, remote) : local, activeAgent ? { agent: activeAgent, session: activeSession } : null);
       remember(CHAT_SEEN, JSON.stringify(r.seen.agents));
       remember(SESSION_SEEN, JSON.stringify(r.seen.sessions));
+      if (remote) {
+        const d = seenDelta(r.seen, remote);
+        if (Object.keys(d.agents).length || Object.keys(d.sessions).length) {
+          void fetch("/api/chat-seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(d) }).catch(() => {});
+        }
+      }
       setState({ agents: r.agents, sessions: r.sessions });
     };
     void load();

@@ -81,6 +81,12 @@ export class Store {
         hidden_at INTEGER,
         PRIMARY KEY (agent, id)
       );
+      CREATE TABLE IF NOT EXISTS chat_seen (
+        kind TEXT NOT NULL,
+        key TEXT NOT NULL,
+        seen INTEGER NOT NULL,
+        PRIMARY KEY (kind, key)
+      );
     `);
     if (!(this.db.query("PRAGMA table_info(session_marks)").all() as { name: string }[]).some((c) => c.name === "rename")) this.db.exec("ALTER TABLE session_marks ADD COLUMN rename TEXT");
     const cols = (this.db.query("PRAGMA table_info(notifications)").all() as { name: string }[]).map((c) => c.name);
@@ -176,5 +182,25 @@ export class Store {
     // 削除したらピンも外す
     if (m.hidden !== undefined) this.db.query("UPDATE session_marks SET hidden_at = ?, pinned_at = CASE WHEN ? THEN NULL ELSE pinned_at END WHERE agent = ? AND id = ?").run(m.hidden ? now : null, m.hidden ? 1 : 0, agent, id);
     this.db.query("DELETE FROM session_marks WHERE agent = ? AND id = ? AND pinned_at IS NULL AND hidden_at IS NULL AND rename IS NULL").run(agent, id);
+  }
+
+  /** チャットを最後に見た時刻（ms）。agents はエージェントごとの基準、sessions は <agent>:<id> ごと。端末をまたいで共有する */
+  chatSeen(): { agents: Record<string, number>; sessions: Record<string, number> } {
+    const out = { agents: {} as Record<string, number>, sessions: {} as Record<string, number> };
+    for (const r of this.db.query("SELECT kind, key, seen FROM chat_seen").all() as { kind: string; key: string; seen: number }[]) {
+      (r.kind === "a" ? out.agents : out.sessions)[r.key] = r.seen;
+    }
+    return out;
+  }
+
+  /** 時刻は大きいほうだけ残す（別の端末が古い値を送っても戻らない）。基準が進んだエージェントの、それ以下のセッションの覚えは捨てる */
+  mergeChatSeen(agents: Record<string, number>, sessions: Record<string, number>) {
+    const up = this.db.query("INSERT INTO chat_seen (kind, key, seen) VALUES (?, ?, ?) ON CONFLICT(kind, key) DO UPDATE SET seen = MAX(seen, excluded.seen)");
+    const prune = this.db.query("DELETE FROM chat_seen WHERE kind = 's' AND substr(key, 1, length(?1) + 1) = ?1 || ':' AND seen <= (SELECT seen FROM chat_seen WHERE kind = 'a' AND key = ?1)");
+    this.db.transaction(() => {
+      for (const [k, v] of Object.entries(agents)) up.run("a", k, v);
+      for (const [k, v] of Object.entries(sessions)) up.run("s", k, v);
+      for (const k of Object.keys(agents)) prune.run(k);
+    })();
   }
 }
