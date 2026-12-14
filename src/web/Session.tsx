@@ -12,6 +12,7 @@ import { ALL, CHAT_PICK, sessionKey, useAllSessions, useAgents, useAgentList, us
 import { ClaudeLimitsLine, CreditsLine, ViewBody } from "./SessionBody";
 import { Composer } from "./Composer";
 import { useLongPress } from "./touch";
+import { AvatarPicker } from "./AvatarPicker";
 import { Beckon, Seeking, Skeleton, Unreachable } from "./loading";
 import { setPanelSession } from "./reply-bubbles";
 import { blobPath } from "./amoeba";
@@ -76,7 +77,8 @@ function NewWhoDot({ agents, snap, value, active, onPick, onStart, size = 26, al
 }
 
 /** 相手のアイコンを包むアメーバ。体がぷるぷる形を変え、偽足が下の入力欄へ伸びて「こっち」と招く（動きを減らす設定では止める） */
-function HeroAmoeba({ p, color, size }: { p?: AgentProfile; color: string; size: number }) {
+function HeroAmoeba({ p, color, size, onLong }: { p?: AgentProfile; color: string; size: number; onLong?: () => void }) {
+  const press = useLongPress(() => onLong?.());
   // 大きさに合わせて、体・腕の大きさと揺れも比例させる（基準は size=76 のとき R=58）
   const R = size / 2 + 20;
   const k = R / 58;
@@ -114,7 +116,7 @@ function HeroAmoeba({ p, color, size }: { p?: AgentProfile; color: string; size:
   }, [R, cx, cy, k]);
   const fill = `color-mix(in srgb, ${color} 34%, transparent)`;
   return (
-    <div className="relative flex-none" style={{ width: W, height: H }} aria-hidden="true">
+    <div className="relative flex-none" style={{ width: W, height: H }} aria-hidden={onLong ? undefined : "true"}>
       <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="absolute inset-0 overflow-visible">
         <defs>
           <filter id="gh-hero-goo" x="0" y="0" width={W} height={H} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB">
@@ -129,7 +131,7 @@ function HeroAmoeba({ p, color, size }: { p?: AgentProfile; color: string; size:
         </g>
         <circle cx={cx} cy={cy} r={R} fill="none" stroke={color} strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="2 7" strokeLinecap="round" />
       </svg>
-      <span className="absolute rounded-full" style={{ left: cx - size / 2, top: cy - size / 2, boxShadow: `0 0 0 3px ${color}, 0 10px 28px -8px color-mix(in srgb, ${color} 75%, transparent)` }}>
+      <span {...(onLong ? press : {})} className={`absolute rounded-full ${onLong ? "select-none [-webkit-touch-callout:none]" : ""}`} style={{ left: cx - size / 2, top: cy - size / 2, boxShadow: `0 0 0 3px ${color}, 0 10px 28px -8px color-mix(in srgb, ${color} 75%, transparent)` }}>
         {p ? <Avatar p={p} size={size} /> : null}
       </span>
     </div>
@@ -140,6 +142,7 @@ function HeroAmoeba({ p, color, size }: { p?: AgentProfile; color: string; size:
 function NewWithHero({ p, agent, name, compact = false, team }: { p?: AgentProfile; agent: string | null; name: string; compact?: boolean; team?: Team }) {
   const c = p?.color ?? "var(--color-line-2)";
   const m = useAgentModel(agent);
+  const [picking, setPicking] = useState(false);
   return (
     <div
       role="status"
@@ -148,7 +151,7 @@ function NewWithHero({ p, agent, name, compact = false, team }: { p?: AgentProfi
       style={{ background: `radial-gradient(ellipse 85% 70% at 50% 38%, color-mix(in srgb, ${c} 26%, transparent), color-mix(in srgb, ${c} 7%, transparent) 62%, transparent)` }}
     >
       <div className="relative isolate">
-        <HeroAmoeba p={p} color={c} size={compact ? 96 : 132} />
+        <HeroAmoeba p={p} color={c} size={compact ? 96 : 132} onLong={p ? () => setPicking(true) : undefined} />
         {team && (
           <span className="pointer-events-none absolute left-1/2 top-0 -z-10 -translate-x-1/2 opacity-90" style={{ marginTop: compact ? -22 : -32 }}>
             <TeamFlag team={team} width={compact ? 190 : 260} className="drop-shadow-[0_10px_24px_rgba(0,0,0,0.18)]" />
@@ -167,6 +170,7 @@ function NewWithHero({ p, agent, name, compact = false, team }: { p?: AgentProfi
         )}
       </div>
       <span className="font-sans text-[12px] text-mute">下から最初の一言を送ると始まる</span>
+      {p && picking && <AvatarPicker p={p} onClose={() => setPicking(false)} />}
     </div>
   );
 }
