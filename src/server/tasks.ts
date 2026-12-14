@@ -12,6 +12,7 @@ export const DOING_TTL_MS = 6 * 3_600_000;
 import type { Database } from "bun:sqlite";
 import type { AppTaskLinks, AppTaskList, DevPr, TaskSummaryItem } from "../shared/types";
 import { normalizeTags } from "./memos";
+import { normalizeAliases } from "../shared/aliases";
 import { SearchIndex } from "./search";
 import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, type MirrorInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
@@ -80,6 +81,8 @@ export class TaskStore {
     db.exec("CREATE UNIQUE INDEX IF NOT EXISTS tasks_ref ON tasks(ref) WHERE ref IS NOT NULL");
     // 親子とつながり
     if (!cols.includes("parent_id")) db.exec("ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id)");
+    // エイリアス（別名）。JSON の配列。検索で引くだけ
+    if (!cols.includes("aliases")) db.exec("ALTER TABLE tasks ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
     db.exec(`
       CREATE TABLE IF NOT EXISTS task_tags (
         task_id INTEGER NOT NULL REFERENCES tasks(id),
@@ -128,7 +131,7 @@ export class TaskStore {
 
   private index(t: Task) {
     if (t.doneReason === "unneeded") return this.search.remove("apptask", String(t.id));
-    const meta = [t.ref, t.project, t.due ? `期日 ${t.due}` : "", t.sourceKey ? `${t.source} ${t.sourceKey}` : t.source].filter(Boolean).join(" ");
+    const meta = [t.ref, t.project, t.due ? `期日 ${t.due}` : "", t.sourceKey ? `${t.source} ${t.sourceKey}` : t.source, ...(t.aliases ?? [])].filter(Boolean).join(" ");
     this.search.upsert("apptask", String(t.id), t.title, `${meta}\n${t.body}`, t.updatedAt);
   }
 
@@ -445,7 +448,7 @@ export class TaskStore {
   }
 
   /** 画面で足したタスク（元は app、key は無し）。既定は「オーナーがやる」 */
-  create(input: { title: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; parentId?: number | null; tags?: string[] }, author: string, now = Date.now()): Task {
+  create(input: { title: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; parentId?: number | null; tags?: string[]; aliases?: string[] }, author: string, now = Date.now()): Task {
     const title = clean(input.title ?? "").slice(0, 200);
     if (!title) throw new TaskError("題が要る", 400);
     const due = input.due ? clean(input.due) : null;
@@ -461,6 +464,7 @@ export class TaskStore {
       const id = Number(r.lastInsertRowid);
       this.event(id, "create", author, "画面で追加", now);
       if (input.tags?.length) this.setTags(id, normalizeTags(input.tags));
+      if (input.aliases?.length) this.db.query("UPDATE tasks SET aliases = ? WHERE id = ?").run(JSON.stringify(normalizeAliases(input.aliases)), id);
       if (input.parentId) {
         const parent = this.must(input.parentId);
         this.db.query("UPDATE tasks SET parent_id = ? WHERE id = ?").run(parent.id, id);
@@ -477,7 +481,7 @@ export class TaskStore {
    */
   update(
     id: number,
-    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; doneReason?: TaskDoneReason | null; tags?: string[]; note?: string; baseUpdatedAt?: number },
+    patch: { title?: string; body?: string; project?: string | null; due?: string | null; status?: TaskStatus; doneReason?: TaskDoneReason | null; tags?: string[]; aliases?: string[]; note?: string; baseUpdatedAt?: number },
     author: string,
     now = Date.now(),
   ): Task {
@@ -500,6 +504,8 @@ export class TaskStore {
       if (due !== cur.due) changed.push(`期日 → ${due ?? "なし"}`);
       const tags = patch.tags !== undefined ? normalizeTags(patch.tags) : cur.tags;
       if (tags.join("\n") !== cur.tags.join("\n")) changed.push(`タグ → ${tags.length ? tags.map((t) => `#${t}`).join(" ") : "未仕訳"}`);
+      const aliases = patch.aliases !== undefined ? normalizeAliases(patch.aliases) : (cur.aliases ?? []);
+      if (aliases.join("\n") !== (cur.aliases ?? []).join("\n")) changed.push(`エイリアス → ${aliases.length ? aliases.join("、") : "なし"}`);
       const statusChanged = status !== cur.status || doneReason !== cur.doneReason;
       if (!changed.length && !statusChanged && !patch.note?.trim()) return cur;
       const at = Math.max(now, cur.updatedAt + 1);
@@ -510,6 +516,7 @@ export class TaskStore {
         )
         .run(title, body, this.projectId(project, at), due, status, doneReason, at, statusChanged ? 1 : 0, at, status, at, id);
       if (patch.tags !== undefined) this.setTags(id, tags);
+      if (patch.aliases !== undefined) this.db.query("UPDATE tasks SET aliases = ? WHERE id = ?").run(JSON.stringify(aliases), id);
       if (changed.length) this.event(id, "update", author, changed.join("・"), at);
       if (statusChanged || patch.note?.trim()) this.event(id, "decide", author, [statusChanged ? statusLabel(status, doneReason) : "", patch.note?.trim() ?? ""].filter(Boolean).join(": "), at);
       return this.fresh(id);
@@ -816,8 +823,8 @@ export class TaskStore {
     }
     for (const w of clean(opts.q ?? "").split(" ").filter(Boolean).slice(0, 8)) {
       const like = `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-      where.push("(t.title LIKE ? ESCAPE '\\' OR t.body LIKE ? ESCAPE '\\' OR t.source_key LIKE ? ESCAPE '\\')");
-      args.push(like, like, like);
+      where.push("(t.title LIKE ? ESCAPE '\\' OR t.body LIKE ? ESCAPE '\\' OR t.source_key LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM json_each(t.aliases) a WHERE a.value LIKE ? ESCAPE '\\'))");
+      args.push(like, like, like, like);
     }
     return { where, args };
   }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Snapshot } from "../shared/types";
 import { capsOfAgent } from "../shared/types";
 import { submit, useOutgoing } from "./outbox";
-import { PinMark, SessionRow } from "./sessionmenu";
+import { PinMark, SessionRow, UnreadMark } from "./sessionmenu";
 import { Avatar, Icon, ago, profileOf, swipeBlocked } from "./ui";
 import { Sheet, SheetCard } from "./sheet";
 import type { AgentProfile, SessionInfo } from "../shared/types";
@@ -279,7 +279,9 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
   const who = snap && target ? profileOf(snap.agents, target) : undefined;
   const { view } = useView(target, latest?.id ?? null, 3000);
   const outgoing = useOutgoing(target ?? "", latest?.id ?? null);
-  const unread = useChatUnread(all, target);
+  // 開いているセッションだけ既読にする（エージェントを選んだだけでは、どのセッションが未読か分かるように残す）
+  const unread = useChatUnread(all, target ? { agent: target, session: latest && latest.agent === target ? latest.id : null } : null);
+  const unreadInList = !!sessions?.some((s) => unread.session(s));
   // 小窓で開いているセッションは「見ている」ので、その返事を上のバブルで知らせない（この画面を離れたら戻す）
   const watchedAgent = latest?.agent ?? null;
   const watchedId = latest?.id ?? null;
@@ -316,7 +318,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                   >
                     <TeamFlag team={t} width={16} />
                     <span className="min-w-0 flex-1 truncate">{t.name}</span>
-                    {un && <span className="size-2 flex-none rounded-full bg-orange" aria-label="未読あり" />}
+                    {un && <span className="size-2 flex-none rounded-full bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読あり" />}
                     <span className="flex-none text-[11.5px] text-mute">{n ? `${n}人` : "メンバーなし"}</span>
                     {on && <span className="flex-none text-[13px]" aria-label="表示中">✓</span>}
                   </button>
@@ -340,7 +342,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
         >
           <span className="relative flex size-[22px] flex-none items-center justify-center rounded-full border border-current">
             <Icon name="team" size={14} />
-            {!isAll && unread.size > 0 && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel bg-orange" aria-label="未読あり" />}
+            {!isAll && unread.size > 0 && <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読あり" />}
           </span>
           全員
         </button>
@@ -360,7 +362,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
               <span className="relative flex-none">
                 <Avatar p={profileOf(snap.agents, a.id)} size={22} />
                 {unread.has(a.id) && agent !== a.id && (
-                  <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel bg-orange" aria-label="未読あり" />
+                  <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読あり" />
                 )}
               </span>
             )}
@@ -384,7 +386,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
           >
             <span className="relative">
               <TeamFlag team={other} width={12} />
-              {otherUnread && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel bg-orange" aria-label="未読あり" />}
+              {otherUnread && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読あり" />}
             </span>
             {other.name}
           </button>
@@ -416,7 +418,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                   aria-current={sessionKey(s) === (latest && sessionKey(latest)) ? "true" : undefined}
                   className={`mb-0.5 flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left ${sessionKey(s) === (latest && sessionKey(latest)) ? "bg-chip text-ink" : "text-ink-2 hover:bg-chip"}`}
                 >
-                  <span className="line-clamp-2 text-[12px] leading-snug">{s.pinnedAt && <PinMark />}{s.title}</span>
+                  <span className="line-clamp-2 text-[12px] leading-snug">{unread.session(s) && <UnreadMark />}{s.pinnedAt && <PinMark />}{s.title}</span>
                   <span className="flex items-center gap-1.5 text-[10.5px] text-mute">
                     {isAll && <Who p={snap ? profileOf(snap.agents, s.agent) : undefined} />}
                     <span className={`size-1.5 rounded-full ${s.waiting ? "gh-blink bg-orange" : s.working ? "bg-lime" : s.alive ? "bg-mute" : "bg-line-2"}`} />
@@ -454,9 +456,10 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                 aria-expanded={picking}
                 title="過去のセッション"
                 disabled={!sessions}
-                className={`flex size-6 flex-none items-center justify-center rounded-md border disabled:opacity-30 md:hidden ${picking ? "border-ink text-ink" : "border-line-2 text-mute hover:text-ink"}`}
+                className={`relative flex size-6 flex-none items-center justify-center rounded-md border disabled:opacity-30 md:hidden ${picking ? "border-ink text-ink" : "border-line-2 text-mute hover:text-ink"}`}
               >
                 <svg width={13} height={13} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+                {unreadInList && !picking && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読のセッションあり" />}
               </button>
             </div>
           )}
@@ -476,6 +479,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                 >
                   {isAll && snap && <Avatar p={profileOf(snap.agents, s.agent)} size={18} />}
                   {s.waiting ? <span className="gh-blink size-1.5 flex-none rounded-full bg-orange" aria-label="承認待ち" /> : s.working && <span className="size-1.5 flex-none rounded-full bg-lime" aria-label="作業中" />}
+                  {unread.session(s) && <UnreadMark />}
                   {s.pinnedAt && <PinMark />}
                   <span className="min-w-0 flex-1 truncate">{s.title}</span>
                   <span className="flex-none text-[10.5px] text-mute">{ago(s.last)}</span>
@@ -588,7 +592,7 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
   const older = useOlder(agent, current, view);
   const credits = useCredits(caps.credits, agent);
   const claudeLimits = useClaudeLimits(agent);
-  const unread = useChatUnread(agents, agent);
+  const unread = useChatUnread(agents, { agent, session: current });
   const who = snap ? profileOf(snap.agents, agent) : undefined;
   /** サイドバーはチームごとに切り替える。最初は開いているエージェントのチーム */
   const teams = snap?.teams ?? DEFAULT_TEAMS;
@@ -678,7 +682,7 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
                 >
                   <span className="relative flex flex-none">
                     <TeamFlag team={t} width={11} />
-                    {un && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel-2 bg-orange" aria-label="未読あり" />}
+                    {un && <span className="absolute -right-1 -top-1 size-2 rounded-full border border-panel-2 bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読あり" />}
                   </span>
                   {t.name}
                 </button>
@@ -700,7 +704,7 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
                 <span className="relative flex-none">
                   <Avatar p={p} size={24} />
                   {unread.has(a.id) && a.id !== agent && (
-                    <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel-2 bg-orange" aria-label="未読あり" />
+                    <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-panel-2 bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読あり" />
                   )}
                 </span>
               )}
@@ -726,7 +730,7 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
             aria-current={s.id === current ? "true" : undefined}
             className={`mb-1 flex w-full flex-col gap-1 rounded-lg px-3 py-2.5 text-left ${s.id === current ? "bg-chip text-ink" : "text-ink-2 hover:bg-chip"}`}
           >
-            <span className="line-clamp-2 text-[13px] leading-snug">{s.pinnedAt && <PinMark />}{s.title}</span>
+            <span className="line-clamp-2 text-[13px] leading-snug">{unread.session(s) && <UnreadMark />}{s.pinnedAt && <PinMark />}{s.title}</span>
             <span className="flex items-center gap-1.5 text-[11px] text-mute">
               <span className={`size-1.5 rounded-full ${s.waiting ? "gh-blink bg-orange" : s.working ? "bg-lime" : s.alive ? "bg-mute" : "bg-line-2"}`} />
               {s.waiting ? "承認待ち" : s.working ? "作業中" : s.alive ? "待機" : "停止"} · {ago(s.last)}
@@ -789,8 +793,9 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
               止める
             </button>
           )}
-          <button onClick={() => setOpen(true)} aria-label="セッションの一覧" className="flex size-11 flex-none items-center justify-center md:hidden">
+          <button onClick={() => setOpen(true)} aria-label="セッションの一覧" className="relative flex size-11 flex-none items-center justify-center md:hidden">
             <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+            {unread.size > 0 && <span className="absolute right-2 top-2.5 size-2 rounded-full border border-panel bg-approve shadow-[0_0_0_1px_rgb(0_0_0/0.3)]" aria-label="未読のセッションあり" />}
           </button>
         </div>
         )}

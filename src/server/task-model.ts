@@ -1,5 +1,6 @@
 // タスクの型・状態・同じ元を見分ける処理・DB の行の読み方
 import type { AppTask, AppTaskDoneReason, AppTaskEvent, AppTaskStatus, InboxKind } from "../shared/types";
+import { parseAliases } from "../shared/aliases";
 
 export type TaskStatus = AppTaskStatus;
 
@@ -141,6 +142,8 @@ export const OPEN_CHILDREN = "(SELECT COUNT(*) FROM tasks c WHERE c.parent_id = 
 export interface Row {
   open_children?: number;
   tags_concat?: string | null;
+  /** エイリアス（JSON の配列） */
+  aliases?: string | null;
   id: number;
   ref: string | null;
   parent_id: number | null;
@@ -170,6 +173,7 @@ export const toTask = (r: Row): Task => ({
   ref: r.ref ?? null,
   parentId: r.parent_id ?? null,
   tags: r.tags_concat ? r.tags_concat.split("\u001f") : [],
+  aliases: parseAliases(r.aliases),
   ...(r.open_children ? { openChildren: r.open_children } : {}),
   title: r.title,
   body: r.body,

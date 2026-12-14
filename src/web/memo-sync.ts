@@ -2,6 +2,7 @@
 // 同じメモを両方で変えていたら、片方を消さずに「衝突したコピー」として両方残す。
 import type { Memo, MemoList, MemoSummary } from "../shared/types";
 import { memoIdOf } from "../shared/memo-ref";
+import { aliasText } from "../shared/aliases";
 import { count, matchesFilter, summaryOf } from "./memo-idb";
 
 export interface MemoFields {
@@ -9,6 +10,8 @@ export interface MemoFields {
   body: string;
   project: string | null;
   tags: string[];
+  /** エイリアス（前の版の端末に残った変更には無い） */
+  aliases?: string[];
   headerImage?: string | null;
   /** 作るときだけ使う（親を変えるのは /parent で） */
   parentId?: number | null;
@@ -59,7 +62,7 @@ export interface SyncStatus {
 
 export const CONFLICT_SUFFIX = "（衝突したコピー）";
 
-const fieldsOf = (m: Memo): MemoFields => ({ title: m.title, body: m.body, project: m.project, tags: m.tags, headerImage: m.headerImage ?? null, parentId: m.parentId ?? null });
+const fieldsOf = (m: Memo): MemoFields => ({ title: m.title, body: m.body, project: m.project, tags: m.tags, ...(m.aliases ? { aliases: m.aliases } : {}), headerImage: m.headerImage ?? null, parentId: m.parentId ?? null });
 const statusOf = (e: unknown) => (e as { status?: number }).status;
 
 export class MemoSync {
@@ -123,6 +126,8 @@ export class MemoSync {
     const memo: Memo = {
       id: id ?? -(at * 1000 + this.localSeq++ % 1000),
       ...f,
+      // エイリアスを渡さない保存（前の画面など）では、今のエイリアスを残す
+      aliases: f.aliases ?? cur?.aliases ?? [],
       parentId: f.parentId ?? cur?.parentId ?? null,
       author: cur?.author ?? "app",
       createdAt: cur?.createdAt ?? at,
@@ -273,7 +278,7 @@ export function localList(all: Memo[], o: LocalListOptions = {}, limit = Infinit
   const exact = word ? memoIdOf(word) : null;
   const memos = all
     .filter((m) => matchesFilter({ ...m, archived: !!m.archivedAt }, o))
-    .filter((m) => !word || m.id === exact || `${m.title}\n${m.body}`.toLowerCase().includes(word))
+    .filter((m) => !word || m.id === exact || `${m.title}\n${m.body}\n${aliasText(m.aliases)}`.toLowerCase().includes(word))
     .sort((a, b) => Number(b.id === exact) - Number(a.id === exact) || Number(!!b.pinnedAt) - Number(!!a.pinnedAt) || b.updatedAt - a.updatedAt)
     .slice(0, limit)
     .map(summaryOf);

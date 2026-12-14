@@ -1,6 +1,7 @@
 // タスクのオフライン。未完了のタスクだけを端末に写し、オフラインで作る・変えると、つながったときに送る。
 // 完了は端末に置かない。変更の衝突は、題などの項目はこちらを優先し、本文は両方残す。
 import type { AppTask, AppTaskDoneReason, AppTaskLinks, AppTaskList, AppTaskStatus } from "../shared/types";
+import { aliasText } from "../shared/aliases";
 
 export const OPEN_STATUSES: AppTaskStatus[] = ["inbox", "todo", "doing"];
 const ALL_STATUSES: AppTaskStatus[] = ["inbox", "todo", "doing", "done"];
@@ -14,6 +15,7 @@ export interface TaskFields {
   status?: AppTaskStatus;
   doneReason?: AppTaskDoneReason | null;
   tags?: string[];
+  aliases?: string[];
 }
 
 export interface TaskNew extends TaskFields {
@@ -147,6 +149,7 @@ export class TaskSync {
       ref: null,
       parentId: input.parentId ?? null,
       tags: input.tags ?? [],
+      aliases: input.aliases ?? [],
       title: input.title,
       body: input.body ?? "",
       kind: "todo",
@@ -193,7 +196,7 @@ export class TaskSync {
     const filtered = all
       .filter((t) => (o.project === "" ? !t.project : o.project ? t.project === o.project : true))
       .filter((t) => !o.tag || t.tags.includes(o.tag))
-      .filter((t) => !word || `${t.title}\n${t.body}\n${t.ref ?? ""}`.toLowerCase().includes(word));
+      .filter((t) => !word || `${t.title}\n${t.body}\n${t.ref ?? ""}\n${aliasText(t.aliases)}`.toLowerCase().includes(word));
     const counts = Object.fromEntries(ALL_STATUSES.map((s) => [s, filtered.filter((t) => t.status === s).length])) as Record<AppTaskStatus, number>;
     const openCount = (id: number) => all.filter((t) => t.parentId === id && isOpenTask(t)).length;
     const tasks = filtered
@@ -282,6 +285,7 @@ export class TaskSync {
           due: local.due,
           status: local.status,
           tags: local.tags,
+          aliases: local.aliases ?? [],
           parentId: local.parentId !== null && local.parentId > 0 ? local.parentId : null,
         });
         return await this.settle(p, created);
@@ -321,7 +325,7 @@ export class TaskSync {
       await this.db.deleteTask(p.id);
       return;
     }
-    const created = await this.api.create({ title: local.title, body: local.body, project: local.project, due: local.due, status: local.status, tags: local.tags });
+    const created = await this.api.create({ title: local.title, body: local.body, project: local.project, due: local.due, status: local.status, tags: local.tags, aliases: local.aliases ?? [] });
     await this.settle(p, created);
   }
 

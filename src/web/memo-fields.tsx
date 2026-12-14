@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { memoExtensions, type MdKind } from "./live-preview";
 import { Glyph } from "./sheet";
 import { tagRows } from "./tag-tree";
+import { normalizeAliases, splitAliasInput } from "../shared/aliases";
 import { useLongPress } from "./touch";
 
 export { json, FolderIcon, TagIcon } from "./memo-light";
@@ -198,6 +199,57 @@ export function TagField({ tags, onChange, suggestions }: { tags: string[]; onCh
             ),
           )}
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * エイリアス（別名）の入力。タグと同じく Enter・改行で1つずつ区切って丸に並べる。
+ * タグと違い、空白は名前の一部として残し、候補は出さない（検索で引くための呼び名なので）
+ */
+export function AliasField({ aliases, onChange, readOnly }: { aliases: string[]; onChange: (a: string[]) => void; readOnly?: boolean }) {
+  const [text, setText] = useState("");
+  const add = (raw: string) => {
+    const next = normalizeAliases([...aliases, ...splitAliasInput(raw)]);
+    if (next.join("\n") !== aliases.join("\n")) onChange(next);
+    setText("");
+  };
+  return (
+    <div className="flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1">
+      {aliases.map((a) => (
+        <span key={a} className="flex max-w-full items-center rounded-pill bg-chip py-0.5 pl-2 pr-0.5 text-[12.5px] text-ink">
+          <span className="min-w-0 truncate">{a}</span>
+          {!readOnly && (
+            <button onClick={() => onChange(aliases.filter((x) => x !== a))} aria-label={`エイリアス ${a} を外す`} className="flex size-5 flex-none items-center justify-center rounded-full opacity-60 hover:opacity-100">
+              ×
+            </button>
+          )}
+        </span>
+      ))}
+      {!readOnly && (
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={(e) => {
+            // 改行を含む貼り付けは、行ごとに1つずつ
+            const t = e.clipboardData.getData("text");
+            if (!/\r?\n/.test(t)) return;
+            e.preventDefault();
+            add(`${text}${t}`);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              add(text);
+            } else if (e.key === "Backspace" && !text && aliases.length) onChange(aliases.slice(0, -1));
+          }}
+          onBlur={() => text.trim() && add(text)}
+          placeholder={aliases.length ? "" : "別の呼び名（Enter で区切る）"}
+          aria-label="エイリアス"
+          autoComplete="off"
+          className="min-w-20 flex-1 bg-transparent py-1 text-[13.5px] text-ink outline-none placeholder:text-mute"
+        />
       )}
     </div>
   );

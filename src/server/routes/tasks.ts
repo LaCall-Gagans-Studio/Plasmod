@@ -98,6 +98,7 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
           status: statusOf(b.status),
           parentId: typeof b.parentId === "number" ? b.parentId : null,
           tags: Array.isArray(b.tags) ? (b.tags as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
+          aliases: Array.isArray(b.aliases) ? (b.aliases as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
         },
         "app",
       );
@@ -122,6 +123,7 @@ export function tasksRoutes({ app, cfg, hub, memos, tasks, taskSync }: RouteCont
           status: statusOf(b.status),
           doneReason: doneReasonOf(b),
           tags: Array.isArray(b.tags) ? (b.tags as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
+          aliases: Array.isArray(b.aliases) ? (b.aliases as unknown[]).filter((x): x is string => typeof x === "string") : undefined,
           note: str("note"),
           baseUpdatedAt: typeof b.baseUpdatedAt === "number" ? b.baseUpdatedAt : undefined,
         },

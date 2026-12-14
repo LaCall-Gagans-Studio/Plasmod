@@ -6,6 +6,7 @@ import { SearchIndex } from "./search";
 import { memoIdOf } from "../shared/memo-ref";
 import { TAG_SEP } from "../shared/tag-path";
 import { isEnvelope, parseKeyring } from "../shared/memo-crypto";
+import { normalizeAliases, parseAliases } from "../shared/aliases";
 
 // secretBody: 暗号文の上限（本文 10 万字を UTF-8 の 3 バイト/字で暗号化し base64 にした分）。暗号文は切り詰めると壊れるので、超えたら断る
 export const MEMO_LIMITS = { title: 200, body: 100_000, secretBody: 450_000, project: 60, tag: 80, tags: 20, image: 2000 } as const;
@@ -39,6 +40,8 @@ export interface MemoInput {
   body?: string;
   project?: string | null;
   tags?: string[];
+  /** エイリアス（別名）。検索で引く */
+  aliases?: string[];
   /** ヘッダー画像のリンク。null・空で外す */
   headerImage?: string | null;
   /** 作るときの親。変えるのは setParent */
@@ -60,6 +63,7 @@ interface MemoRow {
   pinned_at: number | null;
   header_image: string | null;
   secret: number;
+  aliases: string | null;
 }
 
 /** 空白をまとめ、前後を落とす */
@@ -157,6 +161,8 @@ export class MemoStore {
     if (!cols.includes("header_image")) db.exec("ALTER TABLE memos ADD COLUMN header_image TEXT");
     // 秘密（E2EE）。body は暗号文。消した本文が空きページに残らないよう、消す・上書きするときは中身を潰す
     if (!cols.includes("secret")) db.exec("ALTER TABLE memos ADD COLUMN secret INTEGER NOT NULL DEFAULT 0");
+    // エイリアス（別名）。JSON の配列。検索で引くだけなので、タグのような別表にしない
+    if (!cols.includes("aliases")) db.exec("ALTER TABLE memos ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
     db.exec("PRAGMA secure_delete = ON");
     // 鍵束（暗号化された MK の包み）。1 件だけ。サーバーは中身を読めない
     db.exec(`
@@ -178,7 +184,7 @@ export class MemoStore {
 
   private index(m: Memo) {
     if (m.archivedAt) return this.search.remove("memo", String(m.id));
-    const meta = [m.project, ...m.tags.map((t) => `#${t}`)].filter(Boolean).join(" ");
+    const meta = [m.project, ...m.tags.map((t) => `#${t}`), ...(m.aliases ?? [])].filter(Boolean).join(" ");
     // 秘密のメモは本文（暗号文）を索引に入れない。題・プロジェクト・タグだけ
     const body = m.secret ? "" : m.body;
     this.search.upsert("memo", String(m.id), m.title, meta ? `${meta}\n${body}` : body, m.updatedAt);
@@ -228,6 +234,7 @@ export class MemoStore {
       body: r.body,
       project: r.project,
       tags: this.tagsOf(r.id),
+      aliases: parseAliases(r.aliases),
       parentId: r.parent_id,
       author: r.author,
       createdAt: r.created_at,
@@ -259,8 +266,8 @@ export class MemoStore {
     if (!clean(input.title ?? "") && !body.trim()) throw new MemoError("題か本文が要る", 400);
     return this.db.transaction(() => {
       const r = this.db
-        .query("INSERT INTO memos (title, body, project_id, author, created_at, updated_at, header_image) VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .run(memoTitle(input.title ?? "", body), body, this.projectId(input.project, now), author, now, now, normalizeImageUrl(input.headerImage));
+        .query("INSERT INTO memos (title, body, project_id, author, created_at, updated_at, header_image, aliases) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(memoTitle(input.title ?? "", body), body, this.projectId(input.project, now), author, now, now, normalizeImageUrl(input.headerImage), JSON.stringify(normalizeAliases(input.aliases)));
       const id = Number(r.lastInsertRowid);
       this.setTags(id, normalizeTags(input.tags));
       // 親が消えていても書いた分は失わない（オフラインで作ったメモが同期で止まらないように）
@@ -308,11 +315,12 @@ export class MemoStore {
       const projectId = input.project !== undefined ? this.projectId(input.project, now) : this.projectId(cur.project, now);
       const tags = input.tags !== undefined ? normalizeTags(input.tags) : cur.tags;
       const headerImage = input.headerImage !== undefined ? normalizeImageUrl(input.headerImage) : cur.headerImage ?? null;
-      const same = !toSecret && !toPlain && headerImage === (cur.headerImage ?? null) && title === cur.title && body === cur.body && (input.project === undefined || clean(input.project ?? "") === (cur.project ?? "")) && tags.join("\n") === cur.tags.join("\n");
+      const aliases = input.aliases !== undefined ? normalizeAliases(input.aliases) : (cur.aliases ?? []);
+      const same = !toSecret && !toPlain && headerImage === (cur.headerImage ?? null) && aliases.join("\n") === (cur.aliases ?? []).join("\n") && title === cur.title && body === cur.body && (input.project === undefined || clean(input.project ?? "") === (cur.project ?? "")) && tags.join("\n") === cur.tags.join("\n");
       if (same) return cur;
       // 同じ時刻に2回保存しても baseUpdatedAt が区別できるように進める
       const at = Math.max(now, cur.updatedAt + 1);
-      this.db.query("UPDATE memos SET title = ?, body = ?, project_id = ?, header_image = ?, secret = ?, updated_at = ? WHERE id = ?").run(title, body, projectId, headerImage, secret ? 1 : 0, at, id);
+      this.db.query("UPDATE memos SET title = ?, body = ?, project_id = ?, header_image = ?, secret = ?, aliases = ?, updated_at = ? WHERE id = ?").run(title, body, projectId, headerImage, secret ? 1 : 0, JSON.stringify(aliases), at, id);
       this.setTags(id, tags);
       // 秘密にした: 前の版の平文を、履歴・索引から消す（履歴の本文は空にする）
       if (toSecret) this.scrubHistory(id);
@@ -497,19 +505,19 @@ export class MemoStore {
       if (byNumber !== null) exact = byNumber;
       const like = `%${w.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
       where.push(
-        `(m.title LIKE ? ESCAPE '\\' OR (m.secret = 0 AND m.body LIKE ? ESCAPE '\\') OR p.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM memo_tags t WHERE t.memo_id = m.id AND t.tag LIKE ? ESCAPE '\\')${byNumber !== null ? " OR m.id = ?" : ""})`,
+        `(m.title LIKE ? ESCAPE '\\' OR (m.secret = 0 AND m.body LIKE ? ESCAPE '\\') OR p.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM memo_tags t WHERE t.memo_id = m.id AND t.tag LIKE ? ESCAPE '\\') OR EXISTS (SELECT 1 FROM json_each(m.aliases) a WHERE a.value LIKE ? ESCAPE '\\')${byNumber !== null ? " OR m.id = ?" : ""})`,
       );
-      args.push(like, like, like, like);
+      args.push(like, like, like, like, like);
       if (byNumber !== null) args.push(byNumber);
     }
     const limit = Math.min(Math.max(opts.limit ?? 200, 1), 500);
     const rows = this.db
       .query(
-        `SELECT m.id, m.title, m.body, p.name AS project, m.parent_id, m.updated_at, m.archived_at, m.pinned_at, m.header_image, m.secret FROM memos m
+        `SELECT m.id, m.title, m.body, p.name AS project, m.parent_id, m.updated_at, m.archived_at, m.pinned_at, m.header_image, m.secret, m.aliases FROM memos m
          LEFT JOIN memo_projects p ON p.id = m.project_id
          WHERE ${where.join(" AND ")} ORDER BY m.id = ${exact} DESC, m.pinned_at IS NOT NULL DESC, m.updated_at DESC LIMIT ${limit}`,
       )
-      .all(...args) as { id: number; title: string; body: string; project: string | null; parent_id: number | null; updated_at: number; archived_at: number | null; pinned_at: number | null; header_image: string | null; secret: number }[];
+      .all(...args) as { id: number; title: string; body: string; project: string | null; parent_id: number | null; updated_at: number; archived_at: number | null; pinned_at: number | null; header_image: string | null; secret: number; aliases: string | null }[];
     const tagRows = rows.length
       ? (this.db.query(`SELECT memo_id, tag FROM memo_tags WHERE memo_id IN (${rows.map(() => "?").join(",")}) ORDER BY rowid`).all(...rows.map((r) => r.id)) as {
           memo_id: number;
@@ -522,6 +530,7 @@ export class MemoStore {
       excerpt: r.secret ? "" : excerptOf(r.body),
       project: r.project,
       tags: tagRows.filter((t) => t.memo_id === r.id).map((t) => t.tag),
+      aliases: parseAliases(r.aliases),
       parentId: r.parent_id,
       updatedAt: r.updated_at,
       archived: r.archived_at !== null,
