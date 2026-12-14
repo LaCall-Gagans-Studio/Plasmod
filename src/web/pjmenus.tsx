@@ -186,10 +186,10 @@ export function MemoMenu() {
 }
 
 /** メモへのリンク。長押しでメニューが出る */
-export function MemoLink({ m, onChanged, className = "", children }: { m: MemoOpen["m"]; onChanged?: () => void; className?: string; children: ReactNode }) {
+export function MemoLink({ m, onChanged, className = "", current, children }: { m: MemoOpen["m"]; onChanged?: () => void; className?: string; current?: boolean; children: ReactNode }) {
   const press = useLongPress(() => openMemoMenu({ m, onChanged }));
   return (
-    <a href={`#/memo/${m.id}`} {...press} className={`select-none [-webkit-touch-callout:none] ${m.headerImage ? "relative isolate overflow-hidden" : ""} ${className}`}>
+    <a href={`#/memo/${m.id}`} {...press} aria-current={current ? "page" : undefined} className={`select-none [-webkit-touch-callout:none] ${m.headerImage ? "relative isolate overflow-hidden" : ""} ${className}`}>
       {m.headerImage && (
         // 左下から右上へ溶けるように見せる背景。文字の邪魔にならないよう薄く
         <span

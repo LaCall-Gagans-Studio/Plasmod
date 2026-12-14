@@ -13,6 +13,7 @@ import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { E2eeIcon, LockIcon, SecretBadges } from "./memo-badge";
 import { AliasField, TagField, ProjectField, BodyEditor, MdInsertButton } from "./memo-fields";
 import { hashQuery, listHref } from "./Memos";
+import { MemoLink } from "./pjmenus";
 import { Skeleton } from "./loading";
 import { memoList, memoSync } from "./memo-db";
 import { CopyRef, toast } from "./touch";
@@ -28,6 +29,7 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
   const [scope, setScope] = useState<"project" | "all">("project");
   const [q, setQ] = useState("");
   const [list, setList] = useState<MemoSummary[] | null>(null);
+  const [tick, setTick] = useState(0);
   const useProject = scope === "project" && !!project;
   useEffect(() => {
     const p = new URLSearchParams();
@@ -40,7 +42,7 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
         .catch(() => setList([]));
     }, q ? 200 : 0);
     return () => clearTimeout(t);
-  }, [useProject, project, q, current]);
+  }, [useProject, project, q, current, tick]);
   return (
     <aside className="hidden w-[300px] flex-none flex-col border-r border-line bg-panel-2 lg:flex 2xl:w-[340px]" aria-label="メモの一覧">
       <div className="flex items-center gap-2 px-3 pb-2 pt-[max(env(safe-area-inset-top),14px)]">
@@ -65,9 +67,10 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
         {list?.length === 0 && <li className="px-2 py-2 text-[12.5px] text-mute">ありません</li>}
         {list?.map((m) => (
           <li key={m.id}>
-            <a
-              href={`#/memo/${m.id}`}
-              aria-current={m.id === current ? "page" : undefined}
+            <MemoLink
+              m={m}
+              current={m.id === current}
+              onChanged={() => setTick((n) => n + 1)}
               className={`flex flex-col rounded-md px-2.5 py-2 no-underline ${m.id === current ? "bg-chip text-ink" : "text-ink-2 hover:bg-chip/60"}`}
             >
               <span className="truncate text-[13px] font-semibold">{m.secret && <><SecretBadges size={12} /> </>}{m.title}</span>
@@ -76,7 +79,7 @@ function MemoSidePane({ current, project }: { current: number | null; project: s
                 {memoRef(m.id) && <CopyRef text={memoRef(m.id)!} className="flex-none font-mono text-[10.5px]" />}
                 <span className="flex-none tabular-nums">{ago(m.updatedAt)}</span>
               </span>
-            </a>
+            </MemoLink>
           </li>
         ))}
       </ul>
