@@ -8,6 +8,8 @@ export interface ProfileOverride {
   name?: string;
   color?: string;
   avatar?: string | null;
+  /** 着せ替え: 持っている顔の画像（古い順）。avatar はこの中の1枚か、null（頭文字の丸） */
+  avatars?: string[];
   hidden?: boolean;
   /** 検索に出さない（このエージェントの会話を全文検索の索引に入れず、結果にも出さない） */
   noSearch?: boolean;
@@ -17,7 +19,29 @@ export interface ProfileOverride {
   role?: string;
 }
 
-export type ManagedProfile = AgentProfile & { hidden?: boolean; noSearch?: boolean; /** 名前を Hermes に写した結果（Hermes のエージェントだけ） */ nameSync?: NameSync; /** 役割を Hermes のプロファイルの説明に写した結果 */ roleSync?: NameSync };
+/** 着せ替えで持てる顔の画像の枚数。超えたら、今の顔以外の古いものから外す */
+export const WARDROBE_MAX = 12;
+
+/** 持っている顔の一覧。着せ替えより前に保存した顔（avatar だけ）も1枚として数える */
+export function wardrobeOf(o: Pick<ProfileOverride, "avatar" | "avatars"> | undefined): string[] {
+  const list = (o?.avatars ?? []).filter((x) => typeof x === "string" && x);
+  if (o?.avatar && !list.includes(o.avatar)) list.unshift(o.avatar);
+  return [...new Set(list)];
+}
+
+/** 顔を1枚足して、それに着替える */
+export function wardrobeAdd(o: Pick<ProfileOverride, "avatar" | "avatars"> | undefined, url: string): { avatar: string; avatars: string[] } {
+  const list = [...wardrobeOf(o).filter((x) => x !== url), url];
+  while (list.length > WARDROBE_MAX) list.splice(list.findIndex((x) => x !== url), 1);
+  return { avatar: url, avatars: list };
+}
+
+/** 顔を1枚外す。今の顔を外したら頭文字の丸に戻す */
+export function wardrobeRemove(o: Pick<ProfileOverride, "avatar" | "avatars"> | undefined, url: string): { avatar: string | null; avatars: string[] } {
+  return { avatar: o?.avatar && o.avatar !== url ? o.avatar : null, avatars: wardrobeOf(o).filter((x) => x !== url) };
+}
+
+export type ManagedProfile = AgentProfile & { /** 着せ替えで持っている顔（設定画面だけで使う） */ avatars?: string[]; hidden?: boolean; noSearch?: boolean; /** 名前を Hermes に写した結果（Hermes のエージェントだけ） */ nameSync?: NameSync; /** 役割を Hermes のプロファイルの説明に写した結果 */ roleSync?: NameSync };
 
 const COLORS = ["#8FB8FF", "#E8A27C", "#7FD8C6", "#F2C98A", "#C7A6F2", "#F29CB7", "#9BD57F"];
 
@@ -51,6 +75,9 @@ export function mergeProfiles(base: AgentProfile[], discovered: string[], overri
       const name = o.name?.trim() || p.name;
       const merged: ManagedProfile = { ...p, name, initial: o.name?.trim() ? ([...name][0] ?? "?") : p.initial, color: o.color ?? p.color, hidden: !!o.hidden, noSearch: !!o.noSearch };
       if (o.avatar !== undefined) merged.avatar = o.avatar ?? undefined;
+      // 設定ファイルで決めた顔（上書きが無いとき）も、持っている1枚に数える
+      const worn = wardrobeOf({ avatar: merged.avatar, avatars: o.avatars });
+      if (worn.length) merged.avatars = worn;
       if (o.team !== undefined) merged.team = o.team;
       if (o.role !== undefined) merged.role = o.role || undefined;
       return merged;
@@ -114,7 +141,8 @@ export class ProfileRegistry {
   }
 
   apply() {
-    this.target.splice(0, this.target.length, ...this.all().filter((p) => !p.hidden));
+    // 着せ替えの一覧は設定画面だけで使うので、画面・通知に配る一覧には載せない
+    this.target.splice(0, this.target.length, ...this.all().filter((p) => !p.hidden).map(({ avatars: _, ...p }) => p));
   }
 
   private refresher: (() => Promise<void>) | null = null;
@@ -141,6 +169,12 @@ export class ProfileRegistry {
   setDiscovered(ids: string[]) {
     this.discovered = ids;
     this.apply();
+  }
+
+  /** 着せ替えの今の状態（今の顔と、持っている顔）。設定ファイルで決めた顔も含む */
+  wardrobe(id: string): { avatar: string | null; avatars: string[] } {
+    const p = this.all().find((x) => x.id === id);
+    return { avatar: p?.avatar ?? null, avatars: p?.avatars ?? [] };
   }
 
   setOverride(id: string, patch: Omit<ProfileOverride, "id">) {

@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Context } from "hono";
-import { AppSettings, type ProfileRegistry } from "../profiles";
+import { AppSettings, type ProfileRegistry, wardrobeAdd, wardrobeOf, wardrobeRemove } from "../profiles";
 import { TeamError } from "../teams";
 import { DEFAULT_TEAM, runtimeOf } from "../../shared/types";
 import type { RouteContext } from "./context";
@@ -144,8 +144,18 @@ export function agentsRoutes({ app, cfg, hub, store, teams, names, roles }: Rout
 
   app.patch("/api/agents-settings/:id", async (c) => {
     if (!registry) return c.json({ ok: false, error: "使えない" }, 404);
-    const b = await c.req.json<{ name?: unknown; color?: unknown; hidden?: unknown; avatar?: unknown; role?: unknown; team?: unknown; noSearch?: unknown }>().catch(() => ({}) as Record<string, unknown>);
-    const patch: { name?: string; color?: string; hidden?: boolean; avatar?: null; role?: string; team?: string; noSearch?: boolean } = {};
+    const b = await c.req.json<{ name?: unknown; color?: unknown; hidden?: unknown; avatar?: unknown; removeAvatar?: unknown; role?: unknown; team?: unknown; noSearch?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    const patch: { name?: string; color?: string; hidden?: boolean; avatar?: string | null; avatars?: string[]; role?: string; team?: string; noSearch?: boolean } = {};
+    // 着せ替え: 持っている顔の1枚に着替える（null は頭文字の丸）。removeAvatar は1枚外す
+    const own = registry.wardrobe(c.req.param("id"));
+    if (typeof b.removeAvatar === "string") {
+      if (!wardrobeOf(own).includes(b.removeAvatar)) return c.json({ ok: false, error: "その顔は持っていない" }, 400);
+      Object.assign(patch, wardrobeRemove(own, b.removeAvatar));
+    }
+    if (typeof b.avatar === "string") {
+      if (!wardrobeOf(own).includes(b.avatar) || b.avatar === b.removeAvatar) return c.json({ ok: false, error: "その顔は持っていない" }, 400);
+      patch.avatar = b.avatar;
+    }
     if (typeof b.name === "string") patch.name = b.name.trim().slice(0, 40);
     if (typeof b.color === "string") {
       if (!COLOR.test(b.color)) return c.json({ ok: false, error: "色が不正" }, 400);
@@ -215,7 +225,8 @@ export function agentsRoutes({ app, cfg, hub, store, teams, names, roles }: Rout
     mkdirSync(dir(), { recursive: true });
     const name = `${id}-${Date.now()}.${ext}`;
     await Bun.write(join(dir(), name), data);
-    registry.setOverride(id, { avatar: `/api/avatars/${name}` });
+    // 着せ替え: 今の顔を残したまま1枚足して、それに着替える
+    registry.setOverride(id, wardrobeAdd(registry.wardrobe(id), `/api/avatars/${name}`));
     hub.changed();
     return c.json({ agents: list() });
   });
