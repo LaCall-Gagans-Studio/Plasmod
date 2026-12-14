@@ -18,6 +18,21 @@ export function sessionsRoutes({ app, store, sessions }: RouteContext) {
       return c.json(fail(e), 500);
     }
   });
+  // チャットの既読（端末をまたいで共有）。GET で取り、POST は大きいほうの時刻だけ残す
+  app.get("/api/chat-seen", (c) => c.json({ ok: true, ...store.chatSeen() }));
+  app.post("/api/chat-seen", async (c) => {
+    const b = await c.req.json<{ agents?: unknown; sessions?: unknown }>().catch(() => ({}) as Record<string, unknown>);
+    const clean = (v: unknown, re: RegExp) => {
+      const out: Record<string, number> = {};
+      if (!v || typeof v !== "object") return out;
+      for (const [k, t] of Object.entries(v as Record<string, unknown>).slice(0, 2000)) {
+        if (k.length <= 300 && re.test(k) && typeof t === "number" && Number.isFinite(t) && t > 0) out[k] = Math.floor(t);
+      }
+      return out;
+    };
+    store.mergeChatSeen(clean(b.agents, AGENT_RE), clean(b.sessions, /^[a-z0-9_-]{1,32}:.+$/));
+    return c.json({ ok: true });
+  });
   // 長押しメニュー: ピン留め・削除（アプリの一覧から外すだけ。Hermes の記録は消さない）
   app.post("/api/sessions/:agent/:id/mark", async (c) => {
     const agent = c.req.param("agent");
