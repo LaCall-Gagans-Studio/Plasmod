@@ -75,11 +75,56 @@ export const currentBubbles = () => list;
 /** トップ画面の小窓（SessionPanel）で開いているセッション。全画面（hash）ではなくても「見ている」ので、その返事は積まない */
 let panelOpen: { agent: string; id: string } | null = null;
 
+/** いま開いている画面（hash）。App.tsx が知らせる */
+let screenHash = "";
+
+/**
+ * APK に知らせる「いま見ているセッション」の行き先。全画面のセッション（バブルの窓の #/bubble/… も）ならその hash、
+ * それ以外の画面で小窓にセッションが出ていれば、そのセッションの #/session/…。どちらでもなければ hash のまま
+ */
+export function viewingPath(hash: string, panel: { agent: string; id: string } | null): string {
+  if (sessionOfHash(hash) || hash.startsWith("#/bubble/")) return hash;
+  return panel ? hrefOf({ agent: panel.agent, session: panel.id }) : hash;
+}
+
+type NativeViewing = { viewing?: (p: string) => void; seenSession?: (p: string) => void };
+const native = (): { app?: NativeViewing; bubble?: NativeViewing } => {
+  if (typeof window === "undefined") return {};
+  const w = window as unknown as { PlasmodNative?: NativeViewing; PlasmodBubble?: NativeViewing };
+  return { app: w.PlasmodNative, bubble: w.PlasmodBubble };
+};
+
+/** APK: 見ているセッションを知らせる（そのセッションへの返事は、Android の通知・バブルにしない）。古い APK は口が無ければ何もしない */
+function reportViewing() {
+  const path = viewingPath(screenHash, panelOpen);
+  const n = native();
+  try {
+    if (screenHash.startsWith("#/bubble/")) n.bubble?.viewing?.(path);
+    else n.app?.viewing?.(path);
+  } catch {
+    // 橋が壊れていても画面は止めない
+  }
+}
+
+/** 開いている画面が変わった（App.tsx の Routes から） */
+export function setScreenHash(hash: string) {
+  screenHash = hash;
+  reportViewing();
+}
+
 /** 小窓で開いているセッションを知らせる（閉じた・別の画面に移ったら null）。開いたセッションのバブルは見たので流す */
 export function setPanelSession(s: { agent: string; id: string } | null) {
   if (panelOpen?.agent === s?.agent && panelOpen?.id === s?.id) return;
   panelOpen = s;
-  if (s) dismissSession(s.agent, s.id);
+  reportViewing();
+  if (!s) return;
+  dismissSession(s.agent, s.id);
+  // APK: 小窓で開いたセッションも「見た」ので、その返事の通知と Android のバブルの丸を消す（全画面は SessionPage が消す）
+  try {
+    native().app?.seenSession?.(hrefOf({ agent: s.agent, session: s.id }));
+  } catch {
+    // 同上
+  }
 }
 
 /**
@@ -153,6 +198,7 @@ export function syncApprovals(cards: Card[], hash: string = typeof location === 
 export function resetBubbles() {
   announced.clear();
   panelOpen = null;
+  screenHash = "";
   list = [];
   uid = 1;
   emit();

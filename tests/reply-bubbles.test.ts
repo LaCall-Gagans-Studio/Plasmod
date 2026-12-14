@@ -6,7 +6,7 @@ import { FixtureSource } from "../src/server/kanban";
 import { Notifier } from "../src/server/notify";
 import { NotifyFeed } from "../src/server/notify-feed";
 import { Store } from "../src/server/store";
-import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, setPanelSession, sessionOfHash, swipeOutcome, dragOffset, syncApprovals } from "../src/web/reply-bubbles";
+import { BUBBLE_MAX, currentBubbles, dismissAllBubbles, dismissBubble, dismissSession, hrefOf, previewOf, pushReply, resetBubbles, setPanelSession, setScreenHash, sessionOfHash, viewingPath, swipeOutcome, dragOffset, syncApprovals } from "../src/web/reply-bubbles";
 
 const ev = (agent: string, session: string, text = "終わりました", at = 1) => ({ agent, session, text, at });
 
@@ -33,6 +33,35 @@ describe("返事バブルの積み方", () => {
     expect(pushReply(ev("reki", "other", "別のセッション"), "#/")).not.toBeNull();
     setPanelSession(null);
     expect(pushReply(ev("reki", "a", "閉じたあと"), "#/")).not.toBeNull();
+  });
+
+  test("APK に知らせる「見ているセッション」: 全画面・バブルの窓はその hash、トップ画面なら小窓のセッション", () => {
+    expect(viewingPath("#/session/reki/a%2Fb", { agent: "mica", id: "x" })).toBe("#/session/reki/a%2Fb");
+    expect(viewingPath("#/bubble/reki/a", null)).toBe("#/bubble/reki/a");
+    expect(viewingPath("#/", { agent: "reki", id: "a/b" })).toBe("#/session/reki/a%2Fb");
+    expect(viewingPath("#/memos", null)).toBe("#/memos");
+  });
+
+  test("APK の橋: 小窓で開くと viewing と seenSession を呼ぶ。バブルの窓では PlasmodBubble に知らせる", () => {
+    const calls: string[] = [];
+    const w = globalThis as unknown as { window?: unknown; PlasmodNative?: unknown; PlasmodBubble?: unknown };
+    const had = "window" in w;
+    w.window = globalThis;
+    w.PlasmodNative = { viewing: (p: string) => calls.push(`app:${p}`), seenSession: (p: string) => calls.push(`seen:${p}`) };
+    w.PlasmodBubble = { viewing: (p: string) => calls.push(`bubble:${p}`) };
+    try {
+      setScreenHash("#/");
+      setPanelSession({ agent: "reki", id: "a" });
+      expect(calls).toEqual(["app:#/", "app:#/session/reki/a", "seen:#/session/reki/a"]);
+      calls.length = 0;
+      setPanelSession(null);
+      setScreenHash("#/bubble/reki/b");
+      expect(calls).toEqual(["app:#/", "bubble:#/bubble/reki/b"]);
+    } finally {
+      delete w.PlasmodNative;
+      delete w.PlasmodBubble;
+      if (!had) delete w.window;
+    }
   });
 
   test("最新が先頭。同じセッションは1枚に差し替わって先頭へ", () => {

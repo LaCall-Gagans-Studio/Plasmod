@@ -10,6 +10,7 @@ import { Home } from "./Home";
 import { BUBBLE_PREFIX, inBubble, OpenLastSession, SessionPage } from "./Session";
 import { Toaster } from "./touch";
 import { ReplyBubbles } from "./ReplyBubbles";
+import { setScreenHash } from "./reply-bubbles";
 import { AmoebaLoader } from "./loading";
 import { useAbout } from "./identity";
 import { SessionSwitcher } from "./switcher";
@@ -115,10 +116,9 @@ export function App() {
 function Routes() {
   const hash = useHash();
   const { snap, online } = useSnapshot();
-  // APK: いま開いている画面を知らせる（開いているセッションへの返事は、通知・バブルにしない）
+  // APK: いま見ているセッションを知らせる（全画面・トップ画面の小窓・バブルの窓。そのセッションへの返事は、通知・バブルにしない）
   useEffect(() => {
-    if (inBubble()) return;
-    (window as unknown as { PlasmodNative?: { viewing?: (h: string) => void } }).PlasmodNative?.viewing?.(hash);
+    setScreenHash(hash);
   }, [hash]);
   if (useAbout().setupDone === false) return <Welcome />;
   // 右端の縦3点（セッションの切り替え）は、どの画面にも出す（共有ページと、APK のバブルの小さな窓を除く）

@@ -1,6 +1,7 @@
 // 設定のエージェント: サッカーの選手紹介のようなカード。開くと名前・顔・役割・色を変えられて、モデルと中身も見られる。
 import { IconButton, Sheet, SheetCard, useConfirm } from "./sheet";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { type AgentInfo, type AgentProfile, DEFAULT_TEAM, type NameSync, type Team, teamOfProfile } from "../shared/types";
 import { fetchRetry } from "./api";
 import { Avatar } from "./ui";
@@ -8,7 +9,7 @@ import { AvatarCrop } from "./AvatarCrop";
 import { PatternPicker, TeamFlag, flagColors, flagPatternOf } from "./team-flag";
 import { ColorButton, ColorPicker } from "./color-picker";
 
-export type ManagedAgent = AgentProfile & { hidden?: boolean; noSearch?: boolean; nameSync?: NameSync; roleSync?: NameSync };
+export type ManagedAgent = AgentProfile & { /** 着せ替えで持っている顔 */ avatars?: string[]; hidden?: boolean; noSearch?: boolean; nameSync?: NameSync; roleSync?: NameSync };
 
 /** 色の明るさから、上に載せる文字の色を決める（WCAG の相対輝度） */
 export function inkOn(color: string): "#17171a" | "#ffffff" {
@@ -57,7 +58,7 @@ export function useAgentSettings() {
     const at = ++edits.current;
     setSave({ state: "saving" });
     // 返事を待たずに、画面にはすぐ反映する。失敗したらサーバーの値に戻す
-    setAgents((cur) => cur && cur.map((a) => (a.id === id ? { ...a, ...Object.fromEntries(Object.entries(body).filter(([k, v]) => ["name", "role", "color", "team", "hidden", "noSearch"].includes(k) && v !== undefined).map(([k, v]) => [k, typeof v === "string" && (k === "name" || k === "role") ? v.trim() : v])) } : a)));
+    setAgents((cur) => cur && cur.map((a) => (a.id === id ? { ...a, ...Object.fromEntries(Object.entries(body).filter(([k, v]) => ["name", "role", "color", "team", "hidden", "noSearch", "avatar"].includes(k) && v !== undefined).map(([k, v]) => [k, typeof v === "string" && (k === "name" || k === "role") ? v.trim() : v])) } : a)));
     return fetch(`/api/agents-settings/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(async (r) => {
         await take(r, at);
@@ -217,6 +218,63 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+/** 着せ替えで持っている顔（古い順）。サーバーが一覧を返さない古い版でも、今の顔だけは並べる */
+export function wardrobeList(a: Pick<ManagedAgent, "avatar" | "avatars">): string[] {
+  const list = [...(a.avatars ?? [])];
+  if (a.avatar && !list.includes(a.avatar)) list.push(a.avatar);
+  return list;
+}
+
+/** 着せ替え: 持っている顔を並べ、押すとその顔に着替える。「なし」は頭文字の丸、「＋」で1枚足す、× で外す */
+function Wardrobe({ a, patch, onAdd }: { a: ManagedAgent; patch: (id: string, body: Record<string, unknown>) => Promise<unknown>; onAdd: (f: File | null) => void }) {
+  const list = wardrobeList(a);
+  const { ask, node } = useConfirm();
+  const color = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : "#2f6fdb";
+  const ring = (on: boolean) => ({ boxShadow: on ? `0 0 0 2px var(--color-panel-2), 0 0 0 4px ${color}` : "inset 0 0 0 1px var(--color-line-2)" });
+  const tile = "relative flex size-12 flex-none items-center justify-center rounded-full transition-transform hover:scale-105";
+  return (
+    <Field label="着せ替え" hint={list.length ? "押すとその顔に着替える" : "顔を足すと、ここで切り替えられる"}>
+      <div role="radiogroup" aria-label={`${a.name}の顔`} className="flex flex-wrap items-center gap-2.5 py-1">
+        <button role="radio" aria-checked={!a.avatar} aria-label="画像なし（頭文字）" onClick={() => a.avatar && void patch(a.id, { avatar: null })} className={tile} style={ring(!a.avatar)}>
+          <Avatar p={{ ...a, avatar: undefined }} size={48} alive={false} />
+        </button>
+        {list.map((url, i) => {
+          const on = url === a.avatar;
+          return (
+            <span key={url} className="relative flex-none">
+              <button role="radio" aria-checked={on} aria-label={`顔 ${i + 1}`} onClick={() => !on && void patch(a.id, { avatar: url })} className={tile} style={ring(on)}>
+                <img src={url} alt="" className="block size-full rounded-full object-cover" draggable={false} />
+              </button>
+              <button
+                aria-label={`顔 ${i + 1} を外す`}
+                onClick={() => ask(on ? "この顔を外しますか？いま使っている顔なので、頭文字の丸に戻ります" : "この顔を着せ替えから外しますか？", () => void patch(a.id, { removeAvatar: url }), "外す")}
+                className="absolute -right-1 -top-1 flex size-5 items-center justify-center rounded-full border border-line-2 bg-panel text-[11px] leading-none text-ink-2 shadow-sm hover:bg-chip"
+              >
+                ×
+              </button>
+            </span>
+          );
+        })}
+        <label className={`${tile} cursor-pointer border border-dashed border-line-2 text-[20px] text-ink-2 hover:bg-chip`} title="顔を足す">
+          <span aria-hidden="true">＋</span>
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            aria-label={`${a.name}の顔を足す`}
+            className="sr-only"
+            onChange={(e) => {
+              onAdd(e.target.files?.[0] ?? null);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      </div>
+      {/* 設定のカード（overflow-hidden）の中から開くので、確認は body に出す */}
+      {node && createPortal(node, document.body)}
+    </Field>
+  );
+}
+
 /** プロフィールの編集: 顔・名前・役割・チーム・色・隠す */
 export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, save }: { save?: { state: "idle" | "saving" | "saved" | "error"; text?: string }; teams: Team[]; a: ManagedAgent; patch: (id: string, body: Record<string, unknown>) => Promise<unknown>; upload: (id: string, f: File | undefined) => void; syncName?: (id: string, force?: boolean) => Promise<unknown>; syncRole?: (id: string, force?: boolean) => Promise<unknown> }) {
   const input = "min-h-11 w-full min-w-0 rounded-xl border border-line-2 bg-panel-2 px-3 text-[14px] text-ink outline-none transition-colors placeholder:text-mute/60 focus:border-ink focus:bg-panel";
@@ -248,9 +306,10 @@ export function ProfileEditor({ a, patch, upload, teams, syncName, syncRole, sav
         </label>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-[15px] font-bold text-ink">{a.name}</span>
-          <span className="text-[11px] text-mute">顔をタップで画像を選び、使う範囲を決める（PNG・JPEG・WebP）</span>
+          <span className="text-[11px] text-mute">顔をタップで画像を足し、使う範囲を決める（PNG・JPEG・WebP）。前の顔は下の着せ替えに残る</span>
         </div>
       </div>
+      <Wardrobe a={a} patch={patch} onAdd={setPicked} />
       {picked && (
         <AvatarCrop
           file={picked}

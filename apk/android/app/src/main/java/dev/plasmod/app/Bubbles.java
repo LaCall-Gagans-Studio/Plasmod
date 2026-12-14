@@ -43,9 +43,38 @@ final class Bubbles {
     static volatile boolean appVisible;
     static volatile String viewing = "";
 
-    /** 返事の通知を出さなくてよいか: アプリ本体でそのセッションを開いて見ている */
+    /** バブルの窓が開いていて（たたまれていない）、その中で見ているセッション（#/bubble/… か #/session/…） */
+    static volatile boolean bubbleVisible;
+    static volatile String bubbleViewing = "";
+
+    /**
+     * 返事の通知を出さなくてよいか: そのセッションを見ている。アプリ本体（全画面・トップ画面の小窓。画面が viewing で知らせる）か、
+     * 開いているバブルの窓の中で
+     */
     static boolean watching(JSONObject n) {
-        return appVisible && !viewing.isEmpty() && viewing.equals(sessionPath(n));
+        String target = sessionKey(sessionPath(n));
+        if (target.isEmpty()) return false;
+        return (appVisible && target.equals(sessionKey(viewing))) || (bubbleVisible && target.equals(sessionKey(bubbleViewing)));
+    }
+
+    /**
+     * 比べるための形（<agent>/<id>、id は URL の形を戻したもの）。#/session/… と #/bubble/… を同じに扱い、
+     * 前に付いた住所・後ろの ?… は落とす。セッションでなければ空
+     */
+    static String sessionKey(String path) {
+        if (path == null) return "";
+        int h = path.indexOf('#');
+        if (h > 0) path = path.substring(h);
+        String rest = path.startsWith("#/session/") ? path.substring("#/session/".length())
+            : path.startsWith("#/bubble/") ? path.substring("#/bubble/".length()) : null;
+        if (rest == null) return "";
+        int q = rest.indexOf('?');
+        if (q >= 0) rest = rest.substring(0, q);
+        int slash = rest.indexOf('/');
+        if (slash <= 0) return "";
+        String session = Uri.decode(rest.substring(slash + 1));
+        if (session.isEmpty() || session.equals("new")) return "";
+        return rest.substring(0, slash) + "/" + session;
     }
 
     /** 通知が指すセッション（#/session/<agent>/<id>）。返事は path、承認依頼は agent と session から。無ければ空 */

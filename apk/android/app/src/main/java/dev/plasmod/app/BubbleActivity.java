@@ -84,6 +84,12 @@ public class BubbleActivity extends AppCompatActivity {
                     .putExtra(NotifyService.EXTRA_PATH, path);
                 runOnUiThread(() -> startActivity(i));
             }
+
+            /** 窓の中で開いているセッション（#/bubble/…）。窓が開いている間、そのセッションへの返事は通知し直さない */
+            @JavascriptInterface
+            public void viewing(String hash) {
+                Bubbles.bubbleViewing = hash == null ? "" : hash;
+            }
         }, "PlasmodBubble");
         setContentView(web);
         load(getIntent());
@@ -100,6 +106,8 @@ public class BubbleActivity extends AppCompatActivity {
         if (web == null) return;
         String path = intent == null ? null : intent.getStringExtra(NotifyService.EXTRA_PATH);
         if (path == null || !path.startsWith("#/bubble/")) return;
+        // 画面が読み込まれて知らせてくる前から、開く先を「見ている」にしておく
+        Bubbles.bubbleViewing = path;
         web.loadUrl(Prefs.server(this) + "/" + path);
     }
 
@@ -110,6 +118,17 @@ public class BubbleActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         viewed = true;
+        Bubbles.bubbleVisible = true;
+        // 別のセッションの窓から戻ったときも、この窓の行き先にそろえる
+        String url = web == null ? null : web.getUrl();
+        if (url != null && url.contains("#/bubble/")) Bubbles.bubbleViewing = url.substring(url.indexOf('#'));
+    }
+
+    /** 窓をたたんだ・隠れた: もう見ていない */
+    @Override
+    protected void onPause() {
+        super.onPause();
+        Bubbles.bubbleVisible = false;
     }
 
     /** 窓をたたんだ（丸に戻した）とき: 見たセッションの丸を消す。窓の中で別のセッションに移っていたらそちらも */
