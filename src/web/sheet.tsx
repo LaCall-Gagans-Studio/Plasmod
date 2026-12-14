@@ -123,7 +123,7 @@ export function DangerButton({ label, disabled, onClick }: { label: string; disa
 export function ConfirmDelete({ text, busy, label = "削除する", onCancel, onConfirm }: { text: string; busy: boolean; label?: string; onCancel: () => void; onConfirm: () => void }) {
   return (
     <div className="flex flex-col gap-3 p-3.5">
-      <p className="m-0 px-0.5 text-[13.5px] leading-relaxed text-ink-2">{text}</p>
+      <p className="m-0 whitespace-pre-line px-0.5 text-[13.5px] leading-relaxed text-ink-2">{text}</p>
       <div className="flex gap-2">
         <button onClick={onCancel} className="h-11 flex-1 rounded-2xl bg-chip/70 text-[14px] font-medium text-ink">キャンセル</button>
         <button onClick={onConfirm} disabled={busy} className="h-11 flex-1 rounded-2xl bg-[#c2410c] text-[14px] font-semibold text-white disabled:opacity-50">{label}</button>

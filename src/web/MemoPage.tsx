@@ -1,5 +1,5 @@
 // メモの編集画面
-import { Glyph } from "./sheet";
+import { Glyph, useConfirm } from "./sheet";
 import { BusyVeil, ing } from "./dots";
 import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -155,6 +155,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
   const [save, setSave] = useState<SaveState>("idle");
   const [error, setError] = useState<string | null>(null);
   const [menu, setMenu] = useState(false);
+  const { ask, node: confirmNode } = useConfirm();
   const [versions, setVersions] = useState<MemoEvent[] | null>(null);
   const [known, setKnown] = useState<MemoList | null>(null);
   // プロジェクトの選択肢はすべてのプロジェクト（タスクの画面と同じ）。メモ一覧の projects は
@@ -473,7 +474,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     } catch (e) {
       return void toast(e instanceof Error ? e.message : String(e), "error");
     } finally {
-      // 確認（confirm）やシートを出す前に覆いを外す
+      // 警告やシートを出す前に覆いを外す
       setBusy(null);
     }
     if (next === "setup" || next === "unlock") return setSheet(next);
@@ -496,7 +497,20 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const cur = memoCur.current;
     const d = latest.current;
     if (id === null || id < 0 || !cur || !d) return;
-    if (!confirm("このメモの本文を暗号化します。\n・題・ヘッダー画像・タグ・プロジェクト・日時は暗号化されません\n・いまの本文は、サーバーの履歴・検索の索引からも消えます（元に戻せません）\n・メモパスワードと回復コードの両方を失うと、本文は戻せません\n・AI（エージェント）には本文を読ませません\n\nよいですか？")) return;
+    ask(
+      "このメモの本文を暗号化します。\n・題・ヘッダー画像・タグ・プロジェクト・日時は暗号化されません\n・いまの本文は、サーバーの履歴・検索の索引からも消えます（元に戻せません）\n・メモパスワードと回復コードの両方を失うと、本文は戻せません\n・AI（エージェント）には本文を読ませません",
+      () => void doConvertToSecret(),
+      "暗号化する",
+    );
+  };
+
+  /** 警告で「暗号化する」を押したあと。警告を開いている間に変わった分を取り込むため、版と本文は押した時点のものを読み直す */
+  const doConvertToSecret = async () => {
+    await refreshCur();
+    const id = idRef.current;
+    const cur = memoCur.current;
+    const d = latest.current;
+    if (id === null || id < 0 || !cur || !d) return;
     setBusy("暗号化しています…");
     try {
       const body = await vault.encrypt(id, d.body);
@@ -519,7 +533,14 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
     const cur = memoCur.current;
     const d = latest.current;
     if (id === null || !cur || !d || !bodyOpenRef.current) return;
-    if (!confirm("E2EE & Lock を外して、本文を暗号化せずに保存します。サーバー・検索・AI から本文が読めるようになります。よいですか？")) return;
+    ask("E2EE & Lock を外して、本文を暗号化せずに保存します。サーバー・検索・AI から本文が読めるようになります。", () => void doUnmakeSecret(), "外す");
+  };
+
+  const doUnmakeSecret = async () => {
+    const id = idRef.current;
+    const cur = memoCur.current;
+    const d = latest.current;
+    if (id === null || !cur || !d || !bodyOpenRef.current) return;
     setBusy("暗号化を外しています…");
     try {
       await flush();
@@ -851,6 +872,7 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
       </div>
 
       {busy && <BusyVeil label={busy} />}
+      {confirmNode}
       {sheet === "setup" && (
         <SetupSheet
           onClose={() => setSheet(null)}
