@@ -1,16 +1,18 @@
-// セッションを長押し（PC は右クリック）したときに下から出るメニュー: 開く・ピン留め・題名を変える・題名のコピー・削除。
+// セッションを長押し（PC は右クリック）したときに下から出るメニュー: 開く・（未読なら）既読にする・ピン留め・題名を変える・題名のコピー・削除。
 // 題名の変更と削除はアプリの中だけ（Hermes の題名・記録はそのまま）。App に1つだけ置き、どの一覧からでも openSessionMenu で開く。
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { type AgentProfile, capsOfAgent, runtimeOf, type SessionInfo } from "../shared/types";
+import { markSessionRead } from "./session-data";
 import { ConfirmDelete, DangerButton, Sheet, SheetCard, TileButton, TileLink, Tiles, Glyph } from "./sheet";
 import { haptic, useLongPress, writeClipboard } from "./touch";
 import { Avatar, ago } from "./ui";
 
-type Open = { s: SessionInfo; who?: AgentProfile; onChanged?: () => void } | null;
+type Open = { s: SessionInfo; who?: AgentProfile; onChanged?: () => void; unread?: boolean } | null;
 let current: Open = null;
 const listeners = new Set<() => void>();
-export function openSessionMenu(s: SessionInfo, onChanged?: () => void, who?: AgentProfile) {
-  current = { s, who, onChanged };
+/** unread: このセッションが未読か。未読のときだけメニューに「既読にする」を出す */
+export function openSessionMenu(s: SessionInfo, onChanged?: () => void, who?: AgentProfile, unread?: boolean) {
+  current = { s, who, onChanged, unread };
   for (const fn of listeners) fn();
 }
 const close = () => {
@@ -27,8 +29,8 @@ const useMenu = () =>
   );
 
 /** 一覧の1行。押すと onPick、長押し・右クリックでメニュー */
-export function SessionRow({ s, who, onPick, onChanged, className, children, ...rest }: { s: SessionInfo; who?: AgentProfile; onPick: () => void; onChanged?: () => void; className: string; children: ReactNode } & React.AriaAttributes & { role?: string }) {
-  const lp = useLongPress(() => openSessionMenu(s, onChanged, who));
+export function SessionRow({ s, who, unread, onPick, onChanged, className, children, ...rest }: { s: SessionInfo; who?: AgentProfile; unread?: boolean; onPick: () => void; onChanged?: () => void; className: string; children: ReactNode } & React.AriaAttributes & { role?: string }) {
+  const lp = useLongPress(() => openSessionMenu(s, onChanged, who, unread));
   return (
     <button {...rest} {...lp} onClick={onPick} className={`select-none [-webkit-touch-callout:none] ${className}`}>
       {children}
@@ -154,8 +156,9 @@ export function SessionMenu() {
             )}
           </form>
         ) : (
-          <Tiles>
+          <Tiles cols={m.unread ? 3 : undefined}>
             <TileLink icon="open" label="開く" href={`#/session/${s.agent}/${encodeURIComponent(s.id)}`} />
+            {m.unread && <TileButton icon="check" label="既読にする" onClick={() => { void markSessionRead(s.agent, s.id, s.last); haptic("success"); m.onChanged?.(); close(); }} />}
             <TileButton icon="pin" label={s.pinnedAt ? "ピンを外す" : "ピン留め"} on={!!s.pinnedAt} disabled={busy} onClick={() => void mark({ pinned: !s.pinnedAt })} />
             <TileButton icon="rename" label="題名を変える" onClick={() => setMode("rename")} />
             <TileButton icon={copied ? "check" : "copy"} label={copied ? "コピーした" : "題名をコピー"} on={copied} onClick={() => void writeClipboard(s.title).then((ok) => { haptic(ok ? "success" : "error"); setCopied(ok); })} />

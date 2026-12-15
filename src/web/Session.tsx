@@ -417,6 +417,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                   key={s.id}
                   s={s}
                   who={snap ? profileOf(snap.agents, s.agent) : undefined}
+                  unread={unread.session(s)}
                   onPick={() => pick(s)}
                   onChanged={() => setBump((x) => x + 1)}
                   aria-current={sessionKey(s) === (latest && sessionKey(latest)) ? "true" : undefined}
@@ -477,6 +478,7 @@ export function SessionPanel({ snap }: { snap: Snapshot | null }) {
                   who={snap ? profileOf(snap.agents, s.agent) : undefined}
                   role="option"
                   aria-selected={sessionKey(s) === (latest && sessionKey(latest))}
+                  unread={unread.session(s)}
                   onPick={() => pick(s)}
                   onChanged={() => setBump((x) => x + 1)}
                   className={`flex min-h-10 w-full items-center gap-2 border-b border-line px-2.5 text-left text-[12px] last:border-b-0 ${sessionKey(s) === (latest && sessionKey(latest)) ? "font-semibold text-ink" : "text-ink-2"}`}
@@ -729,6 +731,7 @@ export function SessionPage({ snap, agent, id, bubble = false }: { snap: Snapsho
             key={s.id}
             s={s}
             who={snap ? profileOf(snap.agents, s.agent) : undefined}
+            unread={unread.session(s)}
             onPick={() => go(agent, s.id)}
             onChanged={() => setBump((x) => x + 1)}
             aria-current={s.id === current ? "true" : undefined}
