@@ -92,6 +92,35 @@ const visible = (list: SessionInfo[], hideCron: boolean) => (hideCron ? list.fil
 const sessionsCache = new Map<string, SessionInfo[]>();
 const viewCache = new Map<string, SessionView>();
 
+/** 同じエージェントの一覧を取り直さずに使い回す時間（ms）。未読の判定・一覧・全員の一覧が、同じ画面で別々に取りに行くのを1回にする */
+export const LIST_SHARE_MS = 2_000;
+const listRunning = new Map<string, Promise<SessionInfo[]>>();
+const listAt = new Map<string, number>();
+
+/**
+ * エージェントのセッション一覧（cron も含む生の一覧）を取る。画面のあちこち（未読・一覧・全員の一覧）から呼ばれても、
+ * 実行中のものがあれば同じ結果を待ち、取ってから LIST_SHARE_MS 以内なら覚えている一覧を返す。
+ * fresh=true は「いまの状態が要る」とき（覚えは使わず、実行中のものがあればそれを待つ）
+ */
+export function fetchSessionList(agent: string, opts: { fresh?: boolean; now?: () => number } = {}): Promise<SessionInfo[]> {
+  const now = opts.now ?? Date.now;
+  const hit = sessionsCache.get(agent);
+  if (!opts.fresh && hit && now() - (listAt.get(agent) ?? 0) < LIST_SHARE_MS) return Promise.resolve(hit);
+  const going = listRunning.get(agent);
+  if (going) return going;
+  const p = getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${agent}`)
+    .then((b) => {
+      sessionsCache.set(agent, b.sessions);
+      listAt.set(agent, now());
+      return b.sessions;
+    })
+    .finally(() => {
+      if (listRunning.get(agent) === p) listRunning.delete(agent);
+    });
+  listRunning.set(agent, p);
+  return p;
+}
+
 /** 覚えている一覧を、エージェントをまたいで1本にする（まだ読んでいないエージェントの分は無い） */
 export function cachedSessions(agents: string[]): SessionInfo[] {
   return agents.flatMap((id) => sessionsCache.get(id) ?? []);
@@ -101,9 +130,7 @@ export function cachedSessions(agents: string[]): SessionInfo[] {
 export async function loadAllSessionsOnce(agents: string[]): Promise<SessionInfo[]> {
   const got = await Promise.all(
     agents.map((id) =>
-      getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
-        .then((b) => (sessionsCache.set(id, b.sessions), b.sessions))
-        .catch(() => sessionsCache.get(id) ?? []),
+      fetchSessionList(id).catch(() => sessionsCache.get(id) ?? []),
     ),
   );
   return got.flat().filter((s) => !s.cron);
@@ -132,15 +159,19 @@ export function useSessions(agent: string | null, refreshKey = 0) {
   useEffect(() => {
     if (!agent) return;
     let alive = true;
-    const load = () =>
-      getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${agent}`)
-        .then((b) => {
+    // refreshKey が進んだとき（ピン留め・削除などの直後）は、使い回しの一覧ではなく取り直す
+    let fresh = refreshKey > 0;
+    const load = () => {
+      const again = fresh;
+      fresh = false;
+      return fetchSessionList(agent, { fresh: again })
+        .then((list) => {
           if (!alive) return;
-          sessionsCache.set(agent, b.sessions);
-          setSessions(b.sessions);
+          setSessions(list);
           setError(null);
         })
         .catch((e) => alive && setError(String(e.message ?? e)));
+    };
     setSessions(sessionsCache.get(agent) ?? null);
     void load();
     const t = setInterval(load, 10_000);
@@ -164,13 +195,12 @@ export function useAllSessions(agents: AgentEntry[], refreshKey = 0) {
     let alive = true;
     const cached = list.map((id) => sessionsCache.get(id));
     setRaw(cached.every((c) => c) ? cached.flatMap((c) => c ?? []) : null);
+    let fresh = refreshKey > 0;
     const load = async () => {
+      const again = fresh;
+      fresh = false;
       const got = await Promise.all(
-        list.map((id) =>
-          getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
-            .then((b) => (sessionsCache.set(id, b.sessions), b.sessions))
-            .catch(() => sessionsCache.get(id) ?? null),
-        ),
+        list.map((id) => fetchSessionList(id, { fresh: again }).catch(() => sessionsCache.get(id) ?? null)),
       );
       if (!alive) return;
       // 1つも読めなければエラー。一部だけ読めなかったときは、読めた分を出す
@@ -519,9 +549,9 @@ let leavingSeen: Promise<void> | null = null;
  * 見ている間の既読は15秒ごとの取り直しでしか付かないので、読んでいる最中に届いた返事の分が離れた途端に未読へ戻ってしまう
  */
 function markLeft(agent: string, session: string): Promise<void> {
-  return getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${agent}`)
-    .then((b) => {
-      const s = b.sessions.find((x) => x.id === session);
+  return fetchSessionList(agent, { fresh: true })
+    .then((list) => {
+      const s = list.find((x) => x.id === session);
       if (!s) return;
       const key = sessionKey({ agent, id: session });
       const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
@@ -549,17 +579,21 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
     const load = async () => {
       // 直前に離れたセッションの既読が付くのを待ってから数える（先に数えると、離れた直後だけ未読の丸が出る）
       if (leavingSeen) await leavingSeen;
-      const lists = await Promise.all(
-        ids.split(",").map((id) =>
-          getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
-            .then((b) => [id, visible(b.sessions, hideCron)] as const)
-            .catch(() => [id, [] as SessionInfo[]] as const),
+      // 一覧（エージェントごと）と、サーバーの既読は待ち合わせずに同時に取る。
+      // 一覧は画面の他の取得（セッション一覧・全員の一覧）と同じ口を使い、同じ一覧を何度も取りに行かない
+      const [lists, remote] = await Promise.all([
+        Promise.all(
+          ids.split(",").map((id) =>
+            fetchSessionList(id)
+              .then((l) => [id, visible(l, hideCron)] as const)
+              .catch(() => [id, [] as SessionInfo[]] as const),
+          ),
         ),
-      );
-      // 既読は端末をまたいで共有する。サーバーの覚えと端末の覚えを大きいほうでまとめ、増えた分だけ送り返す。取れなければ端末の覚えだけで動く
-      const remote = await getJson<{ agents?: Record<string, number>; sessions?: Record<string, number> }>("/api/chat-seen")
-        .then((b): SeenState => ({ agents: b.agents ?? {}, sessions: b.sessions ?? {} }))
-        .catch(() => null);
+        // 既読は端末をまたいで共有する。サーバーの覚えと端末の覚えを大きいほうでまとめ、増えた分だけ送り返す。取れなければ端末の覚えだけで動く
+        getJson<{ agents?: Record<string, number>; sessions?: Record<string, number> }>("/api/chat-seen")
+          .then((b): SeenState => ({ agents: b.agents ?? {}, sessions: b.sessions ?? {} }))
+          .catch(() => null),
+      ]);
       if (!alive) return;
       const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
       const r = computeUnread(lists, remote ? mergeSeen(local, remote) : local, activeAgent ? { agent: activeAgent, session: activeSession } : null);

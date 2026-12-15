@@ -61,6 +61,8 @@ export const config = {
   brokerCmd: env("PLASMOD_BROKER_CMD", "sudo -n -u hermes /usr/local/bin/plasmod-broker").split(" "),
   fixturePath: env("PLASMOD_FIXTURE", join(import.meta.dir, "../../fixtures/board.json")),
   pollMs: Number(env("PLASMOD_POLL_MS", "5000")),
+  /** セッション一覧（/api/sessions/:agent）を、エージェントごとに使い回す時間（ms）。0 で使い回さない（同時の問い合わせを束ねるだけ） */
+  sessionListTtlMs: Math.max(0, Number(env("PLASMOD_SESSION_LIST_TTL_MS", "2000")) || 0),
   bridgeSock: env("PLASMOD_BRIDGE_SOCK", join(homedir(), ".plasmod-bridge", "app.sock")),
   /** 外の送り手（自動デプロイ・plasmod-rootd）が知らせの受け口（/notify-relay）に付けるトークン */
   relayToken: env("PLASMOD_NOTIFY_TOKEN"),

@@ -1,19 +1,26 @@
 // セッション
+import type { SessionInfo } from "../../shared/types";
+import { Coalescer } from "../coalesce";
 import { applyMarks } from "../sessions";
 import { type ShareFile, checkFiles } from "../share";
 import type { RouteContext } from "./context";
 import { readForm } from "./form";
 
-export function sessionsRoutes({ app, store, sessions }: RouteContext) {
+export function sessionsRoutes({ app, cfg, store, sessions }: RouteContext) {
   // ---- セッション ----
   const AGENT_RE = /^[a-z0-9_-]{1,32}$/;
   const fail = (e: unknown) => ({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  // 一覧は端末・画面ごとに何度も（未読の判定・一覧・全員の一覧）問い合わせられる。同時の問い合わせを束ね、
+  // 少しのあいだ使い回して、エージェント側（Hermes など）への問い合わせを端末の数に比例させない。
+  // 並べ替え・ピン留め・削除（applyMarks）は使い回した結果の上に毎回かけるので、その操作はすぐ見える
+  const lists = new Coalescer<SessionInfo[]>(cfg.sessionListTtlMs ?? 0);
   app.get("/api/sessions", (c) => c.json({ agents: sessions?.agents() ?? [] }));
   app.get("/api/sessions/:agent", async (c) => {
     if (!sessions || !AGENT_RE.test(c.req.param("agent"))) return c.json(fail("知らないエージェント"), 404);
     try {
       const agent = c.req.param("agent");
-      return c.json({ ok: true, sessions: applyMarks(agent, await sessions.list(agent), store.sessionMarks(agent)) });
+      const list = await lists.get(agent, () => sessions.list(agent));
+      return c.json({ ok: true, sessions: applyMarks(agent, list, store.sessionMarks(agent)) });
     } catch (e) {
       return c.json(fail(e), 500);
     }
@@ -96,6 +103,8 @@ export function sessionsRoutes({ app, store, sessions }: RouteContext) {
         text = body.text ?? "";
       }
       const sid = await sessions.send(c.req.param("agent"), id, text, files);
+      // 送った直後は、新しいセッション・動き出した状態が一覧にすぐ出るよう、使い回しを捨てる
+      lists.forget(c.req.param("agent"));
       return c.json({ ok: true, id: sid });
     } catch (e) {
       return c.json(fail(e), 500);
@@ -105,6 +114,7 @@ export function sessionsRoutes({ app, store, sessions }: RouteContext) {
     if (!sessions) return c.json(fail("セッションは使えない"), 404);
     try {
       await sessions.stop(c.req.param("agent"), c.req.param("id"));
+      lists.forget(c.req.param("agent"));
       return c.json({ ok: true });
     } catch (e) {
       return c.json(fail(e), 500);
