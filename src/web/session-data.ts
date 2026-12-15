@@ -1,5 +1,5 @@
 // セッションのデータ: 一覧・会話・未読・クレジット・覚えておく値
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ChatMessage, ClaudeLimits, HermesMessage, HistoryCursor, ModelEntry, NousCredits, OlderPage, RuntimeKind, SessionInfo, SessionView, Snapshot } from "../shared/types";
 import { CLAUDE_AGENT } from "../shared/types";
 import { isTalkText } from "../shared/messages";
@@ -544,21 +544,47 @@ export function markSessionSeen(seen: SeenState, key: string, last: number): See
 /** 直前に離れたセッションを既読にする取り直しが終わるのを待つための印（次の未読の計算はこれを待つ） */
 let leavingSeen: Promise<void> | null = null;
 
+/** 既読が進んだ（開いた・離れた・メニューで既読にした）ときに、未読の表示を数え直してもらうための窓口 */
+const seenListeners = new Set<() => void>();
+
+/** 既読が進んだときに呼ばれる。返す関数で外す */
+export function subscribeSeen(fn: () => void): () => void {
+  seenListeners.add(fn);
+  return () => void seenListeners.delete(fn);
+}
+
+/**
+ * セッションを既読にする。端末の覚えをすぐ進め（ネットワークを待たない）、開いている全部の未読の表示を同じ瞬間に数え直し、
+ * サーバーへも送る（別の端末に伝わる）。last を省くと、覚えている一覧にある最新の動き。小さい値では戻さない。
+ * 返す Promise はサーバーへ送り終わるまで（失敗しても解決する）
+ */
+export function markSessionRead(agent: string, session: string, last?: number): Promise<void> {
+  const at = last ?? sessionsCache.get(agent)?.find((x) => x.id === session)?.last;
+  let sent: Promise<void> = Promise.resolve();
+  if (at) {
+    const key = sessionKey({ agent, id: session });
+    const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
+    const next = markSessionSeen(local, key, at);
+    if (next !== local) {
+      remember(SESSION_SEEN, JSON.stringify(next.sessions));
+      sent = fetch("/api/chat-seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agents: {}, sessions: { [key]: at } }) })
+        .then(() => undefined)
+        .catch(() => undefined);
+    }
+  }
+  for (const fn of seenListeners) fn();
+  return sent;
+}
+
 /**
  * 開いていたセッションを離れるとき（別のセッションへ・画面を閉じる）、そのとき一番新しい状態まで既読にする。
- * 見ている間の既読は15秒ごとの取り直しでしか付かないので、読んでいる最中に届いた返事の分が離れた途端に未読へ戻ってしまう
+ * 離れた瞬間の表示は markSessionRead（覚えている最新）で即座に既読にし、これは読んでいる最中に届いた返事の分を取り直して追いつく
  */
 function markLeft(agent: string, session: string): Promise<void> {
   return fetchSessionList(agent, { fresh: true })
     .then((list) => {
       const s = list.find((x) => x.id === session);
-      if (!s) return;
-      const key = sessionKey({ agent, id: session });
-      const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
-      const next = markSessionSeen(local, key, s.last);
-      if (next === local) return;
-      remember(SESSION_SEEN, JSON.stringify(next.sessions));
-      return fetch("/api/chat-seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agents: {}, sessions: { [key]: s.last } }) }).then(() => undefined);
+      return s ? markSessionRead(agent, session, s.last) : undefined;
     })
     .catch(() => {});
 }
@@ -573,9 +599,37 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
   const ids = agents.filter((a) => a.available).map((a) => a.id).join(",");
   const activeAgent = active?.agent ?? null;
   const activeSession = active?.session ?? null;
+  // 最後に取れた一覧（開いた・離れたときに、取り直しを待たずに数え直すために覚える）と、いま開いているセッション
+  const listsRef = useRef<(readonly [string, readonly SessionInfo[]])[]>([]);
+  const activeRef = useRef<{ agent: string; session: string | null } | null>(null);
+  // 開いた・離れた瞬間に既読にする。描画の前（layout）に済ませ、離れた直後の一瞬も黄色の丸を残さない
+  useLayoutEffect(() => {
+    activeRef.current = activeAgent ? { agent: activeAgent, session: activeSession } : null;
+    if (activeAgent && activeSession) void markSessionRead(activeAgent, activeSession);
+    else for (const fn of seenListeners) fn();
+    return () => {
+      if (!activeAgent || !activeSession) return;
+      void markSessionRead(activeAgent, activeSession);
+      // 読んでいる最中に届いた返事の分まで追いつく。次の未読の数え直しはこれを待つ
+      const p = markLeft(activeAgent, activeSession).finally(() => {
+        if (leavingSeen === p) leavingSeen = null;
+      });
+      leavingSeen = p;
+    };
+  }, [activeAgent, activeSession]);
   useEffect(() => {
     if (!ids) return;
     let alive = true;
+    // 取り直さずに、覚えている一覧と端末の既読から数え直す（既読にした直後の表示用）
+    const recompute = () => {
+      if (!alive || !listsRef.current.length) return;
+      const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
+      const r = computeUnread(listsRef.current, local, activeRef.current);
+      remember(CHAT_SEEN, JSON.stringify(r.seen.agents));
+      remember(SESSION_SEEN, JSON.stringify(r.seen.sessions));
+      setState({ agents: r.agents, sessions: r.sessions });
+    };
+    const unsubscribe = subscribeSeen(recompute);
     const load = async () => {
       // 直前に離れたセッションの既読が付くのを待ってから数える（先に数えると、離れた直後だけ未読の丸が出る）
       if (leavingSeen) await leavingSeen;
@@ -595,8 +649,9 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
           .catch(() => null),
       ]);
       if (!alive) return;
+      listsRef.current = lists;
       const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
-      const r = computeUnread(lists, remote ? mergeSeen(local, remote) : local, activeAgent ? { agent: activeAgent, session: activeSession } : null);
+      const r = computeUnread(lists, remote ? mergeSeen(local, remote) : local, activeRef.current);
       remember(CHAT_SEEN, JSON.stringify(r.seen.agents));
       remember(SESSION_SEEN, JSON.stringify(r.seen.sessions));
       if (remote) {
@@ -612,14 +667,9 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
     return () => {
       alive = false;
       clearInterval(t);
-      if (activeAgent && activeSession) {
-        const p = markLeft(activeAgent, activeSession).finally(() => {
-          if (leavingSeen === p) leavingSeen = null;
-        });
-        leavingSeen = p;
-      }
+      unsubscribe();
     };
-  }, [ids, activeAgent, activeSession, hideCron]);
+  }, [ids, hideCron]);
   // 開いたばかりのセッションは、取り直しを待たずに既読に見せる
   const openKey = activeAgent && activeSession ? sessionKey({ agent: activeAgent, id: activeSession }) : null;
   const sessions = openKey && state.sessions.has(openKey) ? new Set([...state.sessions].filter((k) => k !== openKey)) : state.sessions;
