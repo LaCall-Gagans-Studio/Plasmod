@@ -157,6 +157,24 @@ describe("root 作業の承認（アプリ側）", () => {
     expect((await post(again, ME, { ...body, password: "wrong" })).status).toBe(403);
   });
 
+  test("Hermes の再起動: 本人とパスワードが要る。hermes- の .service 以外は plasmod-rootd に届かない", async () => {
+    const { sock, seen } = fakeRootd((r) => (r.password === PW ? { ok: true, id: RID, status: "approved" } : { ok: false, code: "bad_password", error: "違う" }));
+    const { post } = await appFor(sock);
+    const url = "/api/root/connections/restart";
+    const unit = "hermes-gateway-7944f2ae.service";
+    expect((await post(url, {}, { unit, password: PW })).status).toBe(403);
+    expect((await post(url, ME, { unit })).status).toBe(400);
+    for (const bad of [undefined, 5, "plasmod.service", "plasmod-rootd.service", "sshd.service", "hermes-x.timer", "hermes-x.service; id", "hermes-../x.service"]) {
+      expect((await post(url, ME, { unit: bad, password: PW })).status).toBe(400);
+    }
+    expect(seen).toEqual([]);
+    const r = await post(url, ME, { unit, password: PW });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ ok: true, id: RID });
+    expect(seen).toEqual([{ op: "hermes_restart", unit, password: PW, by: `${EMAIL}（Tailscale）` }]);
+    expect((await post(url, ME, { unit, password: "wrong" })).status).toBe(403);
+  });
+
   test("元に戻す: パスワードと承認者を plasmod-rootd の undo に渡す。パスワードが無ければ届かない", async () => {
     const { sock, seen } = fakeRootd((r) => (r.password === PW ? { ok: true, id: "20261020010204-bbbbbb", status: "approved", preview: "戻す" } : { ok: false, code: "bad_password", error: "x" }));
     const { app, post } = await appFor(sock);

@@ -1427,6 +1427,8 @@ CONFIG_ALLOW = {
 }
 # 再起動しない: 自分自身（実行中の依頼が切れる）
 NO_RESTART = {"plasmod-rootd.service"}
+# アプリの「Hermes を再起動」で押せる unit
+HERMES_UNIT_RE = re.compile(r"^hermes-[A-Za-z0-9@._-]{1,80}\.service$")
 ACTION_ARG_RE = {
     "profile": PROFILE_RE,
     "job": re.compile(r"^[A-Za-z0-9_-]{4,64}$"),
@@ -1748,6 +1750,18 @@ class Actions:
             self.engine.reject(r["id"], by)
             raise
 
+    def hermes_restart_for_app(self, approver_uid, unit, auth, by):
+        """Hermes（ゲートウェイ・ダッシュボード）の再起動。部品の service.restart を、同じパスワードで承認まで行う。
+        アプリから押せるのは hermes- で始まる unit だけ（plasmod 自身・rootd・そのほかは対象外）"""
+        if not isinstance(unit, str) or not HERMES_UNIT_RE.match(unit):
+            raise Refuse("再起動できるのは hermes- で始まる .service だけ", "bad_arg")
+        r = self.submit(approver_uid, "app", "service.restart", [unit], f"アプリの接続の画面（{str(by)[:40]}）")
+        try:
+            return {**self.engine.approve(r["id"], r["digest"], auth, by), "id": r["id"]}
+        except Refuse:
+            self.engine.reject(r["id"], by)
+            raise
+
     def undo_for_app(self, approver_uid, rid, auth, by):
         """アプリの「元に戻す」: 依頼を作って、同じパスワードで承認する（パスワードの照合は approve と同じ）"""
         if not isinstance(rid, str) or not ID_RE.match(rid):
@@ -1816,6 +1830,8 @@ class Handlers:
                     return {"ok": True, **self.actions.nous_login_for_app(uid, auth, by)}
                 if op == "mcp_toggle":
                     return {"ok": True, **self.actions.mcp_toggle_for_app(uid, req.get("profile"), req.get("name"), req.get("enable"), auth, by)}
+                if op == "hermes_restart":
+                    return {"ok": True, **self.actions.hermes_restart_for_app(uid, req.get("unit"), auth, by)}
                 if op == "undo":
                     return {"ok": True, **self.actions.undo_for_app(uid, req.get("id"), auth, by)}
                 if op == "approve":

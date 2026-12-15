@@ -6,6 +6,9 @@ import { ownerAuth, rootStatus, validRootId } from "../root";
 import { applyHeldCommand } from "../deploy-held";
 import type { RouteContext } from "./context";
 
+/** アプリから再起動できる unit（Hermes のゲートウェイ・ダッシュボード）。plasmod 自身や rootd は含まない */
+export const isHermesUnit = (v: unknown): v is string => typeof v === "string" && /^hermes-[A-Za-z0-9@._-]{1,80}\.service$/.test(v);
+
 export function rootRoutes({ app, cfg, store, rootd, system, deployHeld }: RouteContext) {
   // ---- root 作業の承認（plasmod-rootd）----
   // Tailscale の入口から来た VPS の外の本人が必須。パスワードは plasmod-rootd（root）が照合する。ここでは保存もログもしない。
@@ -65,15 +68,19 @@ export function rootRoutes({ app, cfg, store, rootd, system, deployHeld }: Route
   app.post("/api/root/connections/:action", async (c) => {
     if (!rootd) return c.json({ ok: false, error: "plasmod-rootd は使えない" }, 404);
     const action = c.req.param("action");
-    if (action !== "reconnect" && action !== "toggle") return c.json({ ok: false, error: "知らない操作" }, 404);
+    if (action !== "reconnect" && action !== "toggle" && action !== "restart") return c.json({ ok: false, error: "知らない操作" }, 404);
     const body = await c.req.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
     const auth = ownerAuth(body);
     if (!auth) return c.json({ ok: false, error: "本人確認が要る" }, 400);
+    // Hermes の再起動は hermes- の .service だけ（plasmod-rootd 側でも同じ検査をする）
+    if (action === "restart" && !isHermesUnit(body.unit)) return c.json({ ok: false, error: "再起動できるのは hermes- で始まるサービスだけ" }, 400);
     try {
       const r =
         action === "reconnect"
           ? await rootd.call({ op: "nous_login", ...auth, by: by(c) })
-          : await rootd.call({ op: "mcp_toggle", profile: body.profile, name: body.name, enable: body.enable, ...auth, by: by(c) });
+          : action === "restart"
+            ? await rootd.call({ op: "hermes_restart", unit: body.unit, ...auth, by: by(c) })
+            : await rootd.call({ op: "mcp_toggle", profile: body.profile, name: body.name, enable: body.enable, ...auth, by: by(c) });
       return c.json(r, r.ok ? 200 : rootStatus(r));
     } catch (e) {
       return rootFail(c, e);

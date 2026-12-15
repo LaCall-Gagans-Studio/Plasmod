@@ -857,6 +857,24 @@ class Action(HermesFixture):
         self.assertTrue(r["ok"], r)
         self.assertIn("再起動", r["preview"])
 
+    def test_hermes_restart_for_app(self):
+        """アプリの「Hermes を再起動」: hermes- の .service だけ。パスワードが違えば何もしない。受け口は承認の app.sock だけ"""
+        ask = lambda unit, sock=None, pw=PW: call(sock or self.as_, {"op": "hermes_restart", "unit": unit, "password": pw, "by": "o"})
+        self.assertEqual(ask("hermes-gateway-x.service", self.rs)["code"], "bad_op")
+        for bad in ("plasmod.service", "plasmod-rootd.service", "sshd.service", "hermes-x.timer", "hermes-x.service; id", "hermes-../x.service", None, 5):
+            self.assertEqual(ask(bad)["code"], "bad_arg", bad)
+        pending = lambda: [x for x in call(self.as_, {"op": "list"})["requests"] if x["status"] == "pending"]
+        self.assertFalse(ask("hermes-gateway-x.service", pw="wrong")["ok"])
+        self.assertEqual(pending(), [])  # パスワードが違えば依頼は残さない
+        r = ask("hermes-gateway-x.service")
+        self.assertTrue(r["ok"], r)
+        self.assertEqual(r["status"], "approved", r)
+        st = self.finish(r["id"])
+        self.assertEqual(st["status"], "done", st)
+        script = call(self.as_, {"op": "get", "id": r["id"]})["script"]
+        self.assertRegex(script, r"restart '?hermes-gateway-x\.service'?")
+        self.assertIn("plasmod-rootd が組み立てた", script)
+
     def test_config_set_only_allowed_values(self):
         self.assertEqual(self.action("config.set", "default", "approvals.mode", "off")["code"], "bad_arg")  # 承認を緩める値は入れない
         self.assertEqual(self.action("config.set", "default", "model.default", "x")["code"], "bad_arg")
