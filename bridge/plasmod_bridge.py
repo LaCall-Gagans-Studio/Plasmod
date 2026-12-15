@@ -186,7 +186,8 @@ class Bridge:
             if not tmux_alive(s.tid):
                 break
             txt = pane_text(s.tid)
-            if "Enter to confirm" in txt or "Do you trust" in txt or "Press Enter to continue" in txt:
+            low = txt.lower()  # Claude Code の版によって "Enter to confirm" / "enter to confirm" と表記が違う
+            if "enter to confirm" in low or "do you trust" in low or "press enter to continue" in low:
                 tmux("send-keys", "-t", tmux_name(s.tid), "Enter")
                 continue
             # 警告画面が消え、受け口もつながったら渡してよい。
