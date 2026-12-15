@@ -1,7 +1,7 @@
 // チャットの未読: エージェントだけでなく、どのセッションが未読かも分かる
 import { describe, expect, test } from "bun:test";
 import type { SessionInfo } from "../src/shared/types";
-import { computeUnread } from "../src/web/session-data";
+import { computeUnread, markSessionSeen } from "../src/web/session-data";
 
 const s = (agent: string, id: string, last: number) => ({ agent, id, last, title: id }) as unknown as SessionInfo;
 
@@ -49,5 +49,20 @@ describe("未読（computeUnread）", () => {
     );
     expect([...r.agents]).toEqual(["mica"]);
     expect([...r.sessions]).toEqual(["mica:x"]);
+  });
+});
+
+describe("離れるときの既読（markSessionSeen）", () => {
+  test("見ている間に届いた返事の時刻まで進める。小さい値では戻さない。他のキーは触らない", () => {
+    const seen = { agents: { reki: 50 }, sessions: { "reki:a": 200, "reki:b": 10 } };
+    const r = markSessionSeen(seen, "reki:a", 300);
+    expect(r.sessions).toEqual({ "reki:a": 300, "reki:b": 10 });
+    expect(r.agents).toEqual({ reki: 50 });
+    expect(markSessionSeen(seen, "reki:a", 200)).toBe(seen);
+    expect(markSessionSeen(seen, "reki:a", 100)).toBe(seen);
+    expect(markSessionSeen(seen, "reki:new", 5).sessions["reki:new"]).toBe(5);
+    // 進めた後は、その返事が未読として残らない
+    const after = computeUnread([["reki", [s("reki", "a", 300)]]], r, null);
+    expect(after.sessions.size).toBe(0);
   });
 });

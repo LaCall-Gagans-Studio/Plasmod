@@ -505,6 +505,34 @@ export function computeUnread(lists: readonly (readonly [string, readonly Sessio
 /** 未読。has はエージェントの id、session はセッション（agent と id）で引く。size は未読のエージェントの数 */
 export type ChatUnread = { has: (agent: string) => boolean; size: number; session: (s: { agent: string; id: string }) => boolean };
 
+/** セッションを最後に見た時刻を進める（純関数）。小さい値では戻さない */
+export function markSessionSeen(seen: SeenState, key: string, last: number): SeenState {
+  if (!(last > (seen.sessions[key] ?? 0))) return seen;
+  return { agents: seen.agents, sessions: { ...seen.sessions, [key]: last } };
+}
+
+/** 直前に離れたセッションを既読にする取り直しが終わるのを待つための印（次の未読の計算はこれを待つ） */
+let leavingSeen: Promise<void> | null = null;
+
+/**
+ * 開いていたセッションを離れるとき（別のセッションへ・画面を閉じる）、そのとき一番新しい状態まで既読にする。
+ * 見ている間の既読は15秒ごとの取り直しでしか付かないので、読んでいる最中に届いた返事の分が離れた途端に未読へ戻ってしまう
+ */
+function markLeft(agent: string, session: string): Promise<void> {
+  return getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${agent}`)
+    .then((b) => {
+      const s = b.sessions.find((x) => x.id === session);
+      if (!s) return;
+      const key = sessionKey({ agent, id: session });
+      const local: SeenState = { agents: seenMap(), sessions: sessionSeenMap() };
+      const next = markSessionSeen(local, key, s.last);
+      if (next === local) return;
+      remember(SESSION_SEEN, JSON.stringify(next.sessions));
+      return fetch("/api/chat-seen", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ agents: {}, sessions: { [key]: s.last } }) }).then(() => undefined);
+    })
+    .catch(() => {});
+}
+
 /**
  * 未読のエージェントとセッション。開いているセッション（active）は見ているので、読むたびに既読にする。
  * エージェントを開いただけでは既読にしない（どのセッションが未読か分かるように、セッションを開くまで残す）
@@ -519,6 +547,8 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
     if (!ids) return;
     let alive = true;
     const load = async () => {
+      // 直前に離れたセッションの既読が付くのを待ってから数える（先に数えると、離れた直後だけ未読の丸が出る）
+      if (leavingSeen) await leavingSeen;
       const lists = await Promise.all(
         ids.split(",").map((id) =>
           getJson<{ sessions: SessionInfo[] }>(`/api/sessions/${id}`)
@@ -548,6 +578,12 @@ export function useChatUnread(agents: AgentEntry[], active: { agent: string; ses
     return () => {
       alive = false;
       clearInterval(t);
+      if (activeAgent && activeSession) {
+        const p = markLeft(activeAgent, activeSession).finally(() => {
+          if (leavingSeen === p) leavingSeen = null;
+        });
+        leavingSeen = p;
+      }
     };
   }, [ids, activeAgent, activeSession, hideCron]);
   // 開いたばかりのセッションは、取り直しを待たずに既読に見せる
