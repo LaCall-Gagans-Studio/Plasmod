@@ -3,7 +3,7 @@
 import { ownerProof, SecretInput, useOwnerSecret } from "./owner-auth";
 import { ing } from "./dots";
 import { useCallback, useEffect, useState } from "react";
-import type { Connection, ConnectionState, ConnectionsView } from "../shared/types";
+import type { Connection, ConnectionState, ConnectionsView, VpsService, VpsStatus } from "../shared/types";
 import { fetchRetry } from "./api";
 import { ago } from "./ui";
 
@@ -29,7 +29,7 @@ const dateTime = (ms: number) =>
 
 type Login = { url: string; code: string | null };
 
-async function post(action: "reconnect" | "toggle", body: object): Promise<string> {
+async function post(action: "reconnect" | "toggle" | "restart", body: object): Promise<string> {
   const r = await fetch(`/api/root/connections/${action}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const b = (await r.json().catch(() => ({}))) as { error?: string; id?: string };
   if (!r.ok || !b.id) throw new Error(b.error ?? `HTTP ${r.status}`);
@@ -195,6 +195,106 @@ function Row({ c, onChanged }: { c: Connection; onChanged: () => void }) {
   );
 }
 
+/** 再起動できる Hermes のサービス（hermes- で始まる常駐のもの）。サーバーも同じ条件でしか受け付けない */
+export const hermesUnits = (services: VpsService[]): VpsService[] => services.filter((s) => /^hermes-.+\.service$/.test(s.unit) && !s.oneshot);
+
+/** unit 名を画面の呼び名にする */
+export function hermesUnitLabel(s: VpsService): string {
+  if (s.unit.startsWith("hermes-gateway")) return "Hermes ゲートウェイ（エージェントの本体）";
+  if (s.unit.startsWith("hermes-dashboard")) return "Hermes ダッシュボード";
+  return s.description || s.unit.replace(/\.service$/, "");
+}
+
+/** 設定の「接続」: Hermes の再起動。毎回 root のパスワード。再起動すると動作中のエージェントの作業は中断される */
+function HermesRestart() {
+  const [units, setUnits] = useState<VpsService[] | null>(null);
+  const [target, setTarget] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [doneUnit, setDoneUnit] = useState<string | null>(null);
+  const { method, ready } = useOwnerSecret();
+  const load = useCallback(async () => {
+    try {
+      const r = await fetchRetry("/api/system/vps");
+      const b = (await r.json()) as VpsStatus;
+      if (r.ok) setUnits(hermesUnits(b.services ?? []));
+    } catch {
+      /* 一覧が取れないときは出さない */
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  if (!units?.length) return null;
+  const go = async () => {
+    if (!target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const id = await post("restart", { unit: target, ...(await ownerProof(method, secret, "再起動する")) });
+      const done = await finished(id);
+      if (done.status !== "done") throw new Error("再起動に失敗した");
+      setDoneUnit(target);
+      setTarget(null);
+      setSecret("");
+      void load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const button = "min-h-9 rounded-pill bg-chip/70 px-3.5 text-[12.5px] font-medium text-ink disabled:opacity-50";
+  return (
+    <section className="overflow-hidden rounded-2xl border border-line bg-panel">
+      <div className="flex min-h-11 items-center px-3.5 text-[12.5px] font-semibold text-ink-2">Hermes の再起動</div>
+      <ul className="m-0 list-none border-t border-line p-0">
+        {units.map((s) => (
+          <li key={s.unit} className="px-3.5 py-3 [&:not(:last-child)]:border-b [&:not(:last-child)]:border-line">
+            <div className="flex min-h-6 items-center gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[14px] font-medium">{hermesUnitLabel(s)}</div>
+                <div className="mt-0.5 truncate font-mono text-[11px] text-mute">
+                  {s.unit.replace(/\.service$/, "")} · {s.active === "active" ? "動作中" : s.active}
+                  {s.since ? ` · ${ago(s.since)}から` : ""}
+                </div>
+              </div>
+              {target !== s.unit ? (
+                <button type="button" className={`${button} flex-none`} onClick={() => (setTarget(s.unit), setError(null), setDoneUnit(null))}>
+                  再起動
+                </button>
+              ) : null}
+            </div>
+            {doneUnit === s.unit ? <div className="mt-1.5 text-[12px] text-mute">再起動しました</div> : null}
+            {target === s.unit ? (
+              <form
+                className="mt-2 flex flex-wrap items-center gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void go();
+                }}
+              >
+                <div className="w-full text-[12px] text-orange-ink">動いているエージェントの作業は中断されます。</div>
+                <div className="flex min-w-0 flex-1 items-center">
+                  <SecretInput placeholder="root のパスワード" value={secret} onChange={setSecret} className="min-h-9 w-full min-w-0 rounded-pill bg-chip/70 px-3.5 text-[14px] outline-none focus:bg-chip" />
+                </div>
+                <button type="submit" disabled={busy || !ready(secret)} className={button}>
+                  {busy ? ing("再起動中…") : "再起動する"}
+                </button>
+                <button type="button" disabled={busy} className={button} onClick={() => (setTarget(null), setSecret(""), setError(null))}>
+                  キャンセル
+                </button>
+                {error ? <div className="w-full text-[12px] text-red-ink">{error}</div> : null}
+              </form>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 const sortBy = (items: Connection[]) => [...items].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state) || a.name.localeCompare(b.name));
 
 function Group({ title, items, onChanged, fold }: { title: string; items: Connection[]; onChanged: () => void; fold?: boolean }) {
@@ -271,6 +371,7 @@ export function Connections() {
       {profiles.map((p) => (
         <Group key={p} fold title={`MCP · ${p}`} items={view.connections.filter((c) => c.kind === "mcp" && c.profile === p)} onChanged={() => void load(true)} />
       ))}
+      <HermesRestart />
       {addUrl ? (
         <a href={addUrl} onClick={external(addUrl)} target="_blank" rel="noreferrer" className="flex min-h-11 items-center justify-between gap-3 rounded-2xl border border-dashed border-line-2 px-3.5 py-2.5 text-[13px] text-ink no-underline">
           <span className="flex min-w-0 flex-col">
