@@ -747,46 +747,6 @@ export interface HermesMessage {
   at?: number;
 }
 
-export interface DevPr {
-  repo: string;
-  number: number;
-  title: string;
-  url: string;
-  /** head の commit */
-  sha: string;
-  author: string;
-  draft: boolean;
-  updatedAt: number;
-  additions: number;
-  deletions: number;
-  files: number;
-  summary: string;
-  refs: string[];
-  checks: { state: "success" | "failure" | "pending" | "none"; passed: number; failed: number; pending: number };
-  previewUrl: string | null;
-}
-
-/** マージの承認の依頼（エージェントが頼み、オーナーが画面で承認すると、アプリがマージする） */
-export interface MergeRequest {
-  id: number;
-  repo: string;
-  number: number;
-  /** 頼んだときの head。これと違う commit はマージしない */
-  sha: string;
-  by: string;
-  note: string;
-  status: "pending" | "merged" | "rejected" | "failed";
-  createdAt: number;
-  decidedAt: number | null;
-  result: string;
-}
-
-export interface DevSnapshot {
-  prs: DevPr[];
-  fetchedAt: number;
-  error: string | null;
-}
-
 export interface ShareInfo {
   id: string;
   title: string;

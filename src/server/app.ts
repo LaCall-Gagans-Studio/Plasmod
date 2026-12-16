@@ -14,7 +14,6 @@ import { kanbanRoutes } from "./routes/kanban";
 import { sharesRoutes } from "./routes/shares";
 import { tasksRoutes } from "./routes/tasks";
 import { systemRoutes } from "./routes/system";
-import { devRoutes } from "./routes/dev";
 import { mediaRoutes } from "./routes/media";
 import { sessionsRoutes } from "./routes/sessions";
 import { rootRoutes } from "./routes/root";
@@ -49,7 +48,6 @@ export function createApp(cfg: Config, hub: Hub, store: Store, webRoot: string, 
   sharesRoutes(ctx);
   tasksRoutes(ctx);
   systemRoutes(ctx);
-  devRoutes(ctx);
   mediaRoutes(ctx);
   sessionsRoutes(ctx);
   rootRoutes(ctx);

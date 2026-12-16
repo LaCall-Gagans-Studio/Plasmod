@@ -8,7 +8,6 @@ export interface About {
   owner: string;
   ownerIsDefault: boolean;
   /** PR の依頼先の名前 */
-  devAgent: string;
   /** Claude Code のエージェントの名前（入れていなければ null） */
   claudeAgent?: string | null;
   /** GitHub を設定しているか（開発の画面を出すか） */
@@ -29,7 +28,7 @@ export interface About {
 }
 
 const KEY = "gh-about";
-const FALLBACK: About = { name: "Plasmod", version: "", owner: "オーナー", ownerIsDefault: false, devAgent: "開発", developer: "", repoUrl: "", license: "MIT" };
+const FALLBACK: About = { name: "Plasmod", version: "", owner: "オーナー", ownerIsDefault: false, developer: "", repoUrl: "", license: "MIT" };
 
 function read(): About {
   try {
@@ -43,7 +42,6 @@ let about: About = typeof localStorage === "undefined" ? FALLBACK : read();
 setTimeZone(about.timeZone);
 export const getAbout = () => about;
 export const ownerName = () => about.owner;
-export const devAgentName = () => about.devAgent;
 export const claudeName = () => about.claudeAgent ?? "Claude Code";
 
 export async function loadAbout() {
