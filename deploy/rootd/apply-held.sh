@@ -6,7 +6,7 @@
 # オーナーがアプリで承認したときだけ root で走る（直接は実行しない）。依頼は request-held.sh が作る。
 #
 # やること:
-#   1. COMMIT が、root の clone の origin/main の先頭で、GitHub（web-flow）の署名＋許可した author であることを確かめる
+#   1. COMMIT が、root の clone の origin/main の先頭で、GitHub（web-flow）の署名であることを確かめる
 #   2. LAST..COMMIT で変わった「保留の対象」を、種類ごとの決まった場所に入れる（sudoers は visudo -c を通してから）
 #   3. 自動で入れられないもの（bridge のパッチなど）が残っていれば、入れずに知らせて止まる（exit 3）
 #   4. 自動デプロイを「保留なし」で 1 回走らせ、アプリ本体（/opt）を COMMIT にする
@@ -34,8 +34,7 @@ die() { echo "apply-held: $*" >&2; exit 1; }
 AUTHOR=$(git -C "$REPO" log -1 --format=%ae "$COMMIT")
 COMMITTER=$(git -C "$REPO" log -1 --format=%ce "$COMMIT")
 FPR=$(git -C "$REPO" verify-commit --raw "$COMMIT" 2>&1 | awk '$2=="VALIDSIG"{print $3; exit}')
-ok=0; for a in $ALLOWED_AUTHORS; do [ "$AUTHOR" = "$a" ] && ok=1; done
-[ "$FPR" = "$WEBFLOW_FPR" ] && [ "$COMMITTER" = "noreply@github.com" ] && [ "$ok" = 1 ] || die "オーナーが GitHub の画面でマージした commit ではない"
+[ "$FPR" = "$WEBFLOW_FPR" ] && [ "$COMMITTER" = "noreply@github.com" ] || die "GitHub を通してマージされた commit ではない（author=$AUTHOR）"
 
 # ---- 2. 保留の対象を入れる ----
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT

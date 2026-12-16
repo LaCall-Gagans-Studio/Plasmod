@@ -1,9 +1,10 @@
 #!/bin/bash
 # Plasmod の自動デプロイ（root の systemd timer から2分おきに呼ばれる）。
 #
-# 入れてよいのは「GitHub の画面で、許可したアカウントがマージした commit」だけ:
-#   - main の先頭が GitHub（web-flow）の鍵で署名されている
-#   - author が ALLOWED_AUTHORS のどれか
+# 入れてよいのは「GitHub を通してマージされた commit」だけ:
+#   - main の先頭が GitHub（web-flow）の鍵で署名され、committer が GitHub である
+# 「だれがマージしたか」（author）は見ない。main へのマージをオーナーだけに絞るのは、GitHub のブランチ保護の役目。
+# （author のメールはアカウント名を変えると変わり、変えるたびに自動デプロイが止まったため、照合をやめた）
 # 開発エージェント（cc）の ~/work は使わない。GitHub から root 所有の場所に取ってくる。
 # ビルドとテストは権限の無い BUILD_USER で行い、通ったら /opt に入れて restart → 動作確認。
 # だめなら前の版に戻す。root の作業が要る変更（仲介・bridge・sudoers など）は自動では入れない。
@@ -15,7 +16,7 @@ CONF=${PLASMOD_DEPLOY_CONF:-/etc/plasmod-deploy/deploy.conf}
 # shellcheck source=/dev/null
 . "$CONF"
 
-: "${REPO_URL:?}" "${ALLOWED_AUTHORS:?}" "${WEBFLOW_FPR:?}"
+: "${REPO_URL:?}" "${WEBFLOW_FPR:?}"
 STATE=${STATE:-/var/lib/plasmod-deploy}
 APP=${APP:-/opt/plasmod}
 SERVICE=${SERVICE:-plasmod}
@@ -70,11 +71,9 @@ AUTHOR=$(git -C "$REPO" log -1 --format=%ae "$NEW")
 COMMITTER=$(git -C "$REPO" log -1 --format=%ce "$NEW")
 SIG=$(git -C "$REPO" verify-commit --raw "$NEW" 2>&1 || true)
 FPR=$(printf '%s\n' "$SIG" | awk '$2=="VALIDSIG"{print $3; exit}')
-ok_author=0
-for a in $ALLOWED_AUTHORS; do [ "$AUTHOR" = "$a" ] && ok_author=1; done
-if [ "$FPR" != "$WEBFLOW_FPR" ] || [ "$COMMITTER" != "noreply@github.com" ] || [ "$ok_author" != 1 ]; then
+if [ "$FPR" != "$WEBFLOW_FPR" ] || [ "$COMMITTER" != "noreply@github.com" ]; then
   once "$NEW" && notify "自動デプロイを止めた" "$SHORT $SUBJECT
-GitHub の画面でオーナーがマージした commit ではないので、入れなかった（author=$AUTHOR, 署名=${FPR:-なし}）。" 4
+GitHub を通してマージされた commit ではないので、入れなかった（author=$AUTHOR, 署名=${FPR:-なし}）。" 4
   exit 0
 fi
 
