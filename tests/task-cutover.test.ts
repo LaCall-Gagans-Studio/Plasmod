@@ -86,6 +86,17 @@ describe("タスクの番号・レポート・バッジ", () => {
     expect(s.bySource("github", "org/app#3")!.status).toBe("todo");
   });
 
+  test("PR 同期の完了は同期が作った PR のタスクだけ。issue など他が作った github のカードは閉じない", () => {
+    const s = new TaskStore(new Store(":memory:").db);
+    const issue = s.upsert({ source: "github", key: "org/app#issue127", title: "issue", status: "todo" }, "hermes/default", 1000).task;
+    const pr: DevPr = { repo: "org/app", number: 1, title: "PR1", url: "https://example.com/1", sha: "abc1234", author: "a", draft: false, updatedAt: 0, additions: 0, deletions: 0, files: 0, summary: "要約", refs: [], checks: { state: "none", passed: 0, failed: 0, pending: 0 }, previewUrl: null };
+    s.syncPrs([pr], true, 2000);
+    s.syncPrs([], true, 3000); // PR が閉じた
+    expect(s.bySource("github", "org/app#1")!.status).toBe("done");
+    expect(s.bySource("github", "org/app#issue127")!.status).toBe("todo");
+    expect(s.get(issue.id)!.status).toBe("todo");
+  });
+
   test("API: 番号のバッジはタスクから・カードからタスクにする", async () => {
     const store = new Store(":memory:");
     const tasks = new TaskStore(store.db);

@@ -665,6 +665,7 @@ export class TaskStore {
    *   無い → Todo で作る／開いている → 題名だけ合わせる（本文はオーナーが書き足すので触らない）
    *   オーナーが閉じた・消したもの → 戻さない
    * complete のときだけ、開いている一覧に無くなった PR のタスクを完了にする（マージ・クローズ）
+   *   対象はこの同期が作ったもの（created_by='github'）だけ。issue など別の担当が source=github で作ったカードは触らない
    */
   syncPrs(prs: DevPr[], complete: boolean, now = Date.now()): boolean {
     return this.db.transaction(() => {
@@ -694,7 +695,7 @@ export class TaskStore {
         }
       }
       if (!complete) return changed;
-      const rows = this.db.query("SELECT id, source_key AS k, updated_at AS u FROM tasks WHERE source = 'github' AND status IN ('inbox','todo','doing')").all() as { id: number; k: string; u: number }[];
+      const rows = this.db.query("SELECT id, source_key AS k, updated_at AS u FROM tasks WHERE source = 'github' AND created_by = 'github' AND status IN ('inbox','todo','doing')").all() as { id: number; k: string; u: number }[];
       for (const r of rows) {
         if (open.has(r.k)) continue;
         const at = Math.max(now, r.u + 1);
