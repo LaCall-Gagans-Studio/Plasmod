@@ -13,6 +13,7 @@ import type { Database } from "bun:sqlite";
 import type { AppTaskLinks, AppTaskList, TaskSummaryItem } from "../shared/types";
 import { normalizeTags } from "./memos";
 import { normalizeAliases } from "../shared/aliases";
+import { normalizeChoices } from "../shared/choices";
 import { SearchIndex } from "./search";
 import { type TaskStatus, type TaskDoneReason, TASK_STATUSES, LEGACY_DISMISSED, statusLabel, OPEN, type Task, type TaskEvent, TaskError, type TaskInput, type MirrorInput, GONE, type UpsertResult, NAME_RE, STATUS_LABEL, KINDS, clean, LOOSE_KEY_SOURCES, keyParts, sameLooseKey, titleScore, TITLE_WINDOW_MS, TAGS, OPEN_CHILDREN, type Row, toTask } from "./task-model";
 import { config } from "./config";
@@ -83,6 +84,8 @@ export class TaskStore {
     if (!cols.includes("parent_id")) db.exec("ALTER TABLE tasks ADD COLUMN parent_id INTEGER REFERENCES tasks(id)");
     // エイリアス（別名）。JSON の配列。検索で引くだけ
     if (!cols.includes("aliases")) db.exec("ALTER TABLE tasks ADD COLUMN aliases TEXT NOT NULL DEFAULT '[]'");
+    // AI が付ける選択肢（最大3つ）。JSON の配列 [{label, instruction}]
+    if (!cols.includes("choices")) db.exec("ALTER TABLE tasks ADD COLUMN choices TEXT NOT NULL DEFAULT '[]'");
     db.exec(`
       CREATE TABLE IF NOT EXISTS task_tags (
         task_id INTEGER NOT NULL REFERENCES tasks(id),
@@ -250,6 +253,7 @@ export class TaskStore {
       url,
       agent: agent && NAME_RE.test(agent) ? agent : null,
       propose: [...new Set((i.propose ?? []).map((p) => p.toLowerCase().trim()).filter((p): p is "kanban" | "task" => p === "kanban" || p === "task"))],
+      choices: normalizeChoices(i.choices),
       project: i.project,
       due,
       eventAt: typeof i.eventAt === "number" && Number.isFinite(i.eventAt) ? Math.round(i.eventAt) : null,
@@ -282,27 +286,30 @@ export class TaskStore {
       if (!cur) {
         const r = this.db
           .query(
-            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, agent, propose, project_id, due, created_by, event_at, inbox_at, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO tasks (ref, title, body, kind, status, source, source_key, url, agent, propose, choices, project_id, due, created_by, event_at, inbox_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.status, v.source, v.key, v.url, v.agent, JSON.stringify(v.propose), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now);
+          .run(this.refFor(v.source, v.key), v.title, v.body, v.kind, v.status, v.source, v.key, v.url, v.agent, JSON.stringify(v.propose), JSON.stringify(v.choices), this.projectId(v.project, now), v.due, author, v.eventAt, now, now, now);
         const id = Number(r.lastInsertRowid);
         this.event(id, "create", author, `${v.source}: ${v.key}${v.status === "inbox" ? "" : `（${STATUS_LABEL[v.status]}で登録）`}`, now);
         return { action: "created", task: this.fresh(id) };
       }
       const newer = v.eventAt !== null && v.eventAt > (cur.decidedAt ?? cur.createdAt) && v.eventAt > (cur.eventAt ?? 0);
       if (cur.status === "done" && !newer) return { action: "ignored", reason: "完了（判断のあとに元の新しい動きが無い）", task: cur };
-      const changed = v.title !== cur.title || v.body !== cur.body || v.url !== cur.url || v.due !== cur.due;
+      const newChoices = JSON.stringify(v.choices);
+      // 選択肢は、付けて来たときだけ入れ替える（付けずに来た更新で消さない）
+      const choicesChanged = v.choices.length > 0 && newChoices !== JSON.stringify(cur.choices ?? []);
+      const changed = v.title !== cur.title || v.body !== cur.body || v.url !== cur.url || v.due !== cur.due || choicesChanged;
       // 完了したものは、元に新しい動きがあれば BackLog に戻す（返事が来た・催促が来た。オーナーの手が要るかもしれない）
       const reopen = cur.status === "done" && newer;
       if (!changed && !reopen && !(v.eventAt && v.eventAt > (cur.eventAt ?? 0))) return { action: "unchanged", task: cur };
       const at = Math.max(now, cur.updatedAt + 1);
       this.db
         .query(
-          `UPDATE tasks SET title = ?, body = ?, url = ?, due = COALESCE(?, due), kind = ?, agent = COALESCE(?, agent), propose = ?,
+          `UPDATE tasks SET title = ?, body = ?, url = ?, due = COALESCE(?, due), kind = ?, agent = COALESCE(?, agent), propose = ?, choices = CASE WHEN ? = '[]' THEN choices ELSE ? END,
              event_at = MAX(COALESCE(event_at, 0), COALESCE(?, 0)), status = ?, inbox_at = ?, updated_at = ? WHERE id = ?`,
         )
-        .run(v.title, v.body, v.url, v.due, v.kind, v.agent, JSON.stringify(v.propose), v.eventAt, reopen ? "inbox" : cur.status, reopen ? at : cur.inboxAt, at, cur.id);
+        .run(v.title, v.body, v.url, v.due, v.kind, v.agent, JSON.stringify(v.propose), newChoices, newChoices, v.eventAt, reopen ? "inbox" : cur.status, reopen ? at : cur.inboxAt, at, cur.id);
       this.event(cur.id, reopen ? "reopen" : "update", author, reopen ? "元に新しい動きがあったので、BackLog に戻した" : "見回りが中身を更新した", at);
       return { action: reopen ? "reopened" : "updated", task: this.fresh(cur.id) };
     })();

@@ -124,18 +124,34 @@ const SNOOZES: { id: SnoozeKind; label: string }[] = [
 ];
 const laterOption = (card: Card) => card.options.find((o) => o.id === "later");
 
-/** 控えめな選択肢。「あとで」は長押しで、伏せる長さを選べる */
-function QuietOption({ o, first, busy, onChoose, onLong }: { o: CardOption; first: boolean; busy: boolean; onChoose: () => void; onLong?: () => void }) {
+/** 下の1列（あとで・完了・不要）に並べる選択肢。並びはこの順で、中央の「完了」だけを光らせる */
+const BOTTOM_RANK: Record<string, number> = { later: 0, ok: 1, complete: 1, done: 1, dismiss: 2, archive: 2 };
+const isDoneOption = (o: CardOption) => BOTTOM_RANK[o.id] === 1;
+/** 選択肢を、上に積むもの（AI の選択肢など）と下の1列に分ける */
+export function splitOptions(options: CardOption[]): { main: CardOption[]; bottom: CardOption[] } {
+  return {
+    main: options.filter((o) => !(o.id in BOTTOM_RANK)),
+    bottom: options.filter((o) => o.id in BOTTOM_RANK).sort((x, y) => BOTTOM_RANK[x.id] - BOTTOM_RANK[y.id]),
+  };
+}
+
+/** 下の1列の1つ分。「完了」は黄色に光らせる。「あとで」は長押しで、伏せる長さを選べる */
+function BottomOption({ o, busy, onChoose, onLong }: { o: CardOption; busy: boolean; onChoose: () => void; onLong?: () => void }) {
   const press = useLongPress(() => onLong?.());
+  const glow = isDoneOption(o);
   return (
     <button
       {...(onLong ? press : {})}
       disabled={busy}
       onClick={onChoose}
-      className={`gh-nocallout flex flex-1 flex-col items-center justify-center py-1.5 text-[15px] font-bold text-mute disabled:opacity-50 ${first ? "" : "border-l border-line"}`}
+      title={o.hint}
+      className={`gh-nocallout flex min-h-[52px] items-center justify-center rounded-pill border px-2 text-[15px] font-bold disabled:opacity-50 ${
+        glow
+          ? "border-transparent bg-approve text-on-approve shadow-[0_0_18px_3px_color-mix(in_srgb,var(--color-approve)_55%,transparent)]"
+          : "border-line text-mute"
+      }`}
     >
       {o.label}
-      {o.hint && <span className="text-[11px] font-normal opacity-80">{o.hint}</span>}
     </button>
   );
 }
@@ -159,6 +175,15 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   }, [text]);
   const [busy, setBusy] = useState(false);
   const [laterOpen, setLaterOpen] = useState(false);
+  /** 「直接指示」で開くコメント欄。書きかけがあるうちは閉じない */
+  const [directOpen, setDirectOpen] = useState(false);
+  // 開いたら入力欄へ（閉じている間は inert なので、開いた描画のあとで）
+  useEffect(() => {
+    if (!directOpen) return;
+    // 押した操作の後始末（ボタンへのフォーカス）が終わってから入力欄へ
+    const t = setTimeout(() => area.current?.focus({ preventScroll: true }), 60);
+    return () => clearTimeout(t);
+  }, [directOpen]);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   /** 押したら、もう判断済みだった */
@@ -175,6 +200,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
     setError(null);
     setDone(null);
     setStale(false);
+    setDirectOpen(false);
   }, [cardKey]);
 
   // 判断のあと次のカードへ移るとき、その時点の一覧で選ぶ（setTimeout の中で古い一覧を見ない）
@@ -224,6 +250,7 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
 
   const choose = async (o: CardOption, snooze?: SnoozeKind) => {
     if (o.needsText && !text.trim()) {
+      setDirectOpen(true);
       setError("返事を書いてから選んでください");
       return;
     }
@@ -343,8 +370,8 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
   const to = targets[who % Math.max(targets.length, 1)] ?? p;
   /** 添付はカンバンのカードにだけ付けられる */
   const canAttach = !!card.taskId;
-  const main = card.options.filter((o) => o.tone !== "quiet");
-  const quiet = card.options.filter((o) => o.tone === "quiet");
+  const { main, bottom } = splitOptions(card.options);
+  const commentOpen = directOpen || !!text.trim() || files.length > 0;
   return (
     <div className="mx-auto flex h-full max-w-[520px] flex-col md:max-w-[760px] lg:grid lg:max-w-[1180px] lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-[auto_auto_minmax(0,1fr)] lg:gap-x-10">
       <div className="lg:col-span-2"><Remaining cards={snap.cards} current={card.key} /></div>
@@ -413,8 +440,48 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
       <div className="flex flex-col gap-2.5 p-4 pb-[max(env(safe-area-inset-bottom),18px)] lg:self-start lg:pt-4">
         {error && <div className="rounded-xl bg-orange/10 px-3 py-2 text-sm text-orange-ink" role="alert">{error}</div>}
         {uploading && <div className="px-2"><UploadBar ratio={uploading.ratio} files={uploading.files} /></div>}
+        {done ? (
+          <div className="flex min-h-[52px] items-center justify-center rounded-pill bg-lime-soft text-[15px] font-bold text-lime-ink">
+            「{done}」で{p.name}に返しました
+          </div>
+        ) : (
+          <>
+            {main.map((o) => (
+              <button
+                key={o.id}
+                disabled={busy}
+                onClick={() => choose(o)}
+                className={`flex min-h-[52px] flex-col items-center justify-center rounded-pill border py-1.5 text-[15px] font-bold disabled:opacity-50 ${TONE[o.tone]}`}
+              >
+                {o.label}
+                {o.hint && <span className="text-[11px] font-normal opacity-70">{o.hint}</span>}
+              </button>
+            ))}
         {!done && (
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col">
+            {/* 直接指示: 押すとコメント欄が開く（書きかけがあるうちは開いたまま） */}
+            <button
+              type="button"
+              onClick={() => {
+                if (commentOpen && !text.trim() && !files.length) setDirectOpen(false);
+                else setDirectOpen(true);
+              }}
+              aria-expanded={commentOpen}
+              aria-controls="card-direct"
+              disabled={busy}
+              className={`flex min-h-[52px] items-center justify-center gap-2 rounded-pill border text-[15px] font-bold transition-colors duration-200 disabled:opacity-50 ${commentOpen ? "border-ink text-ink" : "border-line-2 text-ink-2"}`}
+            >
+              <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z" /></svg>
+              直接指示
+              <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4} aria-hidden="true" className={`transition-transform duration-300 motion-reduce:transition-none ${commentOpen ? "rotate-180" : ""}`}><path d="M6 9l6 6 6-6" /></svg>
+            </button>
+            <div
+              id="card-direct"
+              inert={!commentOpen}
+              className={`grid transition-[grid-template-rows,opacity,margin,visibility] duration-300 ease-out motion-reduce:transition-none ${commentOpen ? "visible mt-2 grid-rows-[1fr] opacity-100" : "invisible mt-0 grid-rows-[0fr] opacity-0"}`}
+            >
+              <div className="min-h-0 overflow-hidden px-px py-px">
+                <div className={`flex flex-col gap-1.5 transition-transform duration-300 ease-out motion-reduce:transition-none ${commentOpen ? "translate-y-0" : "-translate-y-2"}`}>
             {files.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {files.map((f, i) => (
@@ -473,30 +540,16 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                 </button>
               </div>
             </div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
-        {done ? (
-          <div className="flex min-h-[52px] items-center justify-center rounded-pill bg-lime-soft text-[15px] font-bold text-lime-ink">
-            「{done}」で{p.name}に返しました
-          </div>
-        ) : (
-          <>
-            {main.map((o) => (
-              <button
-                key={o.id}
-                disabled={busy}
-                onClick={() => choose(o)}
-                className={`flex min-h-[52px] flex-col items-center justify-center rounded-pill border py-1.5 text-[15px] font-bold disabled:opacity-50 ${TONE[o.tone]}`}
-              >
-                {o.label}
-                {o.hint && <span className="text-[11px] font-normal opacity-70">{o.hint}</span>}
-              </button>
-            ))}
-            {/* 控えめな選択肢（あとで・不要）は、つなげて1本のボタンにする */}
-            {quiet.length > 0 && (
-              <div className="flex min-h-[52px] overflow-hidden rounded-pill border border-line">
-                {quiet.map((o, i) => (
-                  <QuietOption key={o.id} o={o} first={i === 0} busy={busy} onChoose={() => choose(o)} onLong={o.id === "later" ? () => setLaterOpen(true) : undefined} />
+            {/* 下の1列: あとで・完了・不要。完了を中央で黄色に光らせる */}
+            {bottom.length > 0 && (
+              <div className={`grid gap-2 ${bottom.length >= 3 ? "grid-cols-3" : bottom.length === 2 ? "grid-cols-2" : "grid-cols-1"}`}>
+                {bottom.map((o) => (
+                  <BottomOption key={o.id} o={o} busy={busy} onChoose={() => choose(o)} onLong={o.id === "later" ? () => setLaterOpen(true) : undefined} />
                 ))}
               </div>
             )}

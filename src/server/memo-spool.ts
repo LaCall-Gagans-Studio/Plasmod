@@ -203,6 +203,7 @@ export class MemoSpool {
             url: str("url") ?? null,
             agent: str("agent") ?? null,
             propose: Array.isArray(a.propose) ? (a.propose as string[]).filter((x) => typeof x === "string") : [],
+            choices: a.choices,
             project: str("project") ?? null,
             due: str("due") ?? null,
             eventAt: eventAt !== null && Number.isFinite(eventAt) ? eventAt : null,

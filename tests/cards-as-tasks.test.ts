@@ -120,13 +120,13 @@ describe("カードの判断はタスクに残る（Hub）", () => {
 });
 
 describe("仕分け待ち（triage）も BackLog のタスク", () => {
-  test("カードになり、自分でやる・あとで・不要（「〇〇に任せる」は出さない）", () => {
+  test("カードになり、あとで・不要だけ（「自分でやる」「〇〇に任せる」は出さない）", () => {
     const { tasks, cards } = setup();
     const profiles = [...PROFILES, { id: "dev", name: "開発くん", initial: "つ", color: "#000" }, { id: "audit", name: "監査", initial: "監", color: "#000", team: "watch" as const }];
     const cs = deriveCards(board(kt({ id: "k5", status: "triage", assignee: "dev" })), [], profiles, NONE, NOW, [], () => tasks.inbox(), "default", (i) => tasks.mirror(i, new Set(["kanban"]), NOW));
     expect(cs).toHaveLength(1);
     expect(cs[0]).toMatchObject({ key: "task:k5", kind: "triage", statusLabel: "仕分け" });
-    expect(cs[0].options.map((o) => o.id)).toEqual(["mine", "later", "archive"]);
+    expect(cs[0].options.map((o) => o.id)).toEqual(["later", "archive"]);
     expect(tasks.inbox()[0]).toMatchObject({ source: "kanban", kanbanId: "k5" });
     expect(tasks.events(tasks.inbox()[0].id)[0].text).toContain("仕分け待ちになった");
     void cards;
@@ -180,13 +180,11 @@ describe("カードの操作（2026-10-29）", () => {
     return { hub, tasks, source };
   }
 
-  test("どの種類にも「自分でやる」「不要」。止まったカンバンで自分でやる → カンバンは片付け、タスクはやる", async () => {
+  test("「自分でやる」は選択肢に無い。止まったカンバンは あとで・不要 があり、不要 → カンバンは片付け", async () => {
     const { hub, tasks, source } = await hubWith();
     const c = hub.cards().find((x) => x.key === "task:t_8f2a")!;
-    expect(c.options.map((o) => o.id)).toEqual(["approve", "revise", "mine", "later", "dismiss"]);
-    await hub.act(c.key, "mine", "こっちでやる", "app");
-    expect(source.log).toContain("archive t_8f2a");
-    expect(tasks.get(c.recordTaskId!)?.status).toBe("todo");
+    expect(c.options.map((o) => o.id)).toEqual(["approve", "revise", "later", "dismiss"]);
+    await expect(hub.act(c.key, "mine", "こっちでやる", "app")).rejects.toThrow("選択肢 mine はこのカードに無い");
     const r = hub.cards().find((x) => x.key === "task:t_91c0")!;
     await hub.act(r.key, "dismiss", "", "app");
     expect(source.log).toContain("archive t_91c0");

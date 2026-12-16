@@ -544,6 +544,12 @@ export type AppTaskStatus = "inbox" | "todo" | "doing" | "done";
 /** Done の理由。null は普通の完了 */
 export type AppTaskDoneReason = "unneeded";
 
+/** AI がカードに付ける選択肢（押すと instruction を担当に渡して任せる） */
+export interface TaskChoice {
+  label: string;
+  instruction: string;
+}
+
 export interface AppTask {
   id: number;
   /** 番号（TASK-123）。取り込んだものは元の番号、アプリで作ったものは続きの番号 */
@@ -568,6 +574,8 @@ export interface AppTask {
   /** 「任せる」ときの渡し先（プロファイル） */
   agent: string | null;
   propose: ("kanban" | "task")[];
+  /** AI が付けた選択肢（最大3つ）。無ければ空・未設定 */
+  choices?: TaskChoice[];
   project: string | null;
   /** YYYY-MM-DD */
   due: string | null;

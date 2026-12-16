@@ -1,40 +1,37 @@
 // カンバンと承認依頼から、トップのカードとウォッチングの図を組み立てる（純粋関数）。
 import type {
-  AgentNode, AgentProfile, Board, Card, CardOption, HermesApproval, InboxKind, KanbanTask, PermissionRequest, SnoozeKind,
+  AgentNode, AgentProfile, Board, Card, CardOption, HermesApproval, InboxKind, KanbanTask, PermissionRequest, SnoozeKind, TaskChoice,
 } from "../shared/types";
 import { CLAUDE_AGENT, findProfile, staleHours, teamOfProfile } from "../shared/types";
 import type { MirrorInput, Task } from "./tasks";
 import { config } from "./config";
 import { tzOffsetMs } from "../shared/time";
+import { MAX_CHOICES, choiceId } from "../shared/choices";
 
 // ボタンの言葉（2026-10-29）: 押すとタスクがどの状態に移るかで揃える。状態は BackLog・やる・任せ中・完了 の4つ。
 // hint は「→ 移る先。起きること」の形
 const LATER: CardOption = { id: "later", label: "あとで", tone: "quiet", hint: "BackLog のまま、しばらく伏せる" };
 const DISMISS: CardOption = { id: "dismiss", label: "不要", tone: "quiet", hint: "→ Done（不要）。誰にも頼まない" };
-const MINE: CardOption = { id: "mine", label: "自分でやる", tone: "default", hint: "→ Todo。自分のタスクに残す" };
 const DONE: CardOption = { id: "ok", label: "完了", tone: "muted", hint: "→ Done。見たので閉じる" };
-// カンバンのカード（止まった・レビュー・仕分け）でも、どの種類にも「自分でやる」「不要」を出す。カンバンのカードはアーカイブする
-const MINE_KANBAN: CardOption = { id: "mine", label: "自分でやる", tone: "default", hint: "→ Todo。カンバンのカードは片付ける" };
+// 「自分でやる」は選択肢にしない（2026-12-16）。AI がカードを作るときに付ける最大3つの選択肢（choice-1〜3）と、
+// 下の「あとで／完了／不要」だけにする。カンバンのカードの不要はアーカイブする
 const DISMISS_KANBAN: CardOption = { id: "dismiss", label: "不要", tone: "quiet", hint: "→ Done（不要）。カンバンも片付け" };
 
 export const OPTIONS = {
   blocked: [
     { id: "approve", label: "進めて", tone: "primary", hint: "→ AI-Driven。止まっていた作業を再開してもらう" },
     { id: "revise", label: "指示して進めて", tone: "default", needsText: true, hint: "→ AI-Driven。書いた指示を渡して再開してもらう" },
-    MINE_KANBAN,
     LATER,
     DISMISS_KANBAN,
   ],
   review: [
     { id: "complete", label: "完了", tone: "muted", hint: "→ Done。カンバンのカードも完了にする" },
     { id: "changes", label: "やり直し", tone: "default", needsText: true, hint: "→ AI-Driven。書いた内容でやり直してもらう" },
-    MINE_KANBAN,
     LATER,
     DISMISS_KANBAN,
   ],
   note: [
     { id: "done", label: "完了", tone: "muted", hint: "→ Done。メモを閉じる" },
-    MINE,
     LATER,
   ],
   permission: [
@@ -66,7 +63,7 @@ function taskBody(t: KanbanTask): string {
  */
 export function triageOptions(_t: KanbanTask, _profiles: AgentProfile[]): CardOption[] {
   // 「〇〇に任せる」は出さない（任せるときは、カードの「〇〇と話す」から既定の AI に頼み、そこから振り分けてもらう）
-  return [{ ...MINE_KANBAN, tone: "primary" }, LATER, { id: "archive", label: "不要", tone: "quiet", hint: "→ Done（不要）。カンバンも片付け" }];
+  return [LATER, { id: "archive", label: "不要", tone: "quiet", hint: "→ Done（不要）。カンバンも片付け" }];
 }
 
 export function taskCard(t: KanbanTask, profiles: AgentProfile[]): Card | null {
@@ -159,6 +156,8 @@ export interface InboxMeta {
   source?: string;
   /** エージェントの提案: kanban（agent に起こす）/ task（タスクに残す） */
   propose: ("kanban" | "task")[];
+  /** AI が付けた選択肢（最大3つ）。ボタンは choice-1〜3 */
+  choices?: TaskChoice[];
   /** 見出し行を除いた本文 */
   text: string;
 }
@@ -168,23 +167,22 @@ export interface InboxMeta {
  * メールの返信は「下書きを頼む」（送るのは自分）。Beeper は見るだけなので返信の選択肢を出さない。
  */
 export function inboxOptions(m: InboxMeta, delegateName: string): CardOption[] {
-  // 「〇〇に任せる」は出さない。任せるときは「〇〇と話す」で既定の AI に頼み、そこから振り分けてもらう（delegateName は互換のため残す）
+  // 「〇〇に任せる」「自分でやる」は出さない。任せるときは AI が付けた選択肢か「〇〇と話す」で頼む（delegateName は互換のため残す）
   void delegateName;
-  const proposals: CardOption[] = m.propose.filter((p) => p === "task").map(() => ({ id: "task", label: "自分でやる", tone: "default", hint: "→ Todo。自分のタスクに残す" }));
-  const base: CardOption[] =
-    m.kind === "reply" && m.source !== "beeper"
-      ? [
-          { id: "draft", label: "下書きを頼む", tone: "default", hint: "→ AI-Driven。返信の下書きまで作ってもらう（送るのは自分）" },
-          { id: "dismiss", label: "返信不要", tone: "default", hint: "→ Done（不要）。返信しない" },
-        ]
+  // AI が付けた選択肢（最大3つ）。押すと、その指示を担当に渡して任せる。目立たせるのは下の「完了」だけなので tone は default
+  const choices: CardOption[] = (m.choices ?? []).slice(0, MAX_CHOICES).map((c, i) => ({
+    id: choiceId(i),
+    label: c.label,
+    tone: "default",
+    hint: "→ AI-Driven。この指示で任せる",
+  }));
+  // 選択肢が付いていない古いカードの返信だけは、下書きを頼めるようにしておく（Beeper は見るだけ）
+  const fallback: CardOption[] =
+    !choices.length && m.kind === "reply" && m.source !== "beeper"
+      ? [{ id: "draft", label: "下書きを頼む", tone: "default", hint: "→ AI-Driven。返信の下書きまで作ってもらう（送るのは自分）" }]
       : [];
-  // 確認は「見たので閉じる」が主（完了）
-  const opts = [...(m.kind === "confirm" ? [DONE] : []), ...proposals, ...base];
-  // 先頭を強調する。ただし「完了」（見たので閉じる）は灰色のまま
-  if (opts.length && opts[0].id !== DONE.id) opts[0] = { ...opts[0], tone: "primary" };
-  opts.push(LATER);
-  if (!opts.some((o) => o.id === "dismiss")) opts.push(DISMISS);
-  return opts;
+  // 下の並びは あとで・完了・不要（CardView が中央の「完了」を光らせる）
+  return [...choices, ...fallback, LATER, DONE, DISMISS];
 }
 
 /** オーナー宛てのカンバンのカード。エージェントがカンバンで直接頼んできたものを、取りこぼさずにカードにする */
@@ -204,16 +202,11 @@ export function inboxCard(t: KanbanTask, profiles: AgentProfile[], hub = "defaul
   };
 }
 
-/** アプリのタスク（BackLog）から作るカード。選択肢は受信箱と同じに「自分でやる」を足す */
+/** アプリのタスク（BackLog）から作るカード。選択肢は受信箱と同じ（AI が付けた選択肢＋あとで・完了・不要） */
 export function appTaskCard(t: Task, profiles: AgentProfile[], hub = "default"): Card {
-  const m: InboxMeta = { kind: t.kind, agent: t.agent ?? undefined, ref: t.sourceKey ?? undefined, url: t.url ?? undefined, source: t.source, propose: t.propose, text: t.body };
+  const m: InboxMeta = { kind: t.kind, agent: t.agent ?? undefined, ref: t.sourceKey ?? undefined, url: t.url ?? undefined, source: t.source, propose: t.propose, choices: t.choices, text: t.body };
   const delegateName = profileOf(profiles, m.agent ?? hub).name;
   const opts = inboxOptions(m, delegateName);
-  // 「自分でやる」は「あとで」の前に置く（提案の「タスクにする」があれば、それと同じなので足さない）
-  if (!opts.some((o) => o.id === "task")) {
-    const at = opts.findIndex((o) => o.id === "later");
-    opts.splice(at < 0 ? opts.length : at, 0, MINE);
-  }
   const who = t.createdBy.startsWith("hermes/") ? t.createdBy.slice("hermes/".length) : t.createdBy;
   return {
     key: `apptask:${t.id}`,
@@ -226,8 +219,7 @@ export function appTaskCard(t: Task, profiles: AgentProfile[], hub = "default"):
     options: opts,
     appTaskId: t.id,
     ...(t.ref ? { recordRef: t.ref } : {}),
-    ...(t.propose.length ? { proposals: opts.filter((o) => o.id === "kanban" || o.id === "task").map((o) => o.label) } : {}),
-    source: t.source,
+        source: t.source,
     ...(t.agent ? { delegate: t.agent } : {}),
     ...(t.sourceKey && t.source !== "mail" && t.source !== "beeper" ? { ref: t.sourceKey } : {}),
     ...(t.url ? { url: t.url } : {}),
