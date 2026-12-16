@@ -9,8 +9,7 @@ import { Hub } from "./hub";
 import { BrokerSource, FixtureSource } from "./kanban";
 import { Notifier } from "./notify";
 import { NotifyFeed } from "./notify-feed";
-import { DevService, GitHub } from "./dev";
-import { MergeDesk } from "./merge";
+import { GitHub } from "./github";
 import { HermesApi, parseHermesApi, SessionService } from "./sessions";
 import { SessionIndexer } from "./session-index";
 import { ConnectionWatch } from "./connections";
@@ -100,7 +99,6 @@ if (source instanceof BrokerSource) {
   void boot(0);
 }
 new SessionIndexer(sessions, hub.search, (agent) => store.sessionMarks(agent), undefined, () => registry.searchExcluded()).start();
-const dev = new DevService(config.githubToken ? new GitHub(config.githubToken, fetch, config.githubApi) : null, config.githubOwner);
 const shares = new ShareStore(join(config.dataDir, "shares"));
 setInterval(() => shares.sweep(), 3600_000);
 const system = new SystemService(
@@ -119,24 +117,13 @@ const tasks = new TaskStore(store.db, config.taskRefPrefix);
 const projects = new ProjectStore(store.db, memos, tasks);
 const habits = new HabitStore(store.db);
 hub.setTasks(tasks);
-dev.onPrs = (prs, complete) => {
-  if (tasks.syncPrs(prs, complete)) hub.changed();
-};
-dev.start();
-const merge = new MergeDesk(store.db, () => dev.snapshot().prs, tasks, config.githubMergeToken ? new GitHub(config.githubMergeToken, fetch, config.githubApi) : null, config.mergeMethod);
-// マージの依頼は、Hermes の承認と同じ承認カードに出す（許可＝マージ・拒否＝取り下げ）
 hub.setApprovals({
-  pendingApprovals: () => [...sessions.pendingApprovals(), ...merge.approvals()],
-  answerApproval: (id, choice) => (id.startsWith("merge:") ? merge.answer(id, choice) : sessions.answerApproval(id, choice)),
+  pendingApprovals: () => sessions.pendingApprovals(),
+  answerApproval: (id, choice) => sessions.answerApproval(id, choice),
 });
-merge.onRequest = () => hub.changed();
-merge.onMerged = () => {
-  void dev.refresh();
-  hub.changed();
-};
 if (config.memoSpool) {
   const agents = agentUids(config.memoAgents, readFileSync("/etc/passwd", "utf8"));
-  new MemoSpool(memos, config.memoSpool, agents, tasks, () => hub.changed(), habits, merge).start();
+  new MemoSpool(memos, config.memoSpool, agents, tasks, () => hub.changed(), habits).start();
   console.log(`メモの受け渡し: ${config.memoSpool}（${[...agents.values()].join(", ") || "使えるユーザーなし"}）`);
 }
 const taskSync = new TaskSync(tasks, config.githubToken ? new GitHub(config.githubToken, fetch, config.githubApi) : null, {
@@ -149,7 +136,7 @@ new TokenTotal(new AppSettings(store.db)).start(() => system.usage());
 new UsageAlert(store.db, () => system.credits(), (n) => feed.add({ kind: "system", key: n.key, title: n.title, message: n.message, priority: 4, path: "#/system", actions: [] })).start();
 const connections = new ConnectionWatch(store.db, () => system.connectionsRaw(), (n) => feed.add({ kind: "system", key: n.key, title: n.title, message: n.message, priority: 4, path: "#/settings?tab=connections", actions: [] }));
 connections.start();
-const app = createApp(config, hub, store, webRoot, { registry, names, roles, sessions, dev, merge, shares, system, media, rootd, watch, memos, tasks, habits, teams, webPush, taskSync, projects, feed, connections, deployHeld: () => findHeldDeploy() });
+const app = createApp(config, hub, store, webRoot, { registry, names, roles, sessions, shares, system, media, rootd, watch, memos, tasks, habits, teams, webPush, taskSync, projects, feed, connections, deployHeld: () => findHeldDeploy() });
 
 export default {
   hostname: config.host,

@@ -1,5 +1,5 @@
 // PR のマージでタスクを閉じる（GitHub は読むだけ）。番号の無いタスクに番号を付ける
-import type { GitHub } from "./dev";
+import type { GitHub } from "./github";
 import type { TaskStore } from "./tasks";
 
 export interface SyncStatus {

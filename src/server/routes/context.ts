@@ -4,8 +4,6 @@ import type { HabitStore } from "../habits";
 import type { TeamStore } from "../teams";
 import type { WebPush } from "../webpush";
 import type { Config } from "../config";
-import type { DevService } from "../dev";
-import type { MergeDesk } from "../merge";
 import type { Hub } from "../hub";
 import type { MediaService } from "../media";
 import type { MemoStore } from "../memos";
@@ -31,8 +29,6 @@ export interface AppServices {
   /** 役割を Hermes のプロファイルの説明に写す（#36） */
   roles?: HermesNameSync;
   sessions?: SessionService;
-  dev?: DevService;
-  merge?: MergeDesk;
   shares?: ShareStore;
   system?: SystemService;
   media?: MediaService;

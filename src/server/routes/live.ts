@@ -4,7 +4,6 @@ import { streamSSE } from "hono/streaming";
 import { fromTailscale } from "../auth";
 import { parseRelay, relayNotice, tokenOk } from "../notify-relay";
 import type { RouteContext } from "./context";
-import { devTarget } from "./dev";
 import { AppSettings } from "../profiles";
 import { TokenTotal } from "../token-total";
 import { CLAUDE_AGENT, type ReplyEvent } from "../../shared/types";
@@ -61,7 +60,6 @@ export function liveRoutes(ctx: RouteContext) {
       version: pkg.version,
       owner: cfg.ownerName,
       ownerIsDefault: cfg.ownerName === "オーナー",
-      devAgent: nameOf(devTarget(ctx)),
       claudeAgent: ctx.sessions?.agents().some((a) => a.runtime === "claude-code") ? nameOf(CLAUDE_AGENT) : null,
       github: !!cfg.githubToken,
       setupDone: setupDone(),
