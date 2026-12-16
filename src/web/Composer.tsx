@@ -59,14 +59,14 @@ export function Composer({ onSend, placeholder, busy, draftKey }: { onSend: (tex
     setFiles([]);
     setError(null);
   };
-  const attachBtn = "flex size-10 flex-none cursor-pointer items-center justify-center rounded-full text-mute hover:text-ink";
+  const attachBtn = "flex size-8 flex-none cursor-pointer items-center justify-center rounded-full text-mute hover:text-ink";
   // 改行では送らない（送るのはボタンか Ctrl/⌘+Enter）。高さは中身に合わせて6行まで伸ばす
   const area = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     const el = area.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 6 * 22)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 6 * 20)}px`;
   }, [text]);
   return (
     <div className="relative flex flex-col gap-1.5">
@@ -100,7 +100,7 @@ export function Composer({ onSend, placeholder, busy, draftKey }: { onSend: (tex
         </div>
       )}
       <form
-        className="flex min-h-16 items-end gap-1 rounded-md border border-line-2 py-2 pl-1 pr-2 font-mono"
+        className="flex min-h-12 items-end gap-1 rounded-md border border-line-2 py-1.5 pl-1 pr-2 font-mono"
         onSubmit={(e) => {
           e.preventDefault();
           submitNow();
@@ -123,8 +123,8 @@ export function Composer({ onSend, placeholder, busy, draftKey }: { onSend: (tex
         {pickers.map((p) => (
           <input key={p.id} ref={(el) => void (inputs.current[p.id] = el)} type="file" multiple={p.id !== "camera"} {...(p.accept ? { accept: p.accept } : {})} {...(p.id === "camera" ? { capture: "environment" as const } : {})} className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         ))}
-        <span className="flex h-10 items-center text-[#D97757]">&gt;</span>
-        <label className="flex min-h-10 min-w-0 flex-1 items-center">
+        <span className="flex h-8 items-center text-[#D97757]">&gt;</span>
+        <label className="flex min-h-8 min-w-0 flex-1 items-center">
           <span className="sr-only">メッセージ</span>
           <textarea
             ref={area}
@@ -155,10 +155,10 @@ export function Composer({ onSend, placeholder, busy, draftKey }: { onSend: (tex
             }}
             placeholder={placeholder}
             disabled={busy}
-            className="block w-full resize-none bg-transparent py-2 text-[14px] leading-[22px] text-ink outline-none disabled:opacity-50"
+            className="block w-full resize-none bg-transparent py-1.5 text-[13px] leading-5 text-ink outline-none disabled:opacity-50"
           />
         </label>
-        <button type="submit" disabled={!canSend} aria-label="送る" className="flex h-12 w-16 flex-none items-center justify-center rounded-2xl bg-ink text-paper disabled:opacity-30">
+        <button type="submit" disabled={!canSend} aria-label="送る" className="flex h-9 w-16 flex-none items-center justify-center rounded-2xl bg-ink text-paper disabled:opacity-30">
           <Icon name="send" size={24} />
         </button>
       </form>
