@@ -12,16 +12,12 @@ import android.widget.Toast;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
-    private SpeechBridge speech;
-
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(HermesNotifyPlugin.class);
         super.onCreate(savedInstanceState);
         NotifyService.createChannels(this);
         keepPath(getIntent(), false);
-        speech = new SpeechBridge(this, getBridge().getWebView());
-        getBridge().getWebView().addJavascriptInterface(speech, "HermesSpeechNative");
         // 指紋での本人確認（root 作業の承認など）。鍵は Keystore の中で、指紋を通したときだけ署名に使える
         getBridge().getWebView().addJavascriptInterface(new BiometricBridge(this, getBridge().getWebView()), "PlasmodBiometric");
         getBridge().getWebView().addJavascriptInterface(new Object() {
@@ -93,20 +89,6 @@ public class MainActivity extends BridgeActivity {
                 Toast.makeText(this, "保存できませんでした", Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == SpeechBridge.REQUEST_MIC && speech != null) {
-            speech.onPermission(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-        }
-    }
-
-    @Override
-    public void onDestroy() {
-        if (speech != null) speech.destroy();
-        super.onDestroy();
     }
 
     /** アプリで判断してから離れたとき、ウィジェットの枚数を合わせる */

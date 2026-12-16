@@ -40,7 +40,6 @@ const loadWelcome = () => import("./Welcome");
 const Welcome = lazy(() => loadWelcome().then((m) => ({ default: m.Welcome })));
 const PRELOAD = [loadCardView, loadReport, loadRoot, loadSearch, loadShare, loadSystem, loadTaskView, loadWatching, loadWatchPage, loadWelcome, () => import("./MemoPage"), () => import("./Projects")];
 const MemoPage = lazy(() => import("./MemoPage").then((m) => ({ default: m.MemoPage })));
-const VoiceMemo = lazy(() => import("./VoiceMemo").then((m) => ({ default: m.VoiceMemo })));
 const PjShell = lazy(() => import("./Projects").then((m) => ({ default: m.PjShell })));
 const PjSettings = lazy(() => import("./Projects").then((m) => ({ default: m.PjSettings })));
 const Calendar = lazy(() => import("./Calendar").then((m) => ({ default: m.Calendar })));
@@ -155,7 +154,6 @@ function Page({ hash, snap, online }: { hash: string; snap: Snapshot | null; onl
   const todo = hash.match(/^#\/todo\/(-?[0-9]{1,18})(?:\?|$)/);
   if (todo) return <Suspense fallback={loading}><PjShell snap={snap} view="tasks" taskId={Number(todo[1])} /></Suspense>;
   if (hash === "#/memos" || hash.startsWith("#/memos?")) return <Suspense fallback={loading}><PjShell snap={snap} view="memos" /></Suspense>;
-  if (hash.startsWith("#/memo/voice")) return <Suspense fallback={loading}><VoiceMemo /></Suspense>;
   const memo = hash.match(/^#\/memo\/(new|-?[0-9]{1,18})(?:\?|$)/);
   if (memo) return <Suspense fallback={loading}><MemoPage key={memo[1]} id={memo[1] === "new" ? "new" : Number(memo[1])} /></Suspense>;
   if (hash === "#/calendar") return <Suspense fallback={loading}><Calendar snap={snap} /></Suspense>;

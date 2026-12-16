@@ -99,17 +99,22 @@ describe("返事バブルの積み方", () => {
 
 describe("スワイプの判定", () => {
   test("遠くまで、または短くても勢いがあれば流す。動かなければ開く。中途半端なら戻る", () => {
-    expect(swipeOutcome(120, 4, 400)).toBe("dismiss");
-    expect(swipeOutcome(50, 2, 60)).toBe("dismiss");
-    expect(swipeOutcome(50, 2, 900)).toBe("back");
+    expect(swipeOutcome(4, -80, 400)).toBe("dismiss");
+    expect(swipeOutcome(2, -40, 60)).toBe("dismiss");
+    expect(swipeOutcome(2, -40, 900)).toBe("back");
     expect(swipeOutcome(2, 2, 120)).toBe("open");
     expect(swipeOutcome(2, 2, 2000)).toBe("back");
-    expect(swipeOutcome(-80, 0, 100)).toBe("back");
+    expect(swipeOutcome(0, 80, 100)).toBe("back");
   });
-  test("左へは引っぱるほど重い", () => {
-    expect(dragOffset(100)).toBe(100);
-    expect(dragOffset(-100)).toBeGreaterThan(-30);
-    expect(dragOffset(-400)).toBeGreaterThan(-50);
+  test("右へのなぞり（以前の流し方）や、ほぼ横のなぞりでは流さない", () => {
+    expect(swipeOutcome(120, 4, 400)).toBe("back");
+    expect(swipeOutcome(120, -20, 400)).toBe("back");
+    expect(swipeOutcome(30, -70, 300)).toBe("dismiss");
+  });
+  test("下へは引っぱるほど重い", () => {
+    expect(dragOffset(-100)).toBe(-100);
+    expect(dragOffset(100)).toBeLessThan(30);
+    expect(dragOffset(400)).toBeLessThan(50);
   });
 });
 

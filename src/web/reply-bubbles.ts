@@ -209,21 +209,24 @@ export const hrefOf = (b: Pick<Bubble, "agent" | "session">) => `#/session/${b.a
 
 // ---- スワイプの判定（純関数） ----
 
-/** 右へ流す距離（px）。これを超えるか、短くても勢いがあれば流す */
-export const DISMISS_DX = 90;
-const DISMISS_NEAR = 36;
+/** 上へ流す距離（px）。これを超えるか、短くても勢いがあれば流す */
+export const DISMISS_DY = 60;
+const DISMISS_NEAR = 28;
 const DISMISS_SPEED = 0.45;
 /** タップとみなす動きの大きさ（px）・長さ（ms） */
 export const TAP_MOVE = 6;
 export const TAP_MS = 600;
 
-/** 指を離したときの結末。dx は右が正、ms は触っていた時間 */
+/** 指を離したときの結末。dy は上が負（画面の座標のまま）、ms は触っていた時間。上へなぞると流す */
 export function swipeOutcome(dx: number, dy: number, ms: number): "dismiss" | "open" | "back" {
-  const speed = ms > 0 ? dx / ms : 0;
-  if (dx >= DISMISS_DX || (dx >= DISMISS_NEAR && speed >= DISMISS_SPEED)) return "dismiss";
+  const up = -dy;
+  const speed = ms > 0 ? up / ms : 0;
+  // 斜めでも上へ寄っていれば流す。ほぼ横なぞりは流さない
+  const mostlyUp = up > Math.abs(dx) * 0.6;
+  if (mostlyUp && (up >= DISMISS_DY || (up >= DISMISS_NEAR && speed >= DISMISS_SPEED))) return "dismiss";
   if (Math.hypot(dx, dy) <= TAP_MOVE && ms <= TAP_MS) return "open";
   return "back";
 }
 
-/** 指に付いてくる量。右は素直に、左は引っぱるほど重くする */
-export const dragOffset = (dx: number) => (dx >= 0 ? dx : -Math.sqrt(-dx) * 2.2);
+/** 指に付いてくる量。上は素直に（負）、下は引っぱるほど重くする */
+export const dragOffset = (dy: number) => (dy <= 0 ? dy : Math.sqrt(dy) * 2.2);

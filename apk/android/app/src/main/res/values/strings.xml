@@ -7,5 +7,5 @@
     <string name="widget_cards_name">BackLog</string>
     <string name="widget_cards_desc">BackLog の枚数と一番上の1枚。押すとそのカードを開く</string>
     <string name="widget_quick_name">すぐ書く</string>
-    <string name="widget_quick_desc">音声メモ（そのままメモへ）・アシスタントに頼む</string>
+    <string name="widget_quick_desc">アシスタントに頼む（新しいチャット）</string>
 </resources>
