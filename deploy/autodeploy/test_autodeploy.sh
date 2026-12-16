@@ -41,7 +41,6 @@ chmod +x bin/*
 export PATH=$T/work/bin:$PATH LOG=$T/log
 cat >conf <<C
 REPO_URL=$T/origin.git
-ALLOWED_AUTHORS="$OWNER"
 WEBFLOW_FPR=$FPR
 STATE=$T/state
 APP=$T/app
@@ -61,13 +60,14 @@ run; grep -q "準備が要る" "$T/out" && [ ! -e "$T/state/deployed" ] && pass 
 echo "$BASE" >"$T/state/deployed"
 
 commit "$BOT" "" b.txt "bot が main に直接 push"
-run; grep -q "オーナーがマージした commit ではない" "$T/out" && [ "$(cat "$T/state/deployed")" = "$BASE" ] && pass "署名なし（bot の push）は入れない" || fail "署名なし"
+run; grep -q "GitHub を通してマージされた commit ではない" "$T/out" && [ "$(cat "$T/state/deployed")" = "$BASE" ] && pass "署名なし（bot の push）は入れない" || fail "署名なし"
 
 commit "$OWNER" "$EVIL" c.txt "別の鍵で署名"
 run; grep -qF "署名=$EVIL" "$T/out" && pass "GitHub 以外の鍵の署名は入れない" || fail "別の鍵"
 
-commit "$BOT" "$FPR" d.txt "bot がマージ"
-run; grep -qF "author=$BOT" "$T/out" && pass "許可していない author は入れない" || fail "author"
+: >"$T/healthy"
+commit "$BOT" "$FPR" d.txt "別アカウントが GitHub 経由でマージ"
+run; [ "$(cat "$T/state/deployed")" = "$(git rev-parse HEAD)" ] && pass "author は見ない（署名が GitHub なら入れる。絞るのはブランチ保護）" || fail "author"
 
 : >"$T/healthy"
 commit "$OWNER" "$FPR" src.txt "Merge pull request #2"
@@ -75,7 +75,7 @@ run; NEW=$(git rev-parse HEAD)
 [ "$(cat "$T/state/deployed")" = "$NEW" ] && grep -q "systemctl restart plasmod" "$T/log" && [ -f "$T/app/src.txt" ] && [ ! -e "$T/app/.git" ] \
   && grep -q "bun install --frozen-lockfile --ignore-scripts" "$T/log" && pass "正しくマージされたものは、テストして入れて restart" || fail "デプロイ"
 
-run; [ "$(grep -c 'systemctl restart' "$T/log")" = 1 ] && pass "変わっていなければ何もしない" || fail "二度目"
+run; [ "$(grep -c 'systemctl restart' "$T/log")" = 2 ] && pass "変わっていなければ何もしない" || fail "二度目"
 
 mkdir -p broker; commit "$OWNER" "$FPR" broker/x "Merge pull request #3（仲介を変える）"
 run; grep -q "手作業が要る" "$T/out" && grep -q "broker/x" "$T/out" && [ "$(cat "$T/state/deployed")" = "$NEW" ] && pass "仲介の変更は自動では入れない" || fail "hold"
