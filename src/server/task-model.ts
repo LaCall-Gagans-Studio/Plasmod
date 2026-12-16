@@ -1,6 +1,7 @@
 // タスクの型・状態・同じ元を見分ける処理・DB の行の読み方
 import type { AppTask, AppTaskDoneReason, AppTaskEvent, AppTaskStatus, InboxKind } from "../shared/types";
 import { parseAliases } from "../shared/aliases";
+import { parseChoices } from "../shared/choices";
 
 export type TaskStatus = AppTaskStatus;
 
@@ -35,6 +36,8 @@ export interface TaskInput {
   url?: string | null;
   agent?: string | null;
   propose?: string[];
+  /** 選択肢（最大3つ。{label, instruction}） */
+  choices?: unknown;
   project?: string | null;
   due?: string | null;
   /** 元の最後の動き（ms）。完了したタスクは、これが判断より後のときだけ開き直す */
@@ -157,6 +160,7 @@ export interface Row {
   url: string | null;
   agent: string | null;
   propose: string;
+  choices?: string | null;
   project: string | null;
   due: string | null;
   created_by: string;
@@ -185,6 +189,7 @@ export const toTask = (r: Row): Task => ({
   url: r.url,
   agent: r.agent,
   propose: JSON.parse(r.propose) as Task["propose"],
+  choices: parseChoices(r.choices),
   project: r.project,
   due: r.due,
   createdBy: r.created_by,

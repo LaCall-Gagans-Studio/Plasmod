@@ -10,7 +10,7 @@ BackLog に入れるのは、オーナーに決めてほしい問いだけ。題
 計画の段・子タスクは --status todo（オーナーがやる）か doing（エージェントがやる）で入れる。
 
   plasmod-task add --source mail --key <スレッドID> --title 題 [--kind reply|confirm|todo] [--url URL]
-              [--agent acct] [--propose kanban,task] [--project P] [--due YYYY-MM-DD] [--event-at 時刻] [--parent 親ID]
+              [--agent acct] [--choice "ラベル::指示" ×最大3] [--propose kanban,task] [--project P] [--due YYYY-MM-DD] [--event-at 時刻] [--parent 親ID]
               [--status inbox|todo|doing] [本文 | 標準入力]
   plasmod-task status ID inbox|todo|doing|done [ひとこと]   # タスクの状態を動かす（誰が登録したものでも）
   plasmod-task find --source mail --key <スレッドID>      # 登録済みか・判断は何か
@@ -113,6 +113,7 @@ def main():
     s.add_argument("--url")
     s.add_argument("--agent", help="「任せる」の渡し先（acct / design / dev / default）")
     s.add_argument("--propose", default="", help="kanban,task（task＝オーナーのタスクに残す）")
+    s.add_argument("--choice", action="append", default=[], metavar="ラベル[::指示]", help="カードの選択肢（最大3つ。繰り返して指定）。ラベルは24字まで、指示は押されたとき担当に渡す文（省略するとラベルがそのまま指示）")
     s.add_argument("--project")
     s.add_argument("--due", help="YYYY-MM-DD")
     s.add_argument("--event-at", help="元の最後の動きの時刻（新しい返信が来た時刻など）")
@@ -181,6 +182,7 @@ def main():
                 "url": a.url,
                 "agent": a.agent,
                 "propose": [x.strip() for x in a.propose.split(",") if x.strip()],
+                "choices": [dict(zip(("label", "instruction"), x.split("::", 1) + [""])) for x in a.choice[:3]],
                 "project": a.project,
                 "due": a.due,
                 "eventAt": event_ms(a.event_at),

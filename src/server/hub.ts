@@ -12,6 +12,7 @@ import type { Store } from "./store";
 import type { Task, TaskStore } from "./tasks";
 import { config } from "./config";
 import { localDay } from "../shared/time";
+import { choiceIndex } from "../shared/choices";
 
 // 先（Hermes・仲介など）の失敗は 500 で返す
 export class ActError extends Error {
@@ -301,7 +302,7 @@ export class Hub {
     if (opt.needsText && !note) throw new ActError("この選択肢には返事の文章が要る");
     if (files.length && !card.taskId && !card.appTaskId) throw new ActError("このカードには添付できない");
     // タスクのカードの添付は、任せる先のカンバンのカードに付ける（ほかの選択肢では渡す先が無い）
-    if (files.length && card.appTaskId && !["handle", "kanban", "draft"].includes(optionId)) throw new ActError("添付は「下書きを頼む」のときだけ渡せる");
+    if (files.length && card.appTaskId && !["handle", "kanban", "draft"].includes(optionId) && choiceIndex(optionId) < 0) throw new ActError("添付は「下書きを頼む」のときだけ渡せる");
 
     const record = (ok: boolean, error?: string) =>
       this.store.recordDecision({ key, choice: optionId, text: note, cardCreatedAt: card.createdAt, via, ok, error });
@@ -354,7 +355,7 @@ export class Hub {
     // 任せ中（カンバンが続きをやる）／完了（不要）／完了
     const unneeded = optionId === "dismiss" || optionId === "archive";
     const status: Task["status"] =
-      ["approve", "revise", "changes", "handle", "kanban", "draft"].includes(optionId) || optionId.startsWith("to-")
+      ["approve", "revise", "changes", "handle", "kanban", "draft"].includes(optionId) || optionId.startsWith("to-") || choiceIndex(optionId) >= 0
         ? "doing"
         : optionId === "mine" || optionId === "task"
           ? "todo"
@@ -393,6 +394,9 @@ export class Hub {
     switch (optionId) {
       case "dismiss":
         await this.closeInbox(id, `${sign()}: 不要。${extra}`);
+        return;
+      case "ok":
+        await this.closeInbox(id, `${sign()}: 完了。${extra}`);
         return;
       case "handle": {
         const to = this.cfg.hubProfile;
@@ -455,8 +459,24 @@ export class Hub {
         tasks.linkKanban(id, created, to, note, "app");
         return;
       }
-      default:
-        throw new Error(`タスクのカードに ${optionId} は使えない`);
+      default: {
+        // AI が付けた選択肢（choice-1〜3）: その指示を担当に渡して任せる
+        const ci = choiceIndex(optionId);
+        const ch = ci >= 0 ? t.choices?.[ci] : undefined;
+        if (!ch) throw new Error(`タスクのカードに ${optionId} は使えない`);
+        const to = t.agent ?? this.cfg.hubProfile;
+        if (INBOX_ASSIGNEES.includes(to.toLowerCase())) throw new Error("任せる先が、オーナー宛てになっている");
+        const body = [
+          `${config.ownerName}が選んだ指示: ${ch.instruction}`,
+          note ? `${config.ownerName}から: ${note}` : "",
+          t.body,
+          ref,
+          `（Plasmod のカードで「${ch.label}」を選んだ）`,
+        ].filter(Boolean).join("\n\n");
+        const created = await this.createCard(t.title, body, to, files);
+        tasks.linkKanban(id, created, to, note, "app");
+        return;
+      }
     }
   }
 

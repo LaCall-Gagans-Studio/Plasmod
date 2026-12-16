@@ -285,7 +285,7 @@ describe("タスクからカード", () => {
     const card = hub.cards().find((c) => c.key.startsWith("apptask:"))!;
     expect(card).toMatchObject({ kind: "reply", source: "mail", delegate: "acct", agent: "default" });
     expect(card.ref).toBeUndefined(); // メールのスレッド ID は見せない
-    expect(card.options.map((o) => o.id)).toEqual(["draft", "dismiss", "mine", "later"]);
+    expect(card.options.map((o) => o.id)).toEqual(["draft", "later", "ok", "dismiss"]);
     await hub.act(card.key, "dismiss", "営業メール", "app");
     expect(hub.cards().some((c) => c.key === card.key)).toBe(false);
     expect(tasks.list({ status: ["dismissed"] }).length).toBe(1);
@@ -295,23 +295,55 @@ describe("タスクからカード", () => {
     expect(hub.cards().some((c) => c.key.startsWith("apptask:"))).toBe(true);
   });
 
+  test("AI が付けた選択肢（最大3つ）がボタンになり、押すとその指示で任せ中になる", async () => {
+    const { hub, tasks, source } = await setup();
+    const { task } = tasks.upsert(
+      mail({
+        key: "choice-1",
+        title: "請求書に返信するか？",
+        agent: "acct",
+        choices: [
+          { label: "下書きを頼む", instruction: "返信の下書きを作る（送信しない）" },
+          { label: "金額の確認を頼む", instruction: "台帳と照合して報告する" },
+          "経理に回す",
+          { label: "4つ目は切れる", instruction: "x" },
+          { label: "下書きを頼む", instruction: "重複は捨てる" },
+        ],
+      }),
+      "hermes/default",
+    );
+    expect(tasks.get(task.id)!.choices!.map((c) => c.label)).toEqual(["下書きを頼む", "金額の確認を頼む", "経理に回す"]);
+    expect(tasks.get(task.id)!.choices![2]).toEqual({ label: "経理に回す", instruction: "経理に回す" });
+    const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
+    expect(card.options.map((o) => o.id)).toEqual(["choice-1", "choice-2", "choice-3", "later", "ok", "dismiss"]);
+    expect(card.options.some((o) => o.id === "mine" || o.id === "task" || o.id === "draft")).toBe(false);
+    await hub.act(card.key, "choice-2", "急ぎで", "app");
+    const created = source.log.find((l) => l.startsWith("create"));
+    expect(created).toBeTruthy();
+    expect(tasks.get(task.id)).toMatchObject({ status: "doing", kanbanId: expect.any(String) });
+    expect(tasks.events(task.id).some((e) => e.text.includes("急ぎで"))).toBe(true);
+    // 付けずに来た更新では、選択肢を消さない
+    tasks.upsert(mail({ key: "choice-1", title: "請求書に返信するか？（更新）" }), "hermes/default");
+    expect(tasks.get(task.id)!.choices).toHaveLength(3);
+  });
+
   test("カードに「任せる」は無い（任せるときは「〇〇と話す」で既定の AI に頼む）", async () => {
     const { hub, tasks, source } = await setup();
     const { task } = tasks.upsert({ source: "beeper", key: "chat-9:msg-3", title: "打ち合わせの日程", kind: "todo", agent: "default" }, "hermes/default");
     const card = hub.cards().find((c) => c.key === `apptask:${task.id}`)!;
-    expect(card.options.map((o) => o.id)).toEqual(["mine", "later", "dismiss"]);
+    expect(card.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
     await expect(hub.act(card.key, "handle", "来週で", "app")).rejects.toThrow("無い");
     expect(tasks.get(task.id)!.status).toBe("inbox");
     expect(source.log.some((l) => l.startsWith("create"))).toBe(false);
   });
 
-  test("「自分でやる」は todo に、「あとで」は伏せるだけ（タスクは BackLog のまま）", async () => {
+  test("「完了」は done に、「あとで」は伏せるだけ（タスクは BackLog のまま）", async () => {
     const { hub, tasks } = await setup();
     const a = tasks.upsert(mail({ key: "a" }), "x").task;
     const b = tasks.upsert(mail({ key: "b", title: "山田工業 見積" }), "x").task;
-    await hub.act(`apptask:${a.id}`, "mine", "", "app");
+    await hub.act(`apptask:${a.id}`, "ok", "", "app");
     await hub.act(`apptask:${b.id}`, "later", "週明けに", "app");
-    expect(tasks.get(a.id)!.status).toBe("todo");
+    expect(tasks.get(a.id)!.status).toBe("done");
     expect(tasks.get(b.id)!.status).toBe("inbox");
     expect(hub.cards("only").some((c) => c.key === `apptask:${b.id}`)).toBe(true);
     expect(tasks.events(b.id)[0]).toMatchObject({ kind: "comment", text: "週明けに" });

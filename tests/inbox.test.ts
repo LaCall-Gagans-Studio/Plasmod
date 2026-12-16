@@ -22,7 +22,7 @@ describe("受信箱のカード", () => {
   test("オーナーさん宛てのカンバンのカードは、あとで・不要の選択肢つきのカードになる（任せるは出さない）。作った人がカードの主", () => {
     const c = inboxCard(task({ title: "期限が明日", body: "スライドを仕上げる", created_by: "hub1" }), config.profiles)!;
     expect(c).toMatchObject({ key: "task:t_in1", kind: "todo", agent: "default", statusLabel: "対応", body: "スライドを仕上げる", taskId: "t_in1" });
-    expect(c.options.map((o) => o.id)).toEqual(["later", "dismiss"]);
+    expect(c.options.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
     expect(inboxCard(task({ created_by: null }), config.profiles)!.agent).toBe("me");
     expect(inboxCard(task({ status: "done" }), config.profiles)).toBeNull();
   });
@@ -111,13 +111,16 @@ describe("受信箱の判断", () => {
   });
 });
 
-test("確認カードの「完了」は灰色（muted）のまま。強調（primary）は提案などの先頭に付く", async () => {
+test("選択肢は AI の選択肢（default）＋あとで・完了・不要。「自分でやる」は無い。選択肢が無い返信だけ下書きを頼める", async () => {
   const { inboxOptions } = await import("../src/server/model");
-  const confirm = inboxOptions({ kind: "confirm", propose: [], text: "" }, "x");
-  expect(confirm[0]).toMatchObject({ id: "ok", label: "完了", tone: "muted" });
-  const withTask = inboxOptions({ kind: "confirm", propose: ["task"], text: "" }, "x");
-  expect(withTask[0].tone).toBe("muted");
-  expect(withTask.find((o) => o.id === "task")?.tone).toBe("default");
+  const confirm = inboxOptions({ kind: "confirm", propose: ["task"], text: "" }, "x");
+  expect(confirm.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+  expect(confirm.find((o) => o.id === "ok")).toMatchObject({ label: "完了", tone: "muted" });
   const reply = inboxOptions({ kind: "reply", propose: [], text: "" }, "x");
-  expect(reply[0].tone).toBe("primary");
+  expect(reply.map((o) => o.id)).toEqual(["draft", "later", "ok", "dismiss"]);
+  const beeper = inboxOptions({ kind: "reply", source: "beeper", propose: [], text: "" }, "x");
+  expect(beeper.map((o) => o.id)).toEqual(["later", "ok", "dismiss"]);
+  const withChoices = inboxOptions({ kind: "reply", propose: [], choices: [{ label: "A", instruction: "a" }, { label: "B", instruction: "b" }], text: "" }, "x");
+  expect(withChoices.map((o) => o.id)).toEqual(["choice-1", "choice-2", "later", "ok", "dismiss"]);
+  expect(withChoices[0].tone).toBe("default");
 });
