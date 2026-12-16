@@ -1,5 +1,5 @@
 // 返事バブル: 開いていないセッションにエージェントが返事をしたら、画面の上に浮かべて知らせる。
-// 左から滑り込んで少し浮き上がる。押すとそのセッションへ、右へなぞると流す。複数は重ねて、最新が一番上。
+// 左から滑り込んで少し浮き上がる。押すとそのセッションへ、上へなぞると流す。複数は重ねて、最新が一番上。
 // 重なりは transform と opacity だけで動かす（ぼかし・影の再計算を毎フレーム起こさない）
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as RPointerEvent } from "react";
 import type { Snapshot } from "../shared/types";
@@ -111,23 +111,23 @@ export function ReplyBubbles({ snap, hash }: { snap: Snapshot | null; hash: stri
 
 function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble; snap: Snapshot | null; index: number; total: number; expanded: boolean; sweepDelay: number | null }) {
   const p = profileOf(snap?.agents ?? [], b.agent);
-  const [dx, setDx] = useState(0);
+  const [dy, setDy] = useState(0);
   const [dragging, setDragging] = useState(false);
-  const [exit, setExit] = useState<null | "right" | "open">(null);
+  const [exit, setExit] = useState<null | "up" | "open">(null);
   const start = useRef<{ x: number; y: number; t: number; id: number } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
-  const leave = (how: "right" | "open", after: () => void) => {
+  const leave = (how: "up" | "open", after: () => void) => {
     if (exit) return;
     setExit(how);
     timer.current = setTimeout(after, EXIT_MS);
   };
 
-  // 「すべて流す」: 上から順に、少しずつずらして右へ
+  // 「すべて流す」: 上から順に、少しずつずらして上へ
   useEffect(() => {
     if (sweepDelay === null) return;
-    const id = setTimeout(() => setExit("right"), sweepDelay);
+    const id = setTimeout(() => setExit("up"), sweepDelay);
     return () => clearTimeout(id);
   }, [sweepDelay]);
 
@@ -138,7 +138,7 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
   };
   const dismiss = () => {
     haptic("tap");
-    leave("right", () => dismissBubble(b.key));
+    leave("up", () => dismissBubble(b.key));
   };
 
   const interactive = expanded || index === 0;
@@ -157,10 +157,10 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
   const onMove = (e: RPointerEvent<HTMLDivElement>) => {
     const s = start.current;
     if (!s) return;
-    const mx = e.clientX - s.x;
-    if (!dragging && Math.abs(mx) < 4) return;
+    const my = e.clientY - s.y;
+    if (!dragging && Math.abs(my) < 4) return;
     setDragging(true);
-    setDx(dragOffset(mx));
+    setDy(dragOffset(my));
   };
   const onUp = (e: RPointerEvent<HTMLDivElement>) => {
     const s = start.current;
@@ -172,12 +172,12 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
     const r = swipeOutcome(mx, my, performance.now() - s.t);
     if (r === "dismiss") dismiss();
     else if (r === "open") open();
-    setDx(0);
+    setDy(0);
   };
   const onCancel = () => {
     start.current = null;
     setDragging(false);
-    setDx(0);
+    setDy(0);
   };
 
   // 重ね方: 畳んでいるときは下にずらして少し縮め、開いたときは縦に並べる
@@ -185,10 +185,10 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
   const scale = expanded ? 1 : 1 - Math.min(index, PEEK_COUNT) * 0.05;
   const fade = !visible ? 0 : peeking ? 1 - index * 0.14 : 1;
 
-  // 流れ出る動き: 右へ滑って薄くなる。押して開くときは、少し縮んで消える
-  const slide = exit === "right" ? "translate3d(118%, 0, 0)" : `translate3d(${dx}px, 0, 0)`;
+  // 流れ出る動き: 上へ滑って薄くなる。押して開くときは、少し縮んで消える
+  const slide = exit === "up" ? "translate3d(0, -140%, 0)" : `translate3d(0, ${dy}px, 0)`;
   const inner = exit === "open" ? "scale(0.96)" : "none";
-  const innerOpacity = exit ? 0 : dragging ? Math.max(0.35, 1 - Math.max(0, dx) / 280) : 1;
+  const innerOpacity = exit ? 0 : dragging ? Math.max(0.35, 1 - Math.max(0, -dy) / 160) : 1;
 
   return (
     <div
@@ -228,7 +228,7 @@ function BubbleCard({ b, snap, index, total, expanded, sweepDelay }: { b: Bubble
           data-noswipe="1"
           className="gh-bubble group relative h-full select-none overflow-hidden rounded-2xl border border-line bg-panel text-ink outline-none focus-visible:ring-2 focus-visible:ring-ink"
           style={{
-            touchAction: "pan-y",
+            touchAction: "none",
             cursor: interactive ? "pointer" : "default",
             pointerEvents: interactive && visible ? "auto" : "none",
             opacity: innerOpacity,

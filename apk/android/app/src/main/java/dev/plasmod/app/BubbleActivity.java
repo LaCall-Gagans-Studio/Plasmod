@@ -22,7 +22,6 @@ import androidx.appcompat.app.AppCompatActivity;
 public class BubbleActivity extends AppCompatActivity {
     private static final int REQUEST_FILE = 4201;
     private WebView web;
-    private SpeechBridge speech;
     private ValueCallback<Uri[]> picking;
 
     @Override
@@ -72,8 +71,6 @@ public class BubbleActivity extends AppCompatActivity {
                 }
             }
         });
-        speech = new SpeechBridge(this, web);
-        web.addJavascriptInterface(speech, "HermesSpeechNative");
         web.addJavascriptInterface(new Object() {
             /** アプリ本体で開く（#/session/… など、アプリの中の行き先だけ） */
             @JavascriptInterface
@@ -152,14 +149,6 @@ public class BubbleActivity extends AppCompatActivity {
     }
 
     @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
-        super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == SpeechBridge.REQUEST_MIC && speech != null) {
-            speech.onPermission(results.length > 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-        }
-    }
-
-    @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
         if (web != null && web.canGoBack()) web.goBack();
@@ -168,7 +157,6 @@ public class BubbleActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
-        if (speech != null) speech.destroy();
         if (web != null) web.destroy();
         super.onDestroy();
     }

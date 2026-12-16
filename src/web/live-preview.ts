@@ -792,15 +792,6 @@ export function memoExtensions(onChange: (text: string) => void, hint: string, m
   ];
 }
 
-/** カーソルの位置に文を入れる（音声入力） */
-export function insertAtCursor(view: EditorView, text: string) {
-  const r = view.state.selection.main;
-  const before = view.state.doc.sliceString(Math.max(0, r.from - 1), r.from);
-  const insert = before && !/\s/.test(before) ? ` ${text}` : text;
-  view.dispatch({ changes: { from: r.from, to: r.to, insert }, selection: { anchor: r.from + insert.length } });
-  view.focus();
-}
-
 /** メモの右下ボタンで入れられる Markdown の種類 */
 export type MdKind = "list" | "ol" | "check" | "heading" | "quote" | "code" | "html" | "json" | "hr" | "table";
 

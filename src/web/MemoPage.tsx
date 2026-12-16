@@ -5,9 +5,8 @@ import { EditorView } from "@codemirror/view";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { memoLinkText, memoRef } from "../shared/memo-ref";
 import type { Memo, MemoEvent, MemoList, MemoSummary } from "../shared/types";
-import { insertAtCursor, insertMarkdown, setAuthorship } from "./live-preview";
+import { insertMarkdown, setAuthorship } from "./live-preview";
 import { attribute } from "./memo-authorship";
-import { MicButton } from "./speech";
 import { Icon, ago } from "./ui";
 import { json, AliasIcon, FolderIcon, TagIcon } from "./memo-light";
 import { E2eeIcon, LockIcon, SecretBadges } from "./memo-badge";
@@ -865,7 +864,6 @@ export function MemoPage({ id: initialId }: { id: number | "new" }) {
           <div className="pointer-events-none fixed bottom-[max(env(safe-area-inset-bottom),20px)] right-5 z-10">
             <div className="pointer-events-auto flex items-center gap-2">
               <MdInsertButton onPick={(k) => viewRef.current && insertMarkdown(viewRef.current, k)} />
-              <div className="rounded-full bg-panel shadow-lg"><MicButton onText={(t) => (viewRef.current ? insertAtCursor(viewRef.current, t) : change({ body: `${draft.body}${t}` }))} size={52} /></div>
             </div>
           </div>
         )}

@@ -31,7 +31,6 @@ if ("serviceWorker" in navigator) {
     setTimeout(() => {
       void import("./Projects");
       void import("./MemoPage");
-      void import("./VoiceMemo");
     }, 3000);
   });
 }

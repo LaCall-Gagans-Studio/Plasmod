@@ -6,7 +6,6 @@ import { act, ActFailed, hideCard, isHiddenCard, markSeen, refreshSnapshot, unhi
 import { submit } from "./outbox";
 import { useAgents } from "./session-data";
 import { TaskBadges, refsIn } from "./badges";
-import { MicButton } from "./speech";
 import { UploadBar } from "./upload";
 import { Avatar, Icon, ago, profileOf } from "./ui";
 import { SendTo } from "./SendTo";
@@ -526,7 +525,6 @@ export function CardView({ snap, cardKey }: { snap: Snapshot | null; cardKey: st
                   </button>
                 )}
                 <input ref={picker} type="file" multiple className="hidden" onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-                <MicButton onText={(t) => setText((x) => x + t)} />
                 <span className="flex-1" />
                 {text.includes("\n") && <span className="pr-1 text-[11px] tabular-nums text-mute">{text.split("\n").length} 行</span>}
                 <button

@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { SearchHit, Snapshot } from "../shared/types";
-import { MicButton } from "./speech";
 import { Page, ago } from "./ui";
 
 const KIND: Record<SearchHit["kind"], string> = {
@@ -78,7 +77,6 @@ export function Search({ snap }: { snap: Snapshot | null }) {
             className="w-full min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none"
           />
         </label>
-        <MicButton onText={(t) => setQ((x) => (x ? `${x} ${t}` : t))} size={48} />
       </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-2 text-[12px]">
         {PERIODS.map((p) => (

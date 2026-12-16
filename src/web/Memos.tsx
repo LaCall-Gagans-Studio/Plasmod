@@ -232,10 +232,6 @@ export function MemoListPage() {
           <main className="flex min-w-0 flex-1 flex-col">
             <PjTabs current="memos" onPlus={() => (location.hash = newHref)} plusLabel="新しいメモ" />
             <div className="flex justify-end px-4 empty:hidden"><SyncBadge /></div>
-            <a href="#/memo/voice" aria-label="音声でメモする" className="mx-4 mb-1 flex min-h-11 items-center justify-center gap-2 rounded-pill border border-line-2 text-[13.5px] font-semibold text-ink-2 no-underline">
-              <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></svg>
-              音声でメモする
-            </a>
             {heading !== "すべてのメモ" && <div className="truncate px-5 pb-1 text-[12.5px] font-semibold text-ink-2">{heading}</div>}
             <div className="flex items-center gap-2 px-4 pb-2">
               <label className="relative flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-chip px-3 text-mute">

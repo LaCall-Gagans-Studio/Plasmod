@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { TaskSummaryItem, Report as ReportT, ReportSlide, Snapshot } from "../shared/types";
-import { MicButton } from "./speech";
 import { Avatar, Icon, ago, profileOf } from "./ui";
 import { plainSummary } from "./WatchPage";
 import { HabitRow } from "./Habits";
@@ -398,7 +397,6 @@ export function Report({ snap }: { snap: Snapshot | null }) {
             <label className="flex items-start gap-2 rounded-2xl bg-[#17171a] p-3 text-white">
               <span className="sr-only">注釈</span>
               <textarea autoFocus value={note} onChange={(e) => setNote(e.target.value)} rows={3} placeholder="このスライドについてのメモ…" className="flex-1 resize-none bg-transparent text-sm outline-none" />
-              <MicButton onText={(t) => setNote((x) => x + t)} size={40} />
             </label>
             <div className="flex gap-2">
               <button onClick={save} className="min-h-12 flex-[2] rounded-pill bg-[#17171a] text-sm font-bold text-white">カードにする</button>
