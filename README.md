@@ -1,3 +1,6 @@
+> [!NOTE]
+> **Plasmod is retired as of 2026-12-18.** Hermes Agent now ships its own official app, so maintenance ends here. Thanks for the ride, and see you around! 👋
+
 # Plasmod
 
 > わたくしといふ現象は ── 宮沢賢治『春と修羅』
